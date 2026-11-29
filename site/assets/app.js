@@ -217,7 +217,8 @@
     const [, kind, ...rest] = h.split('/');
     const known = !kind || ROUTE_KINDS.includes(kind);
     setHead(kind === 'doc' ? '/doc/' + (rest[0] || 'readme') : h, known);
-    $$('#mainnav a').forEach(a => a.classList.toggle('on', a.dataset.r === (kind || '')));
+    $$('#mainnav > a').forEach(a => a.classList.toggle('on', a.dataset.r === (kind || '')));
+    if (kind !== 'doc') $('#sidedocs').innerHTML = '';
     const prevKind = app.dataset.kind;
     app.dataset.kind = kind || 'home';
     redraws.length = 0;
@@ -354,8 +355,8 @@
     const html = await loadDoc(slug);
     const i = D.docs.indexOf(d), prev = D.docs[i - 1], next = D.docs[i + 1];
     const touched = d.links && d.links.length ? `<span>·</span><span>evidence: ${d.links.slice(0, 6).map(l => `<a href="/files/benchmarks/${esc(l)}/">${esc(l)}</a>`).join(', ')}${d.links.length > 6 ? ` +${d.links.length - 6}` : ''}</span>` : '';
+    $('#sidedocs').innerHTML = `<nav class="docnav" aria-label="Write-ups">${projects().map(p => `<div class="navh">${esc(p.name)}</div>${D.docs.filter(x => x.project === p.id).map(x => `<a href="/doc/${x.slug}" class="${x.slug === slug ? 'on' : ''}">${esc(x.title.replace(/ — .*/, '').replace(/: .{30,}$/, ''))}<small>${esc(x.path.slice(p.prefix.length))}</small></a>`).join('')}`).join('')}</nav>`;
     app.innerHTML = `<div class="docs">
-      <nav class="docnav">${projects().map(p => `<div class="navh" style="margin-top:14px">${esc(p.name)}</div>${D.docs.filter(x => x.project === p.id).map(x => `<a href="/doc/${x.slug}" class="${x.slug === slug ? 'on' : ''}">${esc(x.title.replace(/ — .*/, '').replace(/: .{30,}$/, ''))}<small>${esc(x.path.slice(p.prefix.length))}</small></a>`).join('')}`).join('')}</nav>
       <article class="article">
         <div class="docmeta"><span class="mono">${esc(d.path)}</span><span>·</span><span>${fmtInt(d.words)} words · ${Math.max(1, Math.round(d.words / 230))} min</span>${touched}<span style="margin-left:auto;display:flex;gap:6px"><a class="btn" href="/projects">${esc(projById(d.project)?.name || '')}</a>${d.gh ? `<a class="btn" href="${esc(d.gh)}" target="_blank" rel="noopener">${GH} GitHub</a>` : ''}<a class="btn" href="/raw/${esc(d.path)}" target="_blank">Markdown</a></span></div>
         <div class="prose" id="prose">${html}</div>
@@ -397,7 +398,8 @@
       }
     }, { rootMargin: '-60px 0px -75% 0px' });
     $$('h2[id],h3[id],h4[id]', prose).forEach(h => spy.observe(h));
-    const nav = $('.docnav a.on'); if (nav) nav.scrollIntoView({ block: 'nearest' });
+    const nav = $('.docnav a.on'), side = $('#mainnav');   // scroll the sidebar only, never the page
+    if (nav && (nav.offsetTop < side.scrollTop || nav.offsetTop > side.scrollTop + side.clientHeight - 40)) side.scrollTop = nav.offsetTop - side.clientHeight / 3;
     scrollToAnchor(anchor);
   }
   function scrollToAnchor(anchor) {
@@ -1374,6 +1376,10 @@
 
   // ------------------------------------------------------------------ chrome
   $('#navtoggle').onclick = () => $('#mainnav').classList.toggle('open');
+  // the narrow-screen drawer closes on a tap outside it
+  document.addEventListener('click', e => {
+    if ($('#mainnav').classList.contains('open') && !e.target.closest('#mainnav, #navtoggle')) $('#mainnav').classList.remove('open');
+  });
   $('#themebtn').onclick = () => {
     const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     const next = cur === 'dark' ? 'light' : 'dark';
