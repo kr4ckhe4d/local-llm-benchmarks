@@ -854,7 +854,7 @@ def main():
         summ = ROOT / Path(f).parent / "summary.txt"
         head = {}
         for l in (summ.read_text(errors="replace").splitlines() if summ.exists() else []):
-            hm = re.match(r"#\s*(model|host|date|repeats)\s*:\s*(.*)", l)
+            hm = re.match(r"#\s*(model|host|date|repeats|workers|elapsed)\s*:\s*(.*)", l)
             if hm:
                 head[hm.group(1)] = hm.group(2).strip()
         tasks = {}
@@ -880,6 +880,10 @@ def main():
             "limit": sum(r["end"] == "turn limit" for r in runs), "bad": sum(r.get("bad_calls", 0) for r in runs),
             "turns": round(mean([r["turns"] for r in runs]), 1), "wall": round(mean([r["wall_s"] for r in runs])),
             "tokens": round(mean([r["completion_tokens"] for r in runs])),
+            # par_eval.py runs: agents at once and wall-clock minutes; a sequential run's elapsed is its runs' sum
+            "workers": int(head.get("workers") or 1),
+            "elapsed": float(head["elapsed"].split()[0]) if head.get("elapsed") else round(sum(r["wall_s"] for r in runs) / 60, 1),
+            "turns_sum": sum(r["turns"] for r in runs),
             "tasks": tasks, "kinds": kinds, "keys": [[r["task"], r.get("repeat", 1), bool(r["pass"])] for r in runs]})
 
     # engine A/Bs (engine-ab.py): one JSON line per request, medians per arm

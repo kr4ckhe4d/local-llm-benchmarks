@@ -117,6 +117,50 @@ gives it up to 1,024 tokens per turn, so it thinks briefly on every turn where Q
 Results: [`results/inkling-2-mini-q8/`](benchmarks/agent-eval/results/inkling-2-mini-q8/summary.txt). The one-task pilot
 (`results/pilot-inkling/`) checked that Inkling's tool calls parse through this loop before the full run.
 
+## Concurrent agents, 2026-11-29: four at once finish no sooner than one
+
+Can a loop goal finish faster if its tasks run as parallel subagents against one server? This run tests that with the
+same tasks and grading, run by `par_eval.py`: K worker threads take (task, repeat) jobs from one queue, longest
+first. Stock Qwen3.8-27B UD-Q6_K, thinking off, one `llama-server` for every stage:
+
+* router build `ad3ef916b`;
+* tensor split over both cards (`--split-mode tensor --tensor-split 2,3`);
+* 8 slots sharing a 256K unified KV cache (`-np 8 -c 262144 --kv-unified`);
+* `--cache-ram 14336`, so idle slots' prompts stay in RAM.
+
+The older stock run (layer split, one 128K slot) is the baseline.
+
+| | agents | runs | runs pass | false claims | elapsed | runs / hour | time per agent turn |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| baseline, layer split | 1 | 63 | 42 (67%) | 4 | 139 min | 27 | 4.9 s |
+| tensor split | 1 | 21 | 15 (71%) | 1 | 35.6 min | **35** | **4.1 s** |
+| tensor split | 4 | 63 | 47 (75%) | 4 | 114.4 min | 33 | 16.9 s |
+
+* **Four agents finished 33 runs an hour, one agent 35.** All four slots were busy the whole time: the runs' wall
+  times add up to 454 minutes inside 114 elapsed. But every turn took 4.1 times as long, so the four agents together
+  got through no more work than one.
+* **Why (inferred from the token counts, not profiled).** An agent turn here is mostly prompt: about 300K prompt tokens a run, against 5K generated. Most of the
+  prompt comes from cache, but each turn still has to process the new tool output. Prompt processing already keeps
+  both GPUs fully busy with one agent, so batching four agents only splits the same compute four ways. Batching helps
+  generation, which is bound by memory bandwidth, not compute. A raw test on this server, 512-token generations at
+  24K context each, gave 62.5, 72.5, 96, 101 and 107 tok/s in total for 1, 2, 4, 6 and 8 agents. But generation is a
+  small part of each turn, so that gain doesn't reach the turn time.
+* **Eight agents fit but would not help.** With 24K of context each, eight slots fit in the shared 256K KV cache. The
+  8-agent stage was stopped a few minutes in, with no runs finished: each agent was generating at 7 to 20 tok/s.
+* **The speedup is the tensor split, not concurrency.** With one agent, tensor split did 35 runs an hour, against 27
+  on layer split, because each turn is faster (4.1 s against 4.9 s).
+* **Pass rate.** 47/63 at four agents against 42/63 at baseline is within this eval's noise (about ±12 points). The
+  long tasks ran into the turn limit about as often (19 runs against 22). Concurrency changes only how fast runs go;
+  each run's turns are the same.
+
+**For loop goals:** on this box, splitting a goal into parallel subagents won't make it finish sooner. One agent at a
+time is just as fast in total and finishes each task about four times sooner, which matters when one task builds on
+the last. Parallel slots only make sense for keeping several unrelated jobs moving at once.
+
+Results: [`results/qwen3.8-27B-q6-tensor-w4/`](benchmarks/agent-eval/results/qwen3.8-27B-q6-tensor-w4/summary.txt)
+and [`results/qwen3.8-27B-q6-tensor-w1/`](benchmarks/agent-eval/results/qwen3.8-27B-q6-tensor-w1/summary.txt). The
+1-agent stage ran one repeat, not three.
+
 ## Per task
 
 | task | kind | Huihui | stock |

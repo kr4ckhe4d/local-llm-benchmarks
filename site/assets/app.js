@@ -887,7 +887,12 @@
   // ------------------------------------------------------------------ arc b580
   function agentPage() {
     setTitle('Agentic coding');
-    const A = D.m.agent || [];
+    const ALL = D.m.agent || [];
+    // par_eval.py runs (several agents on one server) are a speed test, not another model: shown in their own card
+    const isConc = a => /-tensor-w\d+$/.test(a.label);
+    const A = ALL.filter(a => !isConc(a));
+    const CONC = [ALL.find(a => a.label === 'qwen3.8-27B-q6'), ...ALL.filter(isConc).sort((a, b) => a.workers - b.workers)].filter(Boolean);
+    const concName = a => isConc(a) ? `tensor split, ${a.workers} agent${a.workers > 1 ? 's' : ''}` : 'layer split, 1 agent (baseline)';
     const NAMES = {
       'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
       'qwen3.5-27B-uncensored-q6': 'Qwen3.5-27B Uncensored Q6_K', 'qwen3.5-9B-uncensored-q8': 'Qwen3.5-9B Uncensored Q8_0',
@@ -913,6 +918,12 @@
         <div class="card"><h3>Runs that pass</h3><p class="sub">Percent of runs whose hidden tests pass. Partial runs are faded; hover for the full-run models on the same tasks.</p><div id="g-pass"></div></div>
         <div class="card"><h3>How runs end without passing</h3><p class="sub">Per model: false claims (said done, tests fail) and runs that hit the turn limit.</p><div id="g-fail"></div></div>
       </div>
+      ${CONC.length > 1 ? `<div class="section-h"><h2>Several agents on one server</h2></div>
+      <div class="grid2">
+        <div class="card"><h3>Runs finished per hour</h3><p class="sub">Qwen3.8-27B UD-Q6_K, same tasks; K agents take jobs from one queue against one llama-server (8 slots, 256K unified KV).</p><div id="g-conc"></div></div>
+        <div class="card"><h3>Time per agent turn</h3><p class="sub">Elapsed time × agents ÷ turns. Four agents share the compute, so each turn takes about four times as long.</p><div id="g-turn"></div></div>
+      </div>
+      <div class="note"><b>Four agents at once finish no sooner than one.</b> An agent turn is mostly prompt processing, which most likely already uses the GPUs fully with one agent; batching speeds up generation, a small part of each turn. The gain is the tensor split. Pass rates (${CONC.map(a => `${a.pass}/${a.runs}`).join(', ')}) are within noise. The 1-agent tensor run is one repeat; an 8-agent stage was stopped with no runs done.</div>` : ''}
       <div class="section-h"><h2>Per task</h2></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">Runs passing out of runs made. Partial runs covered only the first few tasks of the first repeat.</p>
       <div class="tbl heat"><table><thead><tr><th>task</th><th>source</th>${L.map(a => `<th class="n">${esc(name(a).replace(/ (UD-)?Q\d.*$/, ''))}${a.repeats < 3 ? ' <small>(partial)</small>' : ''}</th>`).join('')}</tr></thead><tbody>
@@ -924,6 +935,13 @@
       ['turn limit', String(a.limit)], ['malformed calls', String(a.bad)], ['turns / run', fmt(a.turns, 1)], ['wall / run', a.wall + ' s'], ['completion tokens / run', fmtInt(a.tokens)],
       ...(a.repeats < 3 ? full.map(f => [`${name(f)}, same runs`, `${same(a, f)} / ${a.runs}`]) : []), ['preset', a.preset], ['llama.cpp', a.build], ['file', a.path]]);
     hbar($('#g-pass'), L.map(a => ({ label: name(a), value: pct(a), dim: a.repeats < 3, text: `${fmt(pct(a), 0)}%  (${a.pass}/${a.runs}${a.repeats < 3 ? ', partial' : ''})`, href: fileHref(a.summary), tip: tipFor(a) })), { labW: 240, rowH: 26, max: 100, step: 25, dec: 0 });
+    if (CONC.length > 1) {
+      const rph = a => 60 * a.runs / a.elapsed, spt = a => 60 * a.elapsed * a.workers / a.turns_sum;
+      const ctip = a => tipRows(concName(a), [['runs', String(a.runs)], ['runs pass', `${a.pass} / ${a.runs}`], ['false claims', String(a.fc)], ['elapsed', fmt(a.elapsed, 1) + ' min'],
+        ['runs / hour', fmt(rph(a), 1)], ['s / turn', fmt(spt(a), 1)], ['llama.cpp', a.build], ['file', a.path]]);
+      hbar($('#g-conc'), CONC.map(a => ({ label: concName(a), value: rph(a), text: fmt(rph(a), 0), href: fileHref(a.summary), tip: ctip(a) })), { labW: 240, rowH: 26, dec: 0 });
+      hbar($('#g-turn'), CONC.map(a => ({ label: concName(a), value: spt(a), cls: 'alt', text: fmt(spt(a), 1) + ' s', href: fileHref(a.summary), tip: ctip(a) })), { labW: 240, rowH: 26, dec: 1 });
+    }
     hbar($('#g-fail'), full.flatMap(a => [
       { label: `${name(a).replace(/ (UD-)?Q\d.*$/, '')}: false claims`, value: a.fc, cls: 'alt', href: fileHref(a.summary), tip: tipFor(a) },
       { label: `${name(a).replace(/ (UD-)?Q\d.*$/, '')}: turn limit`, value: a.limit, cls: 'c3', href: fileHref(a.summary), tip: tipFor(a) }]), { labW: 240, rowH: 24, dec: 0 });
