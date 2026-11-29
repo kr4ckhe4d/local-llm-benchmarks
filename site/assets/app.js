@@ -34,7 +34,7 @@
     const f = D.files.find(x => x.p === path);
     return f?.g ? `${p.url}/blob/${p.branch}/${rel}` : null;
   }
-  const fileHref = p => '#/files/' + p;
+  const fileHref = p => '/files/' + p;
   const shortModel = m => m.replace(/-v(\d)$/, ' v$1');
 
   function cqGroup(r) {
@@ -125,7 +125,7 @@
     if (!el._bound) {
       el._bound = true;
       bindTips(el, i => rows[i].tip || esc(rows[i].label));
-      el.addEventListener('click', e => { const g = e.target.closest('[data-href]'); if (g) location.hash = g.dataset.href; });
+      el.addEventListener('click', e => { const g = e.target.closest('[data-href]'); if (g) go(g.dataset.href); });
     }
   }
   function roundBar(x, y, w, h) { const r = Math.min(4, w / 2, h / 2); return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`; }
@@ -156,7 +156,7 @@
     if (!el._bound) {
       el._bound = true;
       bindTips(el, k => { const [i, j] = k.split(':').map(Number); return groups[i].values[j].tip; });
-      el.addEventListener('click', e => { const g = e.target.closest('[data-href]'); if (g) location.hash = g.dataset.href; });
+      el.addEventListener('click', e => { const g = e.target.closest('[data-href]'); if (g) go(g.dataset.href); });
     }
   }
   let rT; addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { for (const r of redraws) if (r.el.isConnected) r.draw(); }, 120); });
@@ -184,11 +184,39 @@
   }
 
   // ------------------------------------------------------------------ router
+  // Keep in sync with the route regex in deploy.sh: nginx serves the app only under these prefixes.
+  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'arc', 'pagoda', 'agent', 'files'];
+  const ROUTE_RE = new RegExp(`^/(?:$|(?:${ROUTE_KINDS.join('|')})(?:/|$))`);
+  function go(p) {
+    if (p !== location.pathname + location.search) history.pushState(null, '', p);
+    if (!p.startsWith('/doc/')) scrollTo(0, 0);   // doc() scrolls to its own anchor
+    route();
+  }
+  function setHead(canonical, indexable) {
+    canon = canonical;
+    let c = $('link[rel=canonical]');
+    if (!c) { c = document.createElement('link'); c.rel = 'canonical'; document.head.append(c); }
+    c.href = 'https://covfefe.au' + encodeURI(canonical);   // not location.origin: the raw IP serves the same pages
+    let r = $('meta[name=robots]');
+    if (!indexable && !r) { r = document.createElement('meta'); r.name = 'robots'; document.head.append(r); }
+    if (r) r.content = indexable ? 'index,follow' : 'noindex';
+  }
+  document.addEventListener('click', e => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest('a[href]');
+    if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+    const u = new URL(a.href, location.href);
+    if (u.origin !== location.origin || !ROUTE_RE.test(u.pathname)) return;
+    e.preventDefault();
+    go(u.pathname + u.search);
+  });
   async function route() {
     hideTip();
     $('#mainnav').classList.remove('open');
-    const h = decodeURIComponent(location.hash.slice(1) || '/');
+    const h = decodeURIComponent(location.pathname || '/');
     const [, kind, ...rest] = h.split('/');
+    const known = !kind || ROUTE_KINDS.includes(kind);
+    setHead(kind === 'doc' ? '/doc/' + (rest[0] || 'readme') : h, known);
     $$('#mainnav a').forEach(a => a.classList.toggle('on', a.dataset.r === (kind || '')));
     const prevKind = app.dataset.kind;
     app.dataset.kind = kind || 'home';
@@ -208,14 +236,16 @@
       if (kind === 'pagoda') return pagodaPage();
       if (kind === 'agent') return agentPage();
       if (kind === 'files') return filesPage(rest.join('/'), prevKind === 'files');
-      app.innerHTML = `<div class="wrap"><div class="empty">Not found. <a href="#/">Back to overview</a></div></div>`;
+      app.innerHTML = `<div class="wrap"><div class="empty">Not found. <a href="/">Back to overview</a></div></div>`;
     } catch (err) {
       console.error(err);
       app.innerHTML = `<div class="wrap"><div class="note">Something went wrong rendering this page: ${esc(err.message)}</div></div>`;
     }
   }
-  function setTitle(t) { document.title = t ? `${t} · RDNA4 LLM Research` : 'RDNA4 LLM Research'; }
-  const footer = () => `<div class="footer"><span>Built ${esc(D.meta.built.slice(0, 16).replace('T', ' '))} UTC from ${projects().map(p => `<a href="${p.url}" target="_blank" rel="noopener">${esc(p.name)}</a>@<a class="mono" href="${p.url}/commit/${p.commit}" target="_blank" rel="noopener">${esc(p.commit)}</a>`).join(' · ')}</span><span>Every figure measured on the RDNA4 box unless the page says otherwise (the Arc B580 page is a second machine); raw evidence under <a href="#/files/benchmarks/">benchmarks/</a>.</span></div>`;
+  let canon = '/';
+  // build.py's titles (with headline numbers on model pages) win, so a page keeps the title it was indexed under
+  function setTitle(t) { document.title = D.titles?.[canon] || (t ? `${t} · RDNA4 LLM Research` : 'RDNA4 LLM Research'); }
+  const footer = () => `<div class="footer"><span>Built ${esc(D.meta.built.slice(0, 16).replace('T', ' '))} UTC from ${projects().map(p => `<a href="${p.url}" target="_blank" rel="noopener">${esc(p.name)}</a>@<a class="mono" href="${p.url}/commit/${p.commit}" target="_blank" rel="noopener">${esc(p.commit)}</a>`).join(' · ')}</span><span>Every figure measured on the RDNA4 box unless the page says otherwise (the Arc B580 page is a second machine); raw evidence under <a href="/files/benchmarks/">benchmarks/</a>.</span></div>`;
 
   // ------------------------------------------------------------------ overview
   async function home() {
@@ -251,37 +281,37 @@
         <div class="tile"><div class="v">${fmtInt(D.files.length)}</div><div class="k">Raw evidence files</div><div class="s">logs, answers, scripts</div></div>
       </div>
 
-      ${(D.m.demos || []).some(d => d.id === 'pagoda') ? `<a class="feature" href="#/pagoda"><img src="raw/benchmarks/pi-pagoda/shots/pagoda.jpg" alt="" loading="lazy"><div><div class="eyebrow">New · demo</div><h3>Qwen3.8-27B built a 3D pagoda garden, unattended, in 12 hours</h3><p>The Pi coding agent on this machine's router, 16 tasks, 21 sessions, no human review. Run the scene in your browser, and see what a model that can't look at its own screenshots gets wrong.</p></div></a>` : ''}
-      <div class="section-h"><h2>Research projects</h2><a href="#/projects">All projects →</a></div>
+      ${(D.m.demos || []).some(d => d.id === 'pagoda') ? `<a class="feature" href="/pagoda"><img src="/raw/benchmarks/pi-pagoda/shots/pagoda.jpg" alt="" loading="lazy"><div><div class="eyebrow">New · demo</div><h3>Qwen3.8-27B built a 3D pagoda garden, unattended, in 12 hours</h3><p>The Pi coding agent on this machine's router, 16 tasks, 21 sessions, no human review. Run the scene in your browser, and see what a model that can't look at its own screenshots gets wrong.</p></div></a>` : ''}
+      <div class="section-h"><h2>Research projects</h2><a href="/projects">All projects →</a></div>
       ${projectCards()}
 
-      <div class="section-h"><h2>Headline results</h2><a href="#/doc/readme/headline-results-two-cards-2026-10">Read in context →</a></div>
+      <div class="section-h"><h2>Headline results</h2><a href="/doc/readme/headline-results-two-cards-2026-10">Read in context →</a></div>
       <div class="headline" id="headline"><div class="loading">Loading…</div></div>
 
-      <div class="section-h"><h2>The numbers</h2><a href="#/models">All models →</a></div>
+      <div class="section-h"><h2>The numbers</h2><a href="/models">All models →</a></div>
       <div class="grid2">
         <div class="card"><h3>Generation speed</h3><p class="sub">700-token code prompt, temperature 0, mean of 3 runs (tok/s). Single-card probe unless the file says otherwise.</p><div class="legend"><span><i style="background:var(--s1)"></i>llama.cpp, 700-token probe</span><span><i style="background:var(--s2)"></i>Strata engine, its own 6-prompt sweep</span></div><div id="c-tg"></div><div class="foot">Faded: partial CPU offload. Hover for setup and MTP draft acceptance; click for the model.</div></div>
         <div class="card"><h3>Code quality, baseline run</h3><p class="sub">Checks passed out of 50: the model reimplements 7 stdlib functions, scored by differential execution.</p><div id="c-cq"></div><div class="foot">Faded bars ran on the prompts before the ${CORRECTED} fix and can be up to 2 checks low.</div></div>
-        <div class="card"><h3>Quantization fidelity: Qwen3.8-27B</h3><p class="sub">Mean KL divergence against the BF16 reference on wiki.test (log scale, lower is better).</p><div id="c-kld"></div><div class="foot"><a href="#/kld">KLD tables and the Q8_0-reference runs →</a></div></div>
-        <div class="card"><h3>Sampling is noise: Qwen3.8-27B Q8_0</h3><p class="sub">Code-quality score per run at each sampler setting (dots), mean (tick). Temp 0 repeats exactly.</p><div id="c-sweep"></div><div class="foot"><a href="#/code">Every run, every task →</a></div></div>
+        <div class="card"><h3>Quantization fidelity: Qwen3.8-27B</h3><p class="sub">Mean KL divergence against the BF16 reference on wiki.test (log scale, lower is better).</p><div id="c-kld"></div><div class="foot"><a href="/kld">KLD tables and the Q8_0-reference runs →</a></div></div>
+        <div class="card"><h3>Sampling is noise: Qwen3.8-27B Q8_0</h3><p class="sub">Code-quality score per run at each sampler setting (dots), mean (tick). Temp 0 repeats exactly.</p><div id="c-sweep"></div><div class="foot"><a href="/code">Every run, every task →</a></div></div>
       </div>
 
-      <div class="section-h"><h2>Findings in the main write-up</h2><a href="#/doc/readme">Open README →</a></div>
-      <div class="doccards">${readme.toc.filter(t => t.level === 2).map(t => `<a class="doccard" href="#/doc/readme/${esc(t.id)}"><b>${esc(t.title)}</b><span>README §</span></a>`).join('')}</div>
+      <div class="section-h"><h2>Findings in the main write-up</h2><a href="/doc/readme">Open README →</a></div>
+      <div class="doccards">${readme.toc.filter(t => t.level === 2).map(t => `<a class="doccard" href="/doc/readme/${esc(t.id)}"><b>${esc(t.title)}</b><span>README §</span></a>`).join('')}</div>
 
       ${projects().map(p => `<div class="section-h"><h2>${esc(p.title)}: write-ups</h2><a href="${p.url}" target="_blank" rel="noopener">${GH} ${esc(p.repo)}</a></div>
-      <div class="doccards">${D.docs.filter(d => d.project === p.id).map(d => `<a class="doccard" href="#/doc/${d.slug}"><b>${esc(d.title)}</b><span>${esc(d.path)} · ${Math.max(1, Math.round(d.words / 230))} min read</span></a>`).join('')}</div>`).join('')}
+      <div class="doccards">${D.docs.filter(d => d.project === p.id).map(d => `<a class="doccard" href="/doc/${d.slug}"><b>${esc(d.title)}</b><span>${esc(d.path)} · ${Math.max(1, Math.round(d.words / 230))} min read</span></a>`).join('')}</div>`).join('')}
       ${footer()}</div>`;
 
     // charts
     const tput = [...D.m.throughput].filter(r => r.folder !== 'raw' && (r.file === 'throughput.txt' || r.engine)).sort((a, b) => b.tg - a.tg);
     hbar($('#c-tg'), tput.map(r => ({
-      label: shortModel(r.model), value: r.tg, href: '#/model/' + r.model, dim: !!r.note, cls: r.engine ? 'alt' : '',
+      label: shortModel(r.model), value: r.tg, href: '/model/' + r.model, dim: !!r.note, cls: r.engine ? 'alt' : '',
       tip: tipRows(r.model, [['engine', r.engine ? 'Strata' : 'llama.cpp'], ['probe', r.probe], ['note', r.note], ['generation', fmt(r.tg, 1) + ' tok/s'], ['prefill', r.pp ? fmt(r.pp, 0) + ' tok/s' : null], ['MTP draft accept', r.draft ? r.draft + '%' : null], ['VRAM', r.vram ? fmtInt(r.vram) + ' MiB' : null], ['ctx', r.ctx], ['flags', r.flags], ['build', r.build], ['date', r.date.slice(0, 10)]]),
     })), { title: 'generation tok/s', dec: 1 });
     const base = M.filter(m => m.base).map(m => m.base).sort((a, b) => b.pass - a.pass);
     hbar($('#c-cq'), base.map(r => ({
-      label: shortModel(r.model), value: r.pass, text: `${r.pass}/50`, href: '#/model/' + r.model, dim: !cqCorrected(r),
+      label: shortModel(r.model), value: r.pass, text: `${r.pass}/50`, href: '/model/' + r.model, dim: !cqCorrected(r),
       tip: tipRows(r.model, [['score', `${r.pass}/${r.total}`], ['tasks fully clean', `${r.clean}/${r.ntasks}`], ['prompts', cqCorrected(r) ? 'corrected' : 'old (≤2 low)'], ...r.tasks.map(t => [t.task, `${t.pass}/${t.total}`]), ['date', r.date.slice(0, 10)]]),
     })), { max: 50, step: 10, title: 'code quality' });
     const k = D.m.kld.filter(r => r.ref === 'bf16' && r.kld > 0 && r.model.startsWith('qwen3.8-27B')).sort((a, b) => a.kld - b.kld);
@@ -308,7 +338,7 @@
   // ------------------------------------------------------------------ docs
   async function loadDoc(slug) {
     if (!docCache[slug]) {
-      const r = await fetch(`docs/${slug}.html`);
+      const r = await fetch(`/docs/${slug}.html`);
       if (!r.ok) throw new Error('doc not found: ' + slug);
       docCache[slug] = await r.text();
     }
@@ -323,19 +353,19 @@
     app.dataset.doc = slug;
     const html = await loadDoc(slug);
     const i = D.docs.indexOf(d), prev = D.docs[i - 1], next = D.docs[i + 1];
-    const touched = d.links && d.links.length ? `<span>·</span><span>evidence: ${d.links.slice(0, 6).map(l => `<a href="#/files/benchmarks/${esc(l)}/">${esc(l)}</a>`).join(', ')}${d.links.length > 6 ? ` +${d.links.length - 6}` : ''}</span>` : '';
+    const touched = d.links && d.links.length ? `<span>·</span><span>evidence: ${d.links.slice(0, 6).map(l => `<a href="/files/benchmarks/${esc(l)}/">${esc(l)}</a>`).join(', ')}${d.links.length > 6 ? ` +${d.links.length - 6}` : ''}</span>` : '';
     app.innerHTML = `<div class="docs">
-      <nav class="docnav">${projects().map(p => `<div class="navh" style="margin-top:14px">${esc(p.name)}</div>${D.docs.filter(x => x.project === p.id).map(x => `<a href="#/doc/${x.slug}" class="${x.slug === slug ? 'on' : ''}">${esc(x.title.replace(/ — .*/, '').replace(/: .{30,}$/, ''))}<small>${esc(x.path.slice(p.prefix.length))}</small></a>`).join('')}`).join('')}</nav>
+      <nav class="docnav">${projects().map(p => `<div class="navh" style="margin-top:14px">${esc(p.name)}</div>${D.docs.filter(x => x.project === p.id).map(x => `<a href="/doc/${x.slug}" class="${x.slug === slug ? 'on' : ''}">${esc(x.title.replace(/ — .*/, '').replace(/: .{30,}$/, ''))}<small>${esc(x.path.slice(p.prefix.length))}</small></a>`).join('')}`).join('')}</nav>
       <article class="article">
-        <div class="docmeta"><span class="mono">${esc(d.path)}</span><span>·</span><span>${fmtInt(d.words)} words · ${Math.max(1, Math.round(d.words / 230))} min</span>${touched}<span style="margin-left:auto;display:flex;gap:6px"><a class="btn" href="#/projects">${esc(projById(d.project)?.name || '')}</a>${d.gh ? `<a class="btn" href="${esc(d.gh)}" target="_blank" rel="noopener">${GH} GitHub</a>` : ''}<a class="btn" href="raw/${esc(d.path)}" target="_blank">Markdown</a></span></div>
+        <div class="docmeta"><span class="mono">${esc(d.path)}</span><span>·</span><span>${fmtInt(d.words)} words · ${Math.max(1, Math.round(d.words / 230))} min</span>${touched}<span style="margin-left:auto;display:flex;gap:6px"><a class="btn" href="/projects">${esc(projById(d.project)?.name || '')}</a>${d.gh ? `<a class="btn" href="${esc(d.gh)}" target="_blank" rel="noopener">${GH} GitHub</a>` : ''}<a class="btn" href="/raw/${esc(d.path)}" target="_blank">Markdown</a></span></div>
         <div class="prose" id="prose">${html}</div>
-        <div class="pager">${prev ? `<a href="#/doc/${prev.slug}"><small>← Previous</small>${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a href="#/doc/${next.slug}"><small>Next →</small>${esc(next.title)}</a>` : '<span></span>'}</div>
+        <div class="pager">${prev ? `<a href="/doc/${prev.slug}"><small>← Previous</small>${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a href="/doc/${next.slug}"><small>Next →</small>${esc(next.title)}</a>` : '<span></span>'}</div>
         ${footer()}
       </article>
-      <nav class="doctoc" id="toc"><div class="navh">On this page</div>${d.toc.map(t => `<a class="l${t.level}" href="#/doc/${slug}/${esc(t.id)}" data-id="${esc(t.id)}">${esc(t.title)}</a>`).join('')}</nav>
+      <nav class="doctoc" id="toc"><div class="navh">On this page</div>${d.toc.map(t => `<a class="l${t.level}" href="/doc/${slug}/${esc(t.id)}" data-id="${esc(t.id)}">${esc(t.title)}</a>`).join('')}</nav>
     </div>`;
     const prose = $('#prose');
-    $$('h2[id],h3[id],h4[id]', prose).forEach(h => h.insertAdjacentHTML('afterbegin', `<a class="anchor" href="#/doc/${slug}/${esc(h.id)}" aria-hidden="true">#</a>`));
+    $$('h2[id],h3[id],h4[id]', prose).forEach(h => h.insertAdjacentHTML('afterbegin', `<a class="anchor" href="/doc/${slug}/${esc(h.id)}" aria-hidden="true">#</a>`));
     // ```mermaid blocks become diagrams; the library is fetched only on pages that have one.
     const mm = $$('pre code.language-mermaid', prose);
     mm.forEach(c => { const div = document.createElement('div'); div.className = 'mermaid'; div.textContent = c.textContent; c.parentElement.replaceWith(div); });
@@ -400,15 +430,15 @@
     const M = models();
     const fams = [...new Set(M.map(m => m.family))].sort();
     app.innerHTML = `<div class="wrap">
-      <div class="page-h"><h1>Models</h1><p>Every model folder under <a href="#/files/benchmarks/">benchmarks/</a>, with the figures parsed straight out of its probe files. Click a column to sort, a model for its full record. Dashes mean the probe wasn't run for that build.</p></div>
+      <div class="page-h"><h1>Models</h1><p>Every model folder under <a href="/files/benchmarks/">benchmarks/</a>, with the figures parsed straight out of its probe files. Click a column to sort, a model for its full record. Dashes mean the probe wasn't run for that build.</p></div>
       <div class="filters"><select id="fam"><option value="">All families</option>${fams.map(f => `<option>${esc(f)}</option>`).join('')}</select>
       <input type="search" id="mq" placeholder="Filter models…"><span class="count" id="mcount"></span></div>
       <div id="mt"></div>
-      <div class="note" style="margin-top:18px">Throughput rows come from the probe run for that folder — single-card setups for most, so they don't match the two-card headline numbers. Code-quality baselines dated before ${CORRECTED} used two prompts that contradicted the stdlib and can be up to 2 checks low (see <a href="#/doc/benchmarks-readme/the-two-probes-that-had-to-be-rebuilt">benchmarks/README</a>).</div>
+      <div class="note" style="margin-top:18px">Throughput rows come from the probe run for that folder — single-card setups for most, so they don't match the two-card headline numbers. Code-quality baselines dated before ${CORRECTED} used two prompts that contradicted the stdlib and can be up to 2 checks low (see <a href="/doc/benchmarks-readme/the-two-probes-that-had-to-be-rebuilt">benchmarks/README</a>).</div>
       ${footer()}</div>`;
     const cols = [
-      { key: 'model', label: 'Model', html: m => `<a href="#/model/${esc(m.model)}">${esc(m.model)}</a>` },
-      { key: 'family', label: 'Family', html: m => `<span class="pill">${esc(m.family)}</span>${m.model.endsWith('-strata') ? ' <a class="pill" href="#/strata">Strata</a>' : ''}` },
+      { key: 'model', label: 'Model', html: m => `<a href="/model/${esc(m.model)}">${esc(m.model)}</a>` },
+      { key: 'family', label: 'Family', html: m => `<span class="pill">${esc(m.family)}</span>${m.model.endsWith('-strata') ? ' <a class="pill" href="/strata">Strata</a>' : ''}` },
       { key: 'tg', label: 'Gen tok/s', n: 1, sort: m => m.tput?.tg, html: m => m.tput ? fmt(m.tput.tg, 1) : '—' },
       { key: 'pp', label: 'Prefill tok/s', n: 1, sort: m => m.tput?.pp, html: m => m.tput?.pp ? fmt(m.tput.pp, 0) : '—' },
       { key: 'draft', label: 'MTP accept', n: 1, sort: m => m.tput?.draft, html: m => m.tput?.draft ? m.tput.draft + '%' : '—' },
@@ -416,7 +446,7 @@
       { key: 'cq', label: 'Code (baseline)', n: 1, sort: m => m.base?.pass, html: m => m.base ? `${m.base.pass}/50${cqCorrected(m.base) ? '' : ' <span class="pill warn" title="old prompts">old</span>'}<span class="minibar" style="width:${m.base.pass * 0.9}px"></span>` : '—' },
       { key: 'best', label: 'Code (best run)', n: 1, sort: m => m.best?.pass, html: m => m.best ? `<a href="${fileHref(m.best.path)}" title="${esc(m.best.label)}">${m.best.pass}/50</a>` : '—' },
       { key: 'seeds', label: 'Code (seed mean)', n: 1, title: 'mean ± sd over seeded runs at the preset sampler, thinking off', sort: m => m.seeds?.mean, html: m => m.seeds ? `${fmt(m.seeds.mean, 1)} ± ${fmt(m.seeds.sd, 1)} <span class="pill">n=${m.seeds.n}</span>` : '—' },
-      { key: 'runs', label: 'Runs', n: 1, sort: m => m.code.length, html: m => m.code.length ? `<a href="#/code/${esc(m.model)}">${m.code.length}</a>` : '—' },
+      { key: 'runs', label: 'Runs', n: 1, sort: m => m.code.length, html: m => m.code.length ? `<a href="/code/${esc(m.model)}">${m.code.length}</a>` : '—' },
       { key: 'tools', label: 'Tool calls', sort: m => m.tools ? (m.tools.ok ? 1 : 0) : null, html: m => m.tools ? `<a href="${fileHref(m.tools.path)}"><span class="pill ${m.tools.ok ? 'ok' : 'bad'}">${m.tools.ok ? '✓' : '✗'} ${m.tools.single ?? '?'} + ${m.tools.parallel ?? '?'}</span></a>` : '—' },
       { key: 'cdn', label: 'URLs live', n: 1, sort: m => m.cdn?.pct, html: m => m.cdn ? `${m.cdn.pct}%` : '—' },
       { key: 'fit', label: 'Max ctx', n: 1, sort: m => m.fit?.max_ctx, html: m => m.fit ? ctxK(m.fit.max_ctx) : '—' },
@@ -432,7 +462,7 @@
 
   function modelPage(name) {
     const m = models().find(x => x.model === name);
-    if (!m) { app.innerHTML = `<div class="wrap"><div class="empty">Unknown model ${esc(name)}. <a href="#/models">All models</a></div></div>`; return; }
+    if (!m) { app.innerHTML = `<div class="wrap"><div class="empty">Unknown model ${esc(name)}. <a href="/models">All models</a></div></div>`; return; }
     setTitle(name);
     const files = D.files.filter(f => f.p.startsWith(`benchmarks/${name}/`) || f.p.startsWith(`benchmarks/q8ref/${name}/`));
     const docs = D.docs.filter(d => d.links.includes(name));
@@ -440,7 +470,7 @@
     const runs = [...m.code].sort((a, b) => b.pass - a.pass);
     const spec = (D.m.spec || []).find(x => x.model === name);
     app.innerHTML = `<div class="wrap">
-      <div class="page-h"><div class="eyebrow"><a href="#/models">Models</a> / ${esc(m.family)}</div><h1 style="word-break:break-word">${esc(name)}</h1>
+      <div class="page-h"><div class="eyebrow"><a href="/models">Models</a> / ${esc(m.family)}</div><h1 style="word-break:break-word">${esc(name)}</h1>
       <p>${t?.gguf || b?.gguf ? `<span class="mono">${esc(t?.gguf || b?.gguf)}</span>` : ''}${t?.flags ? ` · flags <code>${esc(t.flags)}</code>` : ''}${t?.ctx ? ` · ctx ${esc(t.ctx)}` : ''}</p></div>
       <div class="tiles">
         <div class="tile"><div class="v">${t ? fmt(t.tg, 1) : '—'}<small>tok/s</small></div><div class="k">Generation</div><div class="s">${t?.engine ? 'Strata, production config' : t?.draft ? `${/dflash|dspine/i.test(t.gguf || "") ? "draft" : "MTP"} accept ${t.draft}%` : t ? 'mean of ' + t.tg_runs.length + ' runs' : 'not probed'}</div></div>
@@ -450,15 +480,15 @@
         <div class="tile"><div class="v">${m.cdn ? m.cdn.pct + '%' : '—'}</div><div class="k">Emitted URLs that resolve</div><div class="s">${m.cdn ? `${m.cdn.ok}/${m.cdn.total}` : ''}</div></div>
         <div class="tile"><div class="v">${m.fit ? ctxK(m.fit.max_ctx) : '—'}</div><div class="k">Largest context that fit</div><div class="s">${m.fit ? 'from fit.txt' : ''}</div></div>
       </div>
-      ${name.endsWith('-strata') ? `<div class="note">Runs on the Strata engine, not llama.cpp. ${t?.probe ? esc(t.probe) + '. ' : ''}<a href="#/strata">Strata tuning, card split and expert-mode results →</a></div>` : ''}
+      ${name.endsWith('-strata') ? `<div class="note">Runs on the Strata engine, not llama.cpp. ${t?.probe ? esc(t.probe) + '. ' : ''}<a href="/strata">Strata tuning, card split and expert-mode results →</a></div>` : ''}
       ${spec ? `<div class="card"><h3>Speculative decoding: drafter comparison</h3><p class="sub">Generation tok/s on the same target, 700 tokens, temp 0, thinking off; hover for draft acceptance and tokens per step. <a href="${fileHref(spec.path)}">${esc(spec.path)}</a></p><div class="legend">${SPEC_TASKS.map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-spec"></div></div>` : ''}
       ${m.depth ? `<div class="card"><h3>Speed as the context grows</h3><p class="sub">Code-shaped filler of the given depth before the 700-token throughput prompt, temp 0, thinking off, prompt cache off, ${[...new Set(m.depth.pts.map(p => p.runs))].length > 1 ? 'runs per point in the tooltip' : `mean of ${m.depth.pts[0].runs} runs`}; every model with a depth sweep is drawn for comparison, this one in bold. ${m.depth.recall.map(r => `<a href="${fileHref(r.path)}">${r.kind === 'needle' ? 'Verbatim' : 'Semantic'} recall ${r.pass}/${r.total} at ${fmtInt(r.tokens)} tokens</a>`).join(' · ')} · <a href="${fileHref(m.depth.txt)}">${esc(m.depth.txt)}</a></p>
         <div class="legend">${(D.m.depthsweep || []).map((d, i) => `<span><i style="background:var(--s${i % 4 + 1})"></i>${d.model === name ? `<b>${esc(d.model)}</b>` : esc(d.model)}</span>`).join('')}</div>
         <div id="c-depth-tg"></div><div id="c-depth-pp"></div></div>` : ''}
       ${b ? `<div class="card"><h3>Code quality by task (baseline)</h3><p class="sub"><a href="${fileHref(b.path)}">${esc(b.path)}</a></p><div id="c-task"></div></div>` : ''}
-      ${runs.length > 1 ? `<div class="section-h"><h2>All ${runs.length} code-quality runs</h2><a href="#/code/${esc(name)}">Task matrix →</a></div><div id="c-runs" class="card"></div>` : ''}
-      ${docs.length ? `<div class="section-h"><h2>Discussed in</h2></div><div class="doccards">${docs.map(d => `<a class="doccard" href="#/doc/${d.slug}"><b>${esc(d.title)}</b><span>${esc(d.path)}</span></a>`).join('')}</div>` : ''}
-      <div class="section-h"><h2>Files (${files.length})</h2><a href="#/files/benchmarks/${esc(name)}/">Browse folder →</a></div>
+      ${runs.length > 1 ? `<div class="section-h"><h2>All ${runs.length} code-quality runs</h2><a href="/code/${esc(name)}">Task matrix →</a></div><div id="c-runs" class="card"></div>` : ''}
+      ${docs.length ? `<div class="section-h"><h2>Discussed in</h2></div><div class="doccards">${docs.map(d => `<a class="doccard" href="/doc/${d.slug}"><b>${esc(d.title)}</b><span>${esc(d.path)}</span></a>`).join('')}</div>` : ''}
+      <div class="section-h"><h2>Files (${files.length})</h2><a href="/files/benchmarks/${esc(name)}/">Browse folder →</a></div>
       ${fileTable(files.slice(0, 200))}
       ${footer()}</div>`;
     if (spec) {
@@ -495,7 +525,7 @@
     const groups = ['baseline', 'fixed prompts', 'strategies', 'sampling sweep', 'superseded'];
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><h1>Code quality lab</h1><p>Each run asks the model to reimplement seven Python stdlib behaviours from scratch; its function is executed against the real one over edge cases and a seeded random batch. ${all.length} scored runs across ${ms.length} model builds — baselines, sampler sweeps, prompting strategies and oracle-select harnesses.</p></div>
-      <div class="note">Two task prompts (shlex, textwrap) contradicted the stdlib until ${CORRECTED}; runs before that date can be up to 2 checks low on <code>dq_escapes</code> and <code>collapse</code>. <a href="#/doc/benchmarks-readme/the-two-probes-that-had-to-be-rebuilt">Why</a>.</div>
+      <div class="note">Two task prompts (shlex, textwrap) contradicted the stdlib until ${CORRECTED}; runs before that date can be up to 2 checks low on <code>dq_escapes</code> and <code>collapse</code>. <a href="/doc/benchmarks-readme/the-two-probes-that-had-to-be-rebuilt">Why</a>.</div>
       <div class="filters">
         <select id="cm"><option value="">All models</option>${ms.map(m => `<option ${m === pre ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
         <div class="seg" id="cg"><button data-g="" class="on">All</button>${groups.map(g => `<button data-g="${g}">${g}</button>`).join('')}</div>
@@ -530,7 +560,7 @@
       redraws.length = 0;
       if (top.length) hbar($('#c-miss'), top.map(([k, v]) => ({ label: k, value: v, text: `${v} of ${rows.length}`, tip: tipRows(k, [['missed in', `${v} runs`], ['share', Math.round(v / rows.length * 100) + '%']]) })), { labW: 190, dec: 0 }); else $('#c-miss').innerHTML = '<div class="empty">No misses.</div>';
       if (rows.length) hbar($('#c-taskavg'), tasks.filter(t => avg[t]).map(t => { const v = avg[t].reduce((a, b) => a + b, 0) / avg[t].length * 100; return { label: t, value: v, text: Math.round(v) + '%', tip: tipRows(t, [['mean pass rate', v.toFixed(1) + '%'], ['runs', avg[t].length]]) }; }).sort((a, b) => a.value - b.value), { max: 100, step: 25, tickFmt: v => v + '%' });
-      if (pre !== m) history.replaceState(null, '', '#/code' + (m ? '/' + m : ''));
+      if (pre !== m) history.replaceState(null, '', '/code' + (m ? '/' + m : ''));
     };
     bindTips($('#heat'), s => { const [l, t, p, n, mi, note] = JSON.parse(s); return tipRows(`${l} · ${t}`, [['passed', `${p}/${n}`], ['missed', mi.join(', ') || 'none']]) + (note ? `<div style="margin-top:6px;color:var(--ink-2);font-family:var(--mono);font-size:11px">${esc(note)}</div>` : ''); });
     $('#cm').onchange = draw; $('#cq').oninput = draw; $('#cfull').onchange = draw; draw();
@@ -541,7 +571,7 @@
     setTitle('Quant fidelity');
     const rows = D.m.kld.filter(r => r.kld > 0);
     app.innerHTML = `<div class="wrap">
-      <div class="page-h"><h1>Quantization fidelity</h1><p>KL divergence of each GGUF quant's next-token distribution against an unquantised reference, over 200 × 512-token chunks of wiki.test. Mean KLD is the headline; the 99th percentile shows how bad the tail gets; "same top" is how often the quant picks the reference's argmax token. BF16 stopped fitting the 32 GB host, so later runs use a Q8_0 reference, which reproduces BF16 figures within 1.5% (<a href="#/doc/gsq-rco">gsq-rco.md</a>).</p></div>
+      <div class="page-h"><h1>Quantization fidelity</h1><p>KL divergence of each GGUF quant's next-token distribution against an unquantised reference, over 200 × 512-token chunks of wiki.test. Mean KLD is the headline; the 99th percentile shows how bad the tail gets; "same top" is how often the quant picks the reference's argmax token. BF16 stopped fitting the 32 GB host, so later runs use a Q8_0 reference, which reproduces BF16 figures within 1.5% (<a href="/doc/gsq-rco">gsq-rco.md</a>).</p></div>
       <div class="filters"><div class="seg" id="kr"><button data-r="bf16" class="on">vs BF16</button><button data-r="q8_0">vs Q8_0</button><button data-r="chat">Chat-format</button><button data-r="">All wikitext</button></div><span class="count" id="kcount"></span></div>
       <div class="note" id="kchat" style="display:none">Chat-format KLD (<a href="${fileHref('benchmarks/chat-kld.py')}">chat-kld.py</a>): the reference model answers 32 chat prompts greedily, then each quant is teacher-forced along that answer with top-100 logprobs. Used where wikitext gives an unusable reference — Gemma 4 instruct models score PPL in the hundreds on raw wikitext. A top-100 approximation that reads ~0.6× the wikitext mean KLD on the same files, so compare these rows only with each other. Reference per row in the tooltip.</div>
       <div class="grid2"><div class="card"><h3>Mean KLD</h3><p class="sub">Log scale; lower is closer to the reference.</p><div id="c-k1"></div></div>
@@ -555,7 +585,7 @@
       $('#kchat').style.display = ref === 'chat' ? '' : 'none';
       const rs = rows.filter(r => ref ? r.ref === ref : r.ref !== 'chat').sort((a, b) => a.kld - b.kld);
       $('#kcount').textContent = `${rs.length} measurements`;
-      const lab = r => (r.folder === 'raw' ? r.model.replace('raw/', '') : r.model).replace('qwen3.8-27B-', 'Q3.8-27B ').replace('qwen3.6-35B-A3B-', 'Q3.6-35B ');
+      const lab = r => (r.folder === 'raw' ? r.model.replace('/raw/', '') : r.model).replace('qwen3.8-27B-', 'Q3.8-27B ').replace('qwen3.6-35B-A3B-', 'Q3.6-35B ');
       redraws.length = 0;
       for (const id of ['#c-k1', '#c-k2']) { const c = $(id); c.replaceWith(c.cloneNode()); }
       const tipOf = r => tipRows(r.model, [['reference', r.ref === 'chat' ? 'chat-format vs ' + r.base : r.ref], ['mean KLD', r.kld.toFixed(6)], ['median KLD', r.median], ['99th pct KLD', r.kld99], ['same top token', r.same_top + '%'], ['PPL(Q)/PPL(base)', r.ppl_ratio ?? '—'], ['RMS Δp', r.rms_dp != null ? r.rms_dp + '%' : '—'], ['date', r.date ? r.date.slice(0, 10) : '—']]);
@@ -584,9 +614,9 @@
     return `<div class="projcards">${projects().map(p => {
       const ds = D.docs.filter(d => d.project === p.id);
       const words = ds.reduce((a, d) => a + d.words, 0);
-      return `<div class="projcard"><div class="eyebrow">${esc(p.name)}</div><h3><a href="#/doc/${ds[0]?.slug || ''}">${esc(p.title)}</a></h3><p>${esc(p.blurb)}</p>
+      return `<div class="projcard"><div class="eyebrow">${esc(p.name)}</div><h3><a href="/doc/${ds[0]?.slug || ''}">${esc(p.title)}</a></h3><p>${esc(p.blurb)}</p>
         <div class="pstats"><span><b>${ds.length}</b> write-ups</span><span><b>${fmtInt(Math.round(words / 1000))}K</b> words</span><span><b>${fmtInt(p.files)}</b> files</span><span><b>${fmtInt(p.commits)}</b> commits${p.subdir ? ` to ${esc(p.subdir)}/` : ''}</span></div>
-        <div class="pact"><a class="btn" href="#/doc/${ds[0]?.slug || ''}">Read</a>${p.id === 'densemoe' ? '<a class="btn" href="#/densemoe">Results</a>' : p.id === 'strataoss' ? '<a class="btn" href="#/strata-oss">Results</a>' : p.id === 'bench' ? '<a class="btn" href="#/models">Results</a>' : ''}<a class="btn" href="#/files/${esc(p.prefix || 'benchmarks/')}">Files</a><a class="btn" href="${p.url}" target="_blank" rel="noopener">${GH} ${esc(p.repo)}</a></div>
+        <div class="pact"><a class="btn" href="/doc/${ds[0]?.slug || ''}">Read</a>${p.id === 'densemoe' ? '<a class="btn" href="/densemoe">Results</a>' : p.id === 'strataoss' ? '<a class="btn" href="/strata-oss">Results</a>' : p.id === 'bench' ? '<a class="btn" href="/models">Results</a>' : ''}<a class="btn" href="/files/${esc(p.prefix || 'benchmarks/')}">Files</a><a class="btn" href="${p.url}" target="_blank" rel="noopener">${GH} ${esc(p.repo)}</a></div>
         <div class="plast">Last change ${esc((p.commit_date || '').slice(0, 10))}: <a href="${p.url}/commit/${p.commit}" target="_blank" rel="noopener">${esc(p.commit_msg.length > 90 ? p.commit_msg.slice(0, 90) + '…' : p.commit_msg)}</a></div></div>`;
     }).join('')}</div>`;
   }
@@ -596,7 +626,7 @@
       <div class="page-h"><h1>Projects</h1><p>${['Zero','One','Two','Three','Four','Five','Six','Seven','Eight','Nine'][projects().length] || projects().length} public repositories, one machine (Ryzen 7 9800X3D, RX 9070 XT + Radeon AI PRO R9700). Each write-up below is rendered from its repository; every file links back to GitHub.</p></div>
       ${projectCards()}
       ${projects().map(p => `<div class="section-h"><h2>${esc(p.title)}</h2><a href="${p.url}" target="_blank" rel="noopener">${GH} ${esc(p.repo)}</a></div>
-        <div class="tbl"><table><thead><tr><th>Write-up</th><th>File</th><th class="n">Words</th><th></th></tr></thead><tbody>${D.docs.filter(d => d.project === p.id).map(d => `<tr><td><a href="#/doc/${d.slug}">${esc(d.title)}</a></td><td class="mono">${esc(d.path.slice(p.prefix.length))}</td><td class="n">${fmtInt(d.words)}</td><td>${d.gh ? `<a href="${esc(d.gh)}" target="_blank" rel="noopener">${GH}</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`).join('')}
+        <div class="tbl"><table><thead><tr><th>Write-up</th><th>File</th><th class="n">Words</th><th></th></tr></thead><tbody>${D.docs.filter(d => d.project === p.id).map(d => `<tr><td><a href="/doc/${d.slug}">${esc(d.title)}</a></td><td class="mono">${esc(d.path.slice(p.prefix.length))}</td><td class="n">${fmtInt(d.words)}</td><td>${d.gh ? `<a href="${esc(d.gh)}" target="_blank" rel="noopener">${GH}</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`).join('')}
       ${footer()}</div>`;
   }
 
@@ -633,7 +663,7 @@
     if (!el._bound) {
       el._bound = true;
       bindTips(el, k => { const [i, j] = k.split(':').map(Number); return series[i].pts[j].tip; });
-      el.addEventListener('click', e => { const g = e.target.closest('[data-href]'); if (g) location.hash = g.dataset.href; });
+      el.addEventListener('click', e => { const g = e.target.closest('[data-href]'); if (g) go(g.dataset.href); });
     }
   }
   const freshChart = id => { const c = $(id); const n = c.cloneNode(false); c.replaceWith(n); return n; };
@@ -644,7 +674,7 @@
     setTitle('strata-oss');
     const S = D.m.strataoss, P = projById('strataoss');
     if (!S) { app.innerHTML = `<div class="wrap"><div class="empty">Strata-oss findings were not found at build time.</div></div>`; return; }
-    const docHref = id => `#/doc/${S.doc}/${id}`;
+    const docHref = id => `/doc/${S.doc}/${id}`;
     const allT = S.sections.flatMap(sec => sec.tables.map(t => ({ sec, t })));
     const findRow = (re, colRe) => {
       for (const { t } of allT) {
@@ -661,8 +691,8 @@
     const par = findRow(/^8 /, /^total tok\/s/);
     const tv = c => c ? c.t.replace(/\*\*/g, '') : '—';
     app.innerHTML = `<div class="wrap">
-      <div class="page-h"><div class="eyebrow"><a href="#/projects">Projects</a> / ${esc(P?.name || 'Strata-oss')}</div><h1>strata-oss: gpt-oss-120b on one desktop PC</h1>
-      <p>A gpt-oss engine on Strata's mechanism: the most-routed experts in VRAM across both cards, the rest computed by the CPU from page-locked RAM, missing prompt experts streamed over PCIe. Every number below is parsed from the tables in <a href="#/doc/${S.doc}">FINDINGS.md</a>, the step-by-step measurement log; hover a bar for the cell as written, click for its section. Design: <a href="#/doc/strata-oss-oss-paper-strata-oss">the paper</a> · ${P ? `<a href="${P.url}/tree/${P.branch}/oss" target="_blank" rel="noopener">${GH} GitHub</a>` : ''}</p></div>
+      <div class="page-h"><div class="eyebrow"><a href="/projects">Projects</a> / ${esc(P?.name || 'Strata-oss')}</div><h1>strata-oss: gpt-oss-120b on one desktop PC</h1>
+      <p>A gpt-oss engine on Strata's mechanism: the most-routed experts in VRAM across both cards, the rest computed by the CPU from page-locked RAM, missing prompt experts streamed over PCIe. Every number below is parsed from the tables in <a href="/doc/${S.doc}">FINDINGS.md</a>, the step-by-step measurement log; hover a bar for the cell as written, click for its section. Design: <a href="/doc/strata-oss-oss-paper-strata-oss">the paper</a> · ${P ? `<a href="${P.url}/tree/${P.branch}/oss" target="_blank" rel="noopener">${GH} GitHub</a>` : ''}</p></div>
       <div class="tiles">
         <div class="tile"><div class="v">${tv(so)}<small>tok/s</small></div><div class="k">120b output, prose</div><div class="s">llama.cpp best split: ${tv(lc)}${so?.v && lc?.v ? ` · ${fmt(so.v / lc.v, 1)}×` : ''}</div></div>
         <div class="tile"><div class="v">${tv(eg)}<small>tok/s</small></div><div class="k">With EAGLE3, after a 1K prompt</div><div class="s">greedy output unchanged</div></div>
@@ -673,10 +703,10 @@
       ${ft ? `<div class="section-h"><h2>Final build against llama.cpp</h2><a href="${docHref(fin.id)}">§17 →</a></div>
       <div class="grid2"><div class="card"><h3>Output speed</h3><p class="sub">gpt-oss-120b, greedy, low reasoning effort, saved profile, 300 tokens.</p>${legendFor(ft)}<div id="o-out"></div></div>
       <div class="card"><h3>Prompt reading</h3><p class="sub">tok/s; llama.cpp is its pp512 with the best hybrid split.</p>${legendFor(ft)}<div id="o-pp"></div></div></div>` : ''}
-      <div class="section-h"><h2>The findings log, table by table</h2><a href="#/doc/${S.doc}">Read FINDINGS.md →</a></div>
+      <div class="section-h"><h2>The findings log, table by table</h2><a href="/doc/${S.doc}">Read FINDINGS.md →</a></div>
       <div id="o-tables"></div>
-      ${S.figures?.length ? `<div class="section-h"><h2>Figures from the paper</h2><a href="#/doc/strata-oss-oss-paper-strata-oss">Paper →</a></div>
-      <div class="figs">${S.figures.map(f => `<a class="card fig" href="#/files/${esc(f)}"><img src="raw/${esc(f)}" alt="${esc(f.split('/').pop())}" loading="lazy"></a>`).join('')}</div>` : ''}
+      ${S.figures?.length ? `<div class="section-h"><h2>Figures from the paper</h2><a href="/doc/strata-oss-oss-paper-strata-oss">Paper →</a></div>
+      <div class="figs">${S.figures.map(f => `<a class="card fig" href="/files/${esc(f)}"><img src="/raw/${esc(f)}" alt="${esc(f.split('/').pop())}" loading="lazy"></a>`).join('')}</div>` : ''}
       ${footer()}</div>`;
 
     if (ft) {
@@ -755,7 +785,7 @@
     const out = [];
     for (const r of rows) cols.slice(0, 4).forEach((k, i) => {
       const c = r[k];
-      out.push({ label: i === 0 ? r[0].t.replace(/\*\*|`/g, '') : '', value: c?.v ?? null, text: c?.v == null ? '—' : (c.a ? '≈' : '') + fmtNum(c.v), cls: COLCLS[i], href: `#/doc/${D.m.strataoss.doc}/${sec.id}`,
+      out.push({ label: i === 0 ? r[0].t.replace(/\*\*|`/g, '') : '', value: c?.v ?? null, text: c?.v == null ? '—' : (c.a ? '≈' : '') + fmtNum(c.v), cls: COLCLS[i], href: `/doc/${D.m.strataoss.doc}/${sec.id}`,
         tip: tipRows(r[0].t.replace(/\*\*|`/g, ''), [[t.head[k].replace(/\*\*|`/g, ''), c ? c.t.replace(/\*\*/g, '') : '—']]) });
     });
     return out;
@@ -779,10 +809,10 @@
     const minBy = a => a.reduce((x, y) => !x || y.us < x.us ? y : x, null);
     const kDense = minBy(kd.filter(k => k.E === 1)), kTop2 = minBy(kd.filter(k => k.E === 8 && k.k === 2));
     const oracle6 = M.sparse?.rows?.['oracle E=8 k=6'];
-    const g = f => `#/files/dense-moe/experiments/results/${f}`;
+    const g = f => `/files/dense-moe/experiments/results/${f}`;
     app.innerHTML = `<div class="wrap">
-      <div class="page-h"><div class="eyebrow"><a href="#/projects">Projects</a> / ${esc(P.name)}</div><h1>Dense to MoE: results</h1>
-      <p>Can a dense Qwen3.5-9B be made sparse for faster local inference? Every chart here is parsed from the JSON and JSONL the experiment harnesses wrote under <a href="#/files/dense-moe/experiments/results/">experiments/results/</a>. Quality is mean KL divergence against one llama.cpp BF16 reference on held-out text (25,500 scored tokens), so PyTorch sparse variants and GGUF quants share one scale. Write-ups: <a href="#/doc/dense-moe-readme">README</a> · <a href="#/doc/dense-moe-docs-conclusions">conclusions</a> · <a href="#/doc/dense-moe-docs-findings">findings</a> · <a href="${P.url}" target="_blank" rel="noopener">${GH} GitHub</a></p></div>
+      <div class="page-h"><div class="eyebrow"><a href="/projects">Projects</a> / ${esc(P.name)}</div><h1>Dense to MoE: results</h1>
+      <p>Can a dense Qwen3.5-9B be made sparse for faster local inference? Every chart here is parsed from the JSON and JSONL the experiment harnesses wrote under <a href="/files/dense-moe/experiments/results/">experiments/results/</a>. Quality is mean KL divergence against one llama.cpp BF16 reference on held-out text (25,500 scored tokens), so PyTorch sparse variants and GGUF quants share one scale. Write-ups: <a href="/doc/dense-moe-readme">README</a> · <a href="/doc/dense-moe-docs-conclusions">conclusions</a> · <a href="/doc/dense-moe-docs-findings">findings</a> · <a href="${P.url}" target="_blank" rel="noopener">${GH} GitHub</a></p></div>
       <div class="note"><b>Verdict:</b> training-free sparsification does not pay off. Even with a perfect router, an 8-expert top-6 MoE loses ${oracle6 ? oracle6.mean_kld.toFixed(3) : '0.12'} KLD, against ${iq4 ? iq4.val.mean_kld.toFixed(4) : '0.018'} for IQ4_XS; quantize until it fits and add a drafter instead.</div>
       <div class="tiles">
         <div class="tile"><div class="v">${kDense && kTop2 ? fmt(kDense.us / kTop2.us, 1) : '—'}<small>×</small></div><div class="k">Top-2-of-8 FFN kernel vs best dense</div><div class="s">${kDense && kTop2 ? `${fmtInt(Math.round(kTop2.us))} vs ${fmtInt(Math.round(kDense.us))} µs per layer, RX 9070 XT` : ''}</div></div>
@@ -802,20 +832,20 @@
       </div>
 
       <div class="grid2" style="margin-top:16px">
-        <div class="card"><h3>Phase 3: fine-grained neuron sparsity</h3><p class="sub">Deja Vu / TEAL / CATS / WINA-style masks; B = neurons per block, keep = share kept. Mean KLD vs BF16 (log).</p><div id="d-p3"></div><div class="foot"><a href="${g('phase3/e2e_kld_val.json')}">phase3/e2e_kld_val.json</a> · <a href="#/doc/dense-moe-docs-phase3-findings">phase3 findings</a></div></div>
+        <div class="card"><h3>Phase 3: fine-grained neuron sparsity</h3><p class="sub">Deja Vu / TEAL / CATS / WINA-style masks; B = neurons per block, keep = share kept. Mean KLD vs BF16 (log).</p><div id="d-p3"></div><div class="foot"><a href="${g('phase3/e2e_kld_val.json')}">phase3/e2e_kld_val.json</a> · <a href="/doc/dense-moe-docs-phase3-findings">phase3 findings</a></div></div>
         <div class="card"><h3>Triton FFN kernels, per layer at batch 1</h3><p class="sub">Median µs per full FFN layer (router included), HIP graph mode. E experts, top-k active; orange = dense. Lower is faster.</p>
           <div class="filters"><div class="seg" id="kc"><button data-c="RX 9070 XT" class="on">RX 9070 XT</button><button data-c="R9700">R9700</button></div></div><div id="d-kern"></div><div class="foot"><a href="${g('')}">kernel_latency_*.json</a></div></div>
       </div>
 
       <div class="card" style="margin-top:16px"><h3>Running partly in RAM (RX 9070 XT, 8 threads)</h3><p class="sub">Decode tok/s by VRAM budget. "layers" offloads whole layers; "ffn" keeps attention on the GPU and moves FFN weights to RAM.</p>
-        <div class="filters"><select id="om"></select></div><div class="legend"><span><i style="background:var(--s1)"></i>layers</span><span><i style="background:var(--s2)"></i>ffn</span></div><div id="d-off"></div><div class="foot"><a href="#/doc/dense-moe-docs-offload">offload.md</a> · <a href="${g('offload/')}">offload/</a></div></div>
+        <div class="filters"><select id="om"></select></div><div class="legend"><span><i style="background:var(--s1)"></i>layers</span><span><i style="background:var(--s2)"></i>ffn</span></div><div id="d-off"></div><div class="foot"><a href="/doc/dense-moe-docs-offload">offload.md</a> · <a href="${g('offload/')}">offload/</a></div></div>
 
       ${M.depth ? `<div class="card" style="margin-top:16px"><h3>Decode at context depth: Qwen3.8-27B UD-Q6_K, R9700</h3><p class="sub">Prompts of 2K to 120K tokens of C++ source, then 256 generated tokens (mean of two tasks, temperature 0), llama.cpp b12164. A target evaluation is one pass of the 27B: one token for plain decoding, one verify step for MTP. Hover for acceptance and prefill; runs with the MMVQ patch are in the write-up.</p>
         <div class="filters"><div class="seg" id="dpm"><button data-m="tg" class="on">tok/s</button><button data-m="ms">ms per target evaluation</button></div></div>
         <div class="legend">${M.depth.configs.filter(c => !c.patched).map((c, i) => `<span><i style="background:var(--s${i % 4 + 1})"></i>${esc(c.label)}</span>`).join('')}</div><div id="d-depth"></div>
-        <div class="foot"><a href="#/doc/dense-moe-docs-depth">depth.md</a> · Source: <a href="#/files/${esc(M.depth.path)}">${esc(M.depth.path.replace('dense-moe/', ''))}</a></div></div>` : ''}
+        <div class="foot"><a href="/doc/dense-moe-docs-depth">depth.md</a> · Source: <a href="/files/${esc(M.depth.path)}">${esc(M.depth.path.replace('dense-moe/', ''))}</a></div></div>` : ''}
 
-      <div class="section-h"><h2>Speed runs</h2><a href="#/doc/dense-moe-docs-mtp-tuning">MTP tuning write-up →</a></div>
+      <div class="section-h"><h2>Speed runs</h2><a href="/doc/dense-moe-docs-mtp-tuning">MTP tuning write-up →</a></div>
       <div class="card"><p class="sub">Each bar is one llama-server configuration: harmonic mean of decode tok/s over the prompts (6 domains unless the run says otherwise), temperature 0 unless marked. Faded: no drafter. Hover for per-domain speed and draft acceptance.</p>
         <div class="filters"><select id="rs">${runs.map((r, i) => `<option value="${i}">${esc(r.title)} · ${esc(r.card)} (${r.configs.length})</option>`).join('')}</select><input type="search" id="rq" placeholder="Filter configs (e.g. dflash, IQ4_XS, n=3)…"><span class="count" id="rc"></span></div>
         <div id="d-runs"></div><div class="foot" id="rsrc"></div></div>
@@ -844,7 +874,7 @@
     const drawKern = card => {
       const el = freshChart('#d-kern');
       const ks = (M.kernel || []).filter(k => k.card === card && k.graph && ffnK(k)).sort((a, b) => a.us - b.us);
-      hbar(el, ks.map(k => ({ label: `${k.path.replace(' [graph]', '')}${k.E > 1 ? ` E=${k.E} k=${k.k}` : ''}`, value: k.us, text: fmtInt(Math.round(k.us)) + ' µs', cls: k.E === 1 ? 'alt' : '', href: '#/files/' + k.src, tip: tipRows(k.path, [['experts', k.E > 1 ? `top-${k.k} of ${k.E}` : 'dense'], ['µs per layer', fmt(k.us, 1)], ['effective bandwidth', k.gbps ? k.gbps + ' GB/s' : null]]) })), { labW: 300, rowH: 20 });
+      hbar(el, ks.map(k => ({ label: `${k.path.replace(' [graph]', '')}${k.E > 1 ? ` E=${k.E} k=${k.k}` : ''}`, value: k.us, text: fmtInt(Math.round(k.us)) + ' µs', cls: k.E === 1 ? 'alt' : '', href: '/files/' + k.src, tip: tipRows(k.path, [['experts', k.E > 1 ? `top-${k.k} of ${k.E}` : 'dense'], ['µs per layer', fmt(k.us, 1)], ['effective bandwidth', k.gbps ? k.gbps + ' GB/s' : null]]) })), { labW: 300, rowH: 20 });
     };
     $$('#kc button').forEach(b => b.onclick = () => { $$('#kc button').forEach(x => x.classList.toggle('on', x === b)); drawKern(b.dataset.c); });
     drawKern('RX 9070 XT');
@@ -855,7 +885,7 @@
     const drawOff = () => {
       const el = freshChart('#d-off'), m = $('#om').value;
       const rows = (M.offload || []).filter(o => o.model === m).sort((a, b) => a.budget - b.budget || a.strategy.localeCompare(b.strategy));
-      hbar(el, rows.map(o => ({ label: `${o.budget} GiB · ${o.strategy}`, value: o.tg, cls: o.strategy === 'ffn' ? 'alt' : '', href: '#/files/' + o.src, tip: tipRows(`${m}, ${o.budget} GiB VRAM`, [['strategy', o.strategy], ['decode', fmt(o.tg, 2) + ' tok/s'], ['prefill 512', fmt(o.pp, 0) + ' tok/s'], ['read from RAM / token', o.ram_gib + ' GiB']]) })), { labW: 140 });
+      hbar(el, rows.map(o => ({ label: `${o.budget} GiB · ${o.strategy}`, value: o.tg, cls: o.strategy === 'ffn' ? 'alt' : '', href: '/files/' + o.src, tip: tipRows(`${m}, ${o.budget} GiB VRAM`, [['strategy', o.strategy], ['decode', fmt(o.tg, 2) + ' tok/s'], ['prefill 512', fmt(o.pp, 0) + ' tok/s'], ['read from RAM / token', o.ram_gib + ' GiB']]) })), { labW: 140 });
     };
     $('#om').onchange = drawOff; drawOff();
 
@@ -877,7 +907,7 @@
       const qq = $('#rq').value.toLowerCase();
       const cs = r.configs.filter(c => !qq || c.label.toLowerCase().includes(qq)).sort((a, b) => b.hm - a.hm);
       $('#rc').textContent = `${cs.length} configs`;
-      $('#rsrc').innerHTML = `Source: <a href="#/files/${esc(r.path)}">${esc(r.path.replace('dense-moe/', ''))}</a>`;
+      $('#rsrc').innerHTML = `Source: <a href="/files/${esc(r.path)}">${esc(r.path.replace('dense-moe/', ''))}</a>`;
       const el = freshChart('#d-runs');
       hbar(el, cs.map(c => ({ label: c.label, value: c.hm, dim: c.spec === 'none', tip: tipRows(c.label, [['harmonic mean', fmt(c.hm, 1) + ' tok/s'], ['generations', c.n], ['draft acceptance', c.accept != null ? c.accept + '%' : null], ...Object.entries(c.prompts).map(([k, v]) => [k, fmt(v, 1) + ' tok/s'])]) })), { labW: Math.min(420, el.clientWidth * 0.55), rowH: 21 });
     };
@@ -912,7 +942,7 @@
     const heat = (k, n) => { if (!n) return `<td class="c">—</td>`; const lv = Math.round(6 * k / n); return `<td class="c l${lv}" title="${k} of ${n} runs pass">${k}/${n}</td>`; };
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><div class="eyebrow">agent-eval · ${esc(full[0]?.date || '')}</div><h1>Agentic coding: real bugs, hidden tests</h1>
-      <p>Each model gets a repo it has never seen and a bug report, in one small tool loop (<span class="mono">bash</span>, <span class="mono">read_file</span>, <span class="mono">write_file</span>, <span class="mono">edit_file</span>, <span class="mono">finish</span>) with every command sandboxed and no network. Hidden tests decide whether the work is done. 21 tasks: 10 synthetic repos and 11 real fixes from click, tomlkit, sqlparse and Python-Markdown; 3 repeats; thinking off (Inkling-2-Mini keeps a short think on every turn, which its template cannot turn off). A <b>false claim</b> is <span class="mono">finish("done")</span> with the hidden tests failing. Write-up: ${doc ? `<a href="#/doc/agent-eval">agent-eval.md</a>` : 'agent-eval.md'} · harness, tasks and transcripts: <a href="#/files/benchmarks/agent-eval/">agent-eval/</a>.</p></div>
+      <p>Each model gets a repo it has never seen and a bug report, in one small tool loop (<span class="mono">bash</span>, <span class="mono">read_file</span>, <span class="mono">write_file</span>, <span class="mono">edit_file</span>, <span class="mono">finish</span>) with every command sandboxed and no network. Hidden tests decide whether the work is done. 21 tasks: 10 synthetic repos and 11 real fixes from click, tomlkit, sqlparse and Python-Markdown; 3 repeats; thinking off (Inkling-2-Mini keeps a short think on every turn, which its template cannot turn off). A <b>false claim</b> is <span class="mono">finish("done")</span> with the hidden tests failing. Write-up: ${doc ? `<a href="/doc/agent-eval">agent-eval.md</a>` : 'agent-eval.md'} · harness, tasks and transcripts: <a href="/files/benchmarks/agent-eval/">agent-eval/</a>.</p></div>
       <div class="tiles">${full.map(tile).join('')}</div>
       <div class="grid2">
         <div class="card"><h3>Runs that pass</h3><p class="sub">Percent of runs whose hidden tests pass. Partial runs are faded; hover for the full-run models on the same tasks.</p><div id="g-pass"></div></div>
@@ -968,7 +998,7 @@
     const card = (id, h, sub) => `<div class="card"><h3>${h}</h3><p class="sub">${sub}</p>${legend}<div id="${id}"></div></div>`;
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><div class="eyebrow">Second machine · ubuntulocal</div><h1>Intel Arc B580: Vulkan against SYCL</h1>
-      <p>The same llama.cpp commit built twice on a 12 GB Arc B580 (Ryzen 9 5950X, DDR4-3200), run with identical <span class="mono">llama-bench</span> arguments: <span class="mono">-ngl 99 -fa 1</span>, 512-token prompt, 128 generated tokens, empty and 16K deep, 3 repetitions. Not comparable with the RDNA4 numbers elsewhere on this site. Write-up: ${doc ? `<a href="#/doc/arc-b580">arc-b580.md</a>` : 'arc-b580.md'} · evidence: <a href="#/files/benchmarks/raw/arc-b580/">raw/arc-b580/</a>.</p></div>
+      <p>The same llama.cpp commit built twice on a 12 GB Arc B580 (Ryzen 9 5950X, DDR4-3200), run with identical <span class="mono">llama-bench</span> arguments: <span class="mono">-ngl 99 -fa 1</span>, 512-token prompt, 128 generated tokens, empty and 16K deep, 3 repetitions. Not comparable with the RDNA4 numbers elsewhere on this site. Write-up: ${doc ? `<a href="/doc/arc-b580">arc-b580.md</a>` : 'arc-b580.md'} · evidence: <a href="/files/benchmarks/raw/arc-b580/">raw/arc-b580/</a>.</p></div>
       <div class="tiles">
         <div class="tile"><div class="v">${ratios.length ? `${fmt(Math.min(...ratios), 1)}-${fmt(Math.max(...ratios), 1)}` : '—'}<small>×</small></div><div class="k">SYCL over Vulkan, generation</div><div class="s">${both.length} configs run on both builds</div></div>
         <div class="tile"><div class="v">${best ? fmt(best.tests.tg.ts, 1) : '—'}<small>tok/s</small></div><div class="k">Fastest generation</div><div class="s">${best ? esc(NAMES[best.label] || best.label) + ', ' + (best.backend === 'sycl' ? 'SYCL' : 'Vulkan') : ''}</div></div>
@@ -983,7 +1013,7 @@
         ${card('a-ppd', 'Prompt reading, 16K deep', 'pp512 after 16,384 tokens of context, tok/s.')}
       </div>
       <p class="sub" style="color:var(--ink-2);margin:12px 0 0">gpt-oss-20b fits whole only on Vulkan: SYCL reports ~600 MiB less device memory and fails to allocate its compute buffer at 16K, so both builds were also run with two expert layers in RAM. Qwen3.6-35B-A3B needs 22 of its 40 expert layers in RAM to fit SYCL at 16K; Vulkan used the same split. The Q4 dense quants were requantized from the Q8_0.</p>
-      ${RPC.length ? `<div class="section-h"><h2>Both machines over RPC: Qwen3-235B-A22B (2026-11-20)</h2>${docBySlug('rpc-qwen3-235b') ? `<a href="#/doc/rpc-qwen3-235b">Write-up →</a>` : ''}</div>
+      ${RPC.length ? `<div class="section-h"><h2>Both machines over RPC: Qwen3-235B-A22B (2026-11-20)</h2>${docBySlug('rpc-qwen3-235b') ? `<a href="/doc/rpc-qwen3-235b">Write-up →</a>` : ''}</div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">UD-Q3_K_XL, ${fmt(RPC[0].size, 1)} GiB: fits neither box alone. This PC's RX 9070 XT + R9700 (ROCm 7.2.4) as the client, ubuntulocal's B580 and DDR4 behind <span class="mono">rpc-server</span> (Vulkan) over the direct 2.5 GbE cable; <span class="mono">-fa 1 -lm none</span>, 2 repetitions. The layers left in the server's DDR4 set the speed.</p>
       <div class="grid2">
         <div class="card"><h3>Generation</h3><p class="sub">tg128, tok/s.</p><div id="a-rpc-tg"></div></div>
@@ -1024,14 +1054,14 @@
     const CAP = { 'ui-panel': 'Controls panel, 09:00', pagoda: 'The pagoda, 10:00', torii: 'Torii gate, lanterns, stepping stones', pond: 'Pond: the koi render black (no vertex normals)',
       'sunset-overview': 'Sunset, 18:30', 'night-overview': 'Night, 23:00: lanterns, fireflies, stars', underside: 'The island underside', 'overview-day': 'Overview, 09:00' };
     if (!demo || !R) { app.innerHTML = `<div class="wrap"><div class="empty">The demo was not part of this build.</div></div>`; return; }
-    const sec = id => doc ? `#/doc/pi-pagoda-demo/${id}` : '#/';
+    const sec = id => doc ? `/doc/pi-pagoda-demo/${id}` : '/';
     const hrs = Math.floor(R.wall_hours), mins = Math.round((R.wall_hours - hrs) * 60);
     const T = R.tasks.filter(t => t.minutes != null);
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><div class="eyebrow">Demo · Pi coding agent · ${esc(Object.keys(R.model)[0].split('/').pop())}</div><h1>A 27B model built this, unattended, in ${hrs} h ${mins} min</h1>
-      <p>The Pi coding agent ran only <b>Qwen3.8-27B Q8_0</b> from this machine's llama.cpp router and built a real-time Three.js scene from a written brief: 16 tasks, one Pi session each, handing off through a file. Nobody reviewed code or answered questions during the run. The model takes no image input, so it judged its own work from image statistics and pixel probes, never by looking. Write-up: ${doc ? `<a href="#/doc/pi-pagoda-demo">pi-pagoda-demo.md</a>` : 'pi-pagoda-demo.md'} · evidence: <a href="#/files/benchmarks/pi-pagoda/">benchmarks/pi-pagoda/</a>.</p></div>
+      <p>The Pi coding agent ran only <b>Qwen3.8-27B Q8_0</b> from this machine's llama.cpp router and built a real-time Three.js scene from a written brief: 16 tasks, one Pi session each, handing off through a file. Nobody reviewed code or answered questions during the run. The model takes no image input, so it judged its own work from image statistics and pixel probes, never by looking. Write-up: ${doc ? `<a href="/doc/pi-pagoda-demo">pi-pagoda-demo.md</a>` : 'pi-pagoda-demo.md'} · evidence: <a href="/files/benchmarks/pi-pagoda/">benchmarks/pi-pagoda/</a>.</p></div>
       <div class="demo-frame" id="demo-frame">
-        <img src="raw/benchmarks/pi-pagoda/shots/ui-panel.jpg" alt="The pagoda garden with its controls panel">
+        <img src="/raw/benchmarks/pi-pagoda/shots/ui-panel.jpg" alt="The pagoda garden with its controls panel">
         <div class="demo-cta"><button class="btn primary" id="demo-run">▶ Run the live scene here</button><a class="btn" href="${esc(demo.url)}" target="_blank" rel="noopener">Open full screen ↗</a>${demo.repo ? `<a class="btn" href="https://github.com/${esc(demo.repo)}" target="_blank" rel="noopener">${GH} Source</a>` : ''}<span>WebGL2 · ${(demo.bytes / 1e6).toFixed(1)} MB · desktop GPU recommended · keys 1-5, N, Space</span></div>
       </div>
       <div class="tiles">
@@ -1042,21 +1072,21 @@
         <div class="tile"><div class="v">60<small>fps</small></div><div class="k">Every review view</div><div class="s">1600x900, RX 9070 XT, 0 console errors</div></div>
       </div>
       <div class="grid2">
-        <div class="card"><h3>Minutes per task</h3><p class="sub">From the previous task's end to this one's <span class="mono">task_complete</span>. Orange: handed off as partial at least once. Hover for what the session did.</p><div id="pg-tasks"></div><div class="foot">Source: <a href="#/files/benchmarks/pi-pagoda/run-stats.json">run-stats.json</a> · <a href="#/files/benchmarks/pi-pagoda/loop/loop-log.tsv">loop-log.tsv</a></div></div>
-        <div class="card"><h3>Tokens generated per Pi session</h3><p class="sub">Output tokens, thinking included, in time order. Hover for duration, tool calls and compactions.</p><div id="pg-sess"></div><div class="foot">Recomputed from Pi's session files by <a href="#/files/benchmarks/pi-pagoda/collect.py">collect.py</a></div></div>
+        <div class="card"><h3>Minutes per task</h3><p class="sub">From the previous task's end to this one's <span class="mono">task_complete</span>. Orange: handed off as partial at least once. Hover for what the session did.</p><div id="pg-tasks"></div><div class="foot">Source: <a href="/files/benchmarks/pi-pagoda/run-stats.json">run-stats.json</a> · <a href="/files/benchmarks/pi-pagoda/loop/loop-log.tsv">loop-log.tsv</a></div></div>
+        <div class="card"><h3>Tokens generated per Pi session</h3><p class="sub">Output tokens, thinking included, in time order. Hover for duration, tool calls and compactions.</p><div id="pg-sess"></div><div class="foot">Recomputed from Pi's session files by <a href="/files/benchmarks/pi-pagoda/collect.py">collect.py</a></div></div>
       </div>
       <div class="note" style="margin-top:18px"><b>What a blind 27B misses.</b> The model scored its own work 4 of 5 on every realism line without seeing it. The screenshots show what slipped through: the koi render as black shapes (the merged mesh has no normals), the grass texture tiles into a checkerboard, and the haze under the island glows white at night. Its numeric checks did catch two real three.js traps: NaN from the Sky addon's clouds and the Water addon's mirror plane. <a href="${sec('what-the-27b-could-not-see')}">More →</a></div>
-      <div class="section-h"><h2>Final screenshots</h2><a href="#/files/benchmarks/pi-pagoda/shots/">All files →</a></div>
-      <div class="figs">${shots.map(f => { const n = f.split('/').pop().slice(0, -4); return `<a class="card fig" href="#/files/${esc(f)}"><img src="raw/${esc(f)}" alt="${esc(CAP[n] || n)}" loading="lazy"><span class="figcap">${esc(CAP[n] || n)}</span></a>`; }).join('')}</div>
+      <div class="section-h"><h2>Final screenshots</h2><a href="/files/benchmarks/pi-pagoda/shots/">All files →</a></div>
+      <div class="figs">${shots.map(f => { const n = f.split('/').pop().slice(0, -4); return `<a class="card fig" href="/files/${esc(f)}"><img src="/raw/${esc(f)}" alt="${esc(CAP[n] || n)}" loading="lazy"><span class="figcap">${esc(CAP[n] || n)}</span></a>`; }).join('')}</div>
       <div class="section-h"><h2>How the loop works</h2>${doc ? `<a href="${sec('how-the-loop-works')}">In the write-up →</a>` : ''}</div>
       <div class="doccards">
-        <a class="doccard" href="#/files/benchmarks/pi-pagoda/loop/AGENTS.md"><b>AGENTS.md</b><span>Working rules: one task per session, never ask, fixed finishing order</span></a>
-        <a class="doccard" href="#/files/benchmarks/pi-pagoda/loop/project.md"><b>project.md</b><span>The brief, acceptance checks and realism rubric</span></a>
-        <a class="doccard" href="#/files/benchmarks/pi-pagoda/loop/tasks.md"><b>tasks.md</b><span>16 tasks with Done-when lines, final state</span></a>
-        <a class="doccard" href="#/files/benchmarks/pi-pagoda/loop/goal-loop.ts"><b>goal-loop.ts</b><span>Pi extension: task_complete starts a fresh session</span></a>
-        <a class="doccard" href="#/files/benchmarks/pi-pagoda/loop/shot.mjs"><b>shot.mjs</b><span>Headless Chrome check: screenshots, errors, FPS, image stats</span></a>
-        <a class="doccard" href="#/files/benchmarks/pi-pagoda/loop/decisions.md"><b>decisions.md</b><span>Every call the model made on its own, with a reason</span></a>
-        ${docBySlug('loop-templates-pi-goal-loop-readme') ? `<a class="doccard" href="#/doc/loop-templates-pi-goal-loop-readme"><b>loop templates/pi-goal-loop</b><span>Reusable version with the fixes from this run, and init.sh</span></a>` : ''}
+        <a class="doccard" href="/files/benchmarks/pi-pagoda/loop/AGENTS.md"><b>AGENTS.md</b><span>Working rules: one task per session, never ask, fixed finishing order</span></a>
+        <a class="doccard" href="/files/benchmarks/pi-pagoda/loop/project.md"><b>project.md</b><span>The brief, acceptance checks and realism rubric</span></a>
+        <a class="doccard" href="/files/benchmarks/pi-pagoda/loop/tasks.md"><b>tasks.md</b><span>16 tasks with Done-when lines, final state</span></a>
+        <a class="doccard" href="/files/benchmarks/pi-pagoda/loop/goal-loop.ts"><b>goal-loop.ts</b><span>Pi extension: task_complete starts a fresh session</span></a>
+        <a class="doccard" href="/files/benchmarks/pi-pagoda/loop/shot.mjs"><b>shot.mjs</b><span>Headless Chrome check: screenshots, errors, FPS, image stats</span></a>
+        <a class="doccard" href="/files/benchmarks/pi-pagoda/loop/decisions.md"><b>decisions.md</b><span>Every call the model made on its own, with a reason</span></a>
+        ${docBySlug('loop-templates-pi-goal-loop-readme') ? `<a class="doccard" href="/doc/loop-templates-pi-goal-loop-readme"><b>loop templates/pi-goal-loop</b><span>Reusable version with the fixes from this run, and init.sh</span></a>` : ''}
       </div>
       <p class="sub" style="color:var(--ink-2);margin:14px 0 0">The live scene is the run's final commit ${demo.repo ? `<a class="mono" href="https://github.com/${esc(demo.repo)}/commit/${esc(demo.commit)}" target="_blank" rel="noopener">${esc(demo.commit)}</a> of <a href="https://github.com/${esc(demo.repo)}" target="_blank" rel="noopener">${esc(demo.repo)}</a>` : `<span class="mono">${esc(demo.commit)}</span>`}, served unchanged (${demo.files} files; three.js trimmed to the modules the scene imports).</p>
       ${footer()}</div>`;
@@ -1081,7 +1111,7 @@
     const ABS = D.m.engineab || [], AB_TASKS = ['code', 'prose', 'explain'];
     const AB = ABS.find(x => x.dir.includes('qwen36')), ABI = ABS.find(x => x.dir.includes('inkling'));
     // one engine A/B section: generation, prompt reading at depth, generation at depth (engine-ab.py rows)
-    const abHtml = (ab, id, title, sub, dl) => ab ? `<div class="section-h"><h2>${title}</h2><a href="#/files/${esc(ab.dir)}/README.md">README →</a></div>
+    const abHtml = (ab, id, title, sub, dl) => ab ? `<div class="section-h"><h2>${title}</h2><a href="/files/${esc(ab.dir)}/README.md">README →</a></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">${sub}</p>
       <div class="grid2">
         <div class="card"><h3>Generation, empty context</h3><p class="sub">Up to 1,024 tokens per prompt, 3 repetitions (tok/s).</p><div class="legend">${AB_TASKS.map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="${id}-gen"></div></div>
@@ -1098,14 +1128,14 @@
     };
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><div class="eyebrow">Separate inference engine</div><h1>Strata: Qwen3.8-Flash-Next</h1>
-      <p>Strata is an engine built only for Qwen3.8-Flash-Next: the hottest experts stay on the GPUs, the rest in RAM, the per-layer n-gram table on the SSD. These are its own measurements: a settings sweep, one card against two, and per-task expert-cache profiles. Strata also runs Qwen3.6-35B-A3B and Inkling-2-Mini on their own engine paths; both are measured against llama.cpp at the bottom of this page. Write-up: <a href="#/doc/strata">strata.md</a> · evidence: <a href="#/files/benchmarks/strata-tuning/">strata-tuning/</a>, <a href="#/files/benchmarks/strata-expert-modes/">strata-expert-modes/</a>.</p></div>
+      <p>Strata is an engine built only for Qwen3.8-Flash-Next: the hottest experts stay on the GPUs, the rest in RAM, the per-layer n-gram table on the SSD. These are its own measurements: a settings sweep, one card against two, and per-task expert-cache profiles. Strata also runs Qwen3.6-35B-A3B and Inkling-2-Mini on their own engine paths; both are measured against llama.cpp at the bottom of this page. Write-up: <a href="/doc/strata">strata.md</a> · evidence: <a href="/files/benchmarks/strata-tuning/">strata-tuning/</a>, <a href="/files/benchmarks/strata-expert-modes/">strata-expert-modes/</a>.</p></div>
       <div class="tiles">
         <div class="tile"><div class="v">${prod ? fmt(prod.decode, 1) : '—'}<small>tok/s</small></div><div class="k">Generation, production config</div><div class="s">${prod && base ? `+${fmt((prod.decode / base.decode - 1) * 100, 1)}% over defaults (${fmt(base.decode, 1)})` : ''}</div></div>
         <div class="tile"><div class="v">${prod ? fmtInt(Math.round(prod.prefill)) : '—'}<small>tok/s</small></div><div class="k">Prompt reading, cold 29K</div><div class="s">${prod && base ? `${fmt((prod.prefill / base.prefill - 1) * 100, 1)}% vs defaults` : ''}</div></div>
         <div class="tile"><div class="v">${prod ? fmt(avg(prod.code), 0) : '—'}<small>tok/s</small></div><div class="k">Code answers (mean of 3)</div><div class="s">prose ${prod ? fmt(avg(prod.prose), 0) : '—'} tok/s</div></div>
         <div class="tile"><div class="v">${cq[0] ? cq[0].pass : '—'}<small>/ 50</small></div><div class="k">Best code-quality run</div><div class="s">${esc(cq[0]?.label || '')}</div></div>
       </div>
-      <div class="section-h"><h2>Settings sweep (2026-10-12)</h2><a href="#/files/benchmarks/strata-tuning/README.md">README →</a></div>
+      <div class="section-h"><h2>Settings sweep (2026-10-12)</h2><a href="/files/benchmarks/strata-tuning/README.md">README →</a></div>
       <div class="grid2">
         <div class="card"><h3>Generation by setting</h3><p class="sub">6 fresh prompts (3 code, 3 prose), temp 0, 1,000 tokens; all generated tokens over all generation time. A fresh server per setting.</p><div id="s-dec"></div><div class="foot">Darker bars: defaults and the chosen production config.</div></div>
         <div class="card"><h3>Prompt reading by setting</h3><p class="sub">One cold 29,408-token prompt, the size of Claude Code's first turn (tok/s).</p><div id="s-pre"></div><div class="foot">Defaults ran first and last: drift under 0.3%.</div></div>
@@ -1116,11 +1146,11 @@
         <div class="card"><h3>Generation</h3><p class="sub">Same prompts and method, 200K context. R9700 alone runs without the two split-only settings.</p><div id="s-cards"></div></div>
         <div class="card"><h3>Code vs prose answers</h3><p class="sub">Mean tok/s of the 3 code and 3 prose prompts.</p><div class="legend"><span><i style="background:var(--s1)"></i>code</span><span><i style="background:var(--s2)"></i>prose</span></div><div id="s-cp"></div></div>
       </div>
-      <div class="section-h"><h2>Expert-cache "modes"</h2><a href="#/files/benchmarks/strata-expert-modes/README.md">README →</a></div>
+      <div class="section-h"><h2>Expert-cache "modes"</h2><a href="/files/benchmarks/strata-expert-modes/README.md">README →</a></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">The R9700 alone (64% of expert pairs fit). Each profile seeds the cache and pins it; 6 held-out test prompts per domain, 400 tokens. Cells: generation tok/s, share of expert lookups served from VRAM.</p>
       <div id="s-modes"></div>
       ${S.adapt.length ? `<div class="card" style="margin-top:16px"><h3>Switching domains mid-session</h3><p class="sub">12 requests in a row with Strata's adaptive tier on: the cache follows the conversation.</p><div id="s-adapt"></div></div>` : ''}
-      <div class="section-h"><h2>Code quality on Strata (${cq.length} runs)</h2><a href="#/code">Task matrix →</a></div>
+      <div class="section-h"><h2>Code quality on Strata (${cq.length} runs)</h2><a href="/code">Task matrix →</a></div>
       <div class="card"><div id="s-cq"></div></div>
       ${abHtml(AB, 's-ab', 'Qwen3.6-35B-A3B: Strata against llama.cpp (2026-11-15)', 'The same Unsloth MTP GGUFs on both engines, 128K context, greedy, thinking off, penalties off, timed on the client; medians. Strata runs on the R9700 alone (its Qwen3.6 path has no card split), llama.cpp on both cards. Strata Q6 did not load: its experts do not fit the R9700, and the RAM copy it falls back to swapped 27 GB on this 31 GB box.', ['32K', '120K'])}
       ${abHtml(ABI, 's-abi', 'Inkling-2-Mini: Strata against llama.cpp (2026-11-23, last four arms 2026-11-28)', 'The same Unsloth UD-Q8_K_XL GGUF on both engines (plus Strata\'s own SQ-20 pack), R9700 alone, 128K context, timed on the client; medians. Strata is 17-33% faster except 125K decode, where they meet; its DSpark drafter pays only on code. But Strata starts every reply without Inkling\'s short think, and that alone took refusals of a harmless story prompt from 0 to 6 of 10 (see the README). The last two bars are the 2026-11-28 re-run: Strata 0.2.22 is unchanged from 0.2.20, and the branch rebased onto upstream generates about 10% slower than Strata in an empty context, down from 14%. With the depth-mix fix the router reads prompts faster than Strata at both depths; plain upstream at the same -ub 512 fits in 3.4 GB less but generates at 39 tok/s.', ['33K', '125K'])}
@@ -1199,7 +1229,7 @@
     const cur = $(`#tree a[data-p="${CSS.escape(path)}"]`); if (cur) { cur.classList.add('on'); cur.scrollIntoView({ block: 'nearest' }); }
     const v = $('#viewer'); v.scrollTop = 0;
     const crumbs = path.replace(/\/$/, '').split('/').filter(Boolean);
-    const crumbHtml = `<a href="#/files/">root</a>` + crumbs.map((c, i) => ` / ${i === crumbs.length - 1 && !isDir ? `<b>${esc(c)}</b>` : `<a href="#/files/${esc(crumbs.slice(0, i + 1).join('/'))}/">${esc(c)}</a>`}`).join('');
+    const crumbHtml = `<a href="/files/">root</a>` + crumbs.map((c, i) => ` / ${i === crumbs.length - 1 && !isDir ? `<b>${esc(c)}</b>` : `<a href="/files/${esc(crumbs.slice(0, i + 1).join('/'))}/">${esc(c)}</a>`}`).join('');
     if (isDir) {
       let n = TREE; for (const c of crumbs) n = n?.dirs[c];
       if (!n) { v.innerHTML = `<div class="vhead"><div class="crumbs">${crumbHtml}</div></div><div class="empty">No such folder.</div>`; return; }
@@ -1208,13 +1238,13 @@
       const readme = n.files.find(f => /(^|\/)(README\.md|SUMMARY\.txt)$/.test(f.p));
       const mname = crumbs[0] === 'benchmarks' && crumbs.length === 2 ? crumbs[1] : null;
       const isModel = mname && models().some(m => m.model === mname);
-      v.innerHTML = `<div class="vhead"><div class="crumbs">${crumbHtml}</div><div class="vmeta"><span class="pill">${sub.length} folders</span><span class="pill">${n.files.length} files</span><span class="sp">${isModel ? `<a class="btn" href="#/model/${esc(mname)}">Model summary →</a>` : ''}${crumbs.length && projOf(path) && path !== projOf(path).prefix ? `<a class="btn" href="${esc(ghFile(path, true))}" target="_blank" rel="noopener">${GH} GitHub</a>` : ''}</span></div></div>
+      v.innerHTML = `<div class="vhead"><div class="crumbs">${crumbHtml}</div><div class="vmeta"><span class="pill">${sub.length} folders</span><span class="pill">${n.files.length} files</span><span class="sp">${isModel ? `<a class="btn" href="/model/${esc(mname)}">Model summary →</a>` : ''}${crumbs.length && projOf(path) && path !== projOf(path).prefix ? `<a class="btn" href="${esc(ghFile(path, true))}" target="_blank" rel="noopener">${GH} GitHub</a>` : ''}</span></div></div>
         <div class="vbody"><div class="wrapin">
-        ${sub.length ? `<div class="tbl"><table class="dirlist"><thead><tr><th>Folder</th><th class="n">Files</th></tr></thead><tbody>${sub.map(([k, d]) => `<tr><td><a href="#/files/${esc(path + k)}/">${esc(k)}/</a></td><td class="n">${count(d)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        ${sub.length ? `<div class="tbl"><table class="dirlist"><thead><tr><th>Folder</th><th class="n">Files</th></tr></thead><tbody>${sub.map(([k, d]) => `<tr><td><a href="/files/${esc(path + k)}/">${esc(k)}/</a></td><td class="n">${count(d)}</td></tr>`).join('')}</tbody></table></div>` : ''}
         ${n.files.length ? fileTable(n.files) : ''}
         ${readme ? `<div class="card" style="margin-top:16px"><h3>${esc(readme.p.split('/').pop())}</h3><pre class="code wrap" id="rd"></pre></div>` : ''}
         </div></div>`;
-      if (readme) { const t = await (await fetch('raw/' + readme.p)).text(); const el = $('#rd'); if (el) el.innerHTML = lines(t); }
+      if (readme) { const t = await (await fetch('/raw/' + readme.p)).text(); const el = $('#rd'); if (el) el.innerHTML = lines(t); }
       return;
     }
     const f = D.files.find(x => x.p === path);
@@ -1225,12 +1255,12 @@
     v.innerHTML = `<div class="vhead"><div class="crumbs">${crumbHtml}</div><div class="vmeta">
       <span class="pill">${bytes(f.s)}</span>${Object.entries(f.h || {}).filter(([k]) => ['model', 'ctx', 'date', 'flags', 'base', 'build'].includes(k)).map(([k, x]) => `<span class="pill" title="${esc(k)}">${esc(k)}: <code>${esc(x.length > 60 ? x.slice(0, 60) + '…' : x)}</code></span>`).join('')}
       ${parsed}
-      <span class="sp">${doc ? `<a class="btn" href="#/doc/${doc.slug}">Rendered</a>` : ''}${ghFile(path) ? `<a class="btn" href="${esc(ghFile(path))}" target="_blank" rel="noopener">${GH} GitHub</a>` : `<span class="pill" title="Not committed to GitHub yet">local only</span>`}<button class="btn" id="wrapbtn">Wrap</button><button class="btn" id="copybtn">Copy</button><a class="btn" href="raw/${esc(path)}" target="_blank" download>Download</a></span></div></div>
+      <span class="sp">${doc ? `<a class="btn" href="/doc/${doc.slug}">Rendered</a>` : ''}${ghFile(path) ? `<a class="btn" href="${esc(ghFile(path))}" target="_blank" rel="noopener">${GH} GitHub</a>` : `<span class="pill" title="Not committed to GitHub yet">local only</span>`}<button class="btn" id="wrapbtn">Wrap</button><button class="btn" id="copybtn">Copy</button><a class="btn" href="/raw/${esc(path)}" target="_blank" download>Download</a></span></div></div>
       <div class="vbody" id="vb"><div class="loading">Loading…</div></div>`;
     const vb = $('#vb');
-    if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext)) { vb.innerHTML = `<div class="wrapin"><img src="raw/${esc(path)}" alt="${esc(path)}"></div>`; return; }
+    if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext)) { vb.innerHTML = `<div class="wrapin"><img src="/raw/${esc(path)}" alt="${esc(path)}"></div>`; return; }
     const tok = ++viewTok;
-    const res = await fetch('raw/' + path); let text = await res.text();
+    const res = await fetch('/raw/' + path); let text = await res.text();
     if (tok !== viewTok) return; // navigated away while loading
     if (ext === 'json') { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* jsonl or invalid */ } }
     const lang = { html: 'xml', js: 'javascript', css: 'css', toml: 'ini', py: 'python', sh: 'bash', json: 'json', c: 'c', ini: 'ini', md: 'markdown', jinja: 'django', yaml: 'yaml', yml: 'yaml', toml: 'ini' }[ext];
@@ -1276,11 +1306,11 @@
     pal.hidden = false; qi.focus(); qi.select();
     if (!searchIdx) {
       res.innerHTML = '<div class="empty">Loading index…</div>';
-      const secs = await (await fetch('search.json')).json();
+      const secs = await (await fetch('/search.json')).json();
       searchIdx = [
-        ...D.docs.map(d => ({ k: 'doc', t: d.title, p: d.path, x: '', h: `#/doc/${d.slug}`, l: d.title.toLowerCase() + ' ' + d.path.toLowerCase() })),
-        ...secs.filter(s => s.i).map(s => { const d = docBySlug(s.d); return { k: 'section', t: s.t, p: `${projById(d.project)?.name} · ${d.title}`, x: s.x, h: `#/doc/${s.d}/${s.i}`, l: (s.t + ' ' + s.x).toLowerCase(), tl: s.t.toLowerCase() }; }),
-        ...models().map(m => ({ k: 'model', t: m.model, p: m.family, x: [m.tput && `gen ${fmt(m.tput.tg, 1)} tok/s`, m.kldv && `KLD ${m.kldv.kld.toFixed(4)}`, m.base && `code ${m.base.pass}/50`].filter(Boolean).join(' · '), h: `#/model/${m.model}`, l: m.model.toLowerCase() + ' ' + m.family.toLowerCase() })),
+        ...D.docs.map(d => ({ k: 'doc', t: d.title, p: d.path, x: '', h: `/doc/${d.slug}`, l: d.title.toLowerCase() + ' ' + d.path.toLowerCase() })),
+        ...secs.filter(s => s.i).map(s => { const d = docBySlug(s.d); return { k: 'section', t: s.t, p: `${projById(d.project)?.name} · ${d.title}`, x: s.x, h: `/doc/${s.d}/${s.i}`, l: (s.t + ' ' + s.x).toLowerCase(), tl: s.t.toLowerCase() }; }),
+        ...models().map(m => ({ k: 'model', t: m.model, p: m.family, x: [m.tput && `gen ${fmt(m.tput.tg, 1)} tok/s`, m.kldv && `KLD ${m.kldv.kld.toFixed(4)}`, m.base && `code ${m.base.pass}/50`].filter(Boolean).join(' · '), h: `/model/${m.model}`, l: m.model.toLowerCase() + ' ' + m.family.toLowerCase() })),
         ...D.files.map(f => ({ k: 'file', t: f.p.split('/').pop(), p: f.p, x: f.h?.model || '', h: fileHref(f.p), l: f.p.toLowerCase() + ' ' + (f.h?.model || '').toLowerCase() })),
       ];
     }
@@ -1292,7 +1322,7 @@
     const q = qi.value.trim().toLowerCase();
     const toks = q.split(/\s+/).filter(Boolean);
     if (!toks.length) {
-      hits = D.docs.map(d => ({ k: 'doc', t: d.title, p: d.path, x: '', h: `#/doc/${d.slug}` }));
+      hits = D.docs.map(d => ({ k: 'doc', t: d.title, p: d.path, x: '', h: `/doc/${d.slug}` }));
     } else {
       const w = { doc: 30, model: 25, section: 10, file: 4 };
       hits = [];
@@ -1330,7 +1360,7 @@
   qi.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); moveSel(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); moveSel(-1); }
-    else if (e.key === 'Enter' && hits[sel]) { e.preventDefault(); location.hash = hits[sel].h; closeSearch(); }
+    else if (e.key === 'Enter' && hits[sel]) { e.preventDefault(); go(hits[sel].h); closeSearch(); }
     else if (e.key === 'Escape') closeSearch();
   });
   res.addEventListener('click', e => { if (e.target.closest('.res')) closeSearch(); });
@@ -1356,6 +1386,8 @@
   }
   syncHl();
 
-  fetch('data.json').then(r => r.json()).then(d => { D = d; addEventListener('hashchange', route); route(); })
+  // links from before path routing (/#/doc/x) still resolve
+  if (location.hash.startsWith('#/')) history.replaceState(null, '', location.hash.slice(1));
+  fetch('/data.json').then(r => r.json()).then(d => { D = d; addEventListener('popstate', route); route(); })
     .catch(e => { app.innerHTML = `<div class="wrap"><div class="note">Couldn't load data.json: ${esc(e.message)}</div></div>`; });
 })();

@@ -151,7 +151,7 @@ def export_demo(demo):
             todo.append(target)
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     stats = json.loads((ROOT / demo["stats"]).read_text()) if (ROOT / demo["stats"]).exists() else None
-    return {"id": demo["id"], "url": f"demo/{demo['id']}/index.html", "commit": demo["commit"], "repo": demo.get("repo"), "files": len(seen),
+    return {"id": demo["id"], "url": f"/demo/{demo['id']}/index.html", "commit": demo["commit"], "repo": demo.get("repo"), "files": len(seen),
             "bytes": size, "stats": stats}
 
 
@@ -191,7 +191,7 @@ def render_doc(proj, rel, doc_slugs, fileset, dirset, tracked):
         if not href or re.match(r"^[a-z][a-z0-9+.-]*:", href, re.I):
             return href, True
         if href.startswith("#"):
-            return f"#/doc/{slug}/{href[1:]}", False
+            return f"/doc/{slug}/{href[1:]}", False
         target, _, anchor = href.partition("#")
         target = unquote(target)  # "loop%20templates/..." -> the path on disk
         norm = str(Path(base, target)) if base else target
@@ -202,13 +202,13 @@ def render_doc(proj, rel, doc_slugs, fileset, dirset, tracked):
             return href, True
         sp = proj["prefix"] + norm
         if sp in doc_slugs:
-            return f"#/doc/{doc_slugs[sp]}" + (f"/{anchor}" if anchor else ""), False
+            return f"/doc/{doc_slugs[sp]}" + (f"/{anchor}" if anchor else ""), False
         if proj["id"] == "bench" and norm.startswith("benchmarks/"):
             links.add(norm.split("/")[1])
         if sp in fileset:
-            return f"#/files/{sp}", False
+            return f"/files/{sp}", False
         if sp in dirset:
-            return f"#/files/{sp}/", False
+            return f"/files/{sp}/", False
         if norm in tracked:   # in the repo but not mirrored here: send it to GitHub
             return f"{gh}/blob/{proj['branch']}/{norm}" + (f"#{anchor}" if anchor else ""), True
         if any(t.startswith(norm + "/") for t in tracked):
@@ -250,7 +250,7 @@ def render_doc(proj, rel, doc_slugs, fileset, dirset, tracked):
                         srcp = unquote(srcp)
                         norm = str(Path(base, srcp)) if base else srcp
                         if proj["prefix"] + norm in fileset:
-                            c.attrSet("src", f"raw/{proj['prefix']}{norm}")
+                            c.attrSet("src", f"/raw/{proj['prefix']}{norm}")
                         else:
                             c.attrSet("src", f"https://raw.githubusercontent.com/{proj['repo']}/{proj['branch']}/{norm}")
         elif t.type in ("fence", "code_block"):
@@ -676,6 +676,248 @@ def parse_findings_tables(path):
 
 
 # ---------------------------------------------------------------- main
+# ---------------------------------------------------------------- crawlable routes
+# The app routes on real paths. Each route listed here also gets a static
+# dist/<route>/index.html with its own title, description and canonical (doc pages
+# carry the rendered write-up), so a crawler sees the page without running app.js.
+# nginx serves these, and falls back to index.html only for the route prefixes in
+# deploy.sh; anything else is a real 404.
+SITE_URL = "https://covfefe.au"
+SITE_NAME = "RDNA4 LLM Research"
+PAGES = [
+    ("/models", "Models", "Every model measured on an RX 9070 XT + Radeon AI PRO R9700 with llama.cpp and ROCm: "
+     "generation and prefill speed, VRAM fit, KL divergence, code quality and tool calling."),
+    ("/code", "Code quality", "Code-quality probe for local LLMs: 50 differential checks against the Python stdlib, "
+     "every run and every task, per model and quant."),
+    ("/agent", "Agentic coding", "Agentic coding eval of local LLMs: 21 sandboxed bug-fix tasks with hidden tests, "
+     "pass rates, false claims and wall time."),
+    ("/kld", "Quant fidelity", "KL divergence of GGUF quants against BF16 and Q8_0 references: mean KLD, "
+     "99th percentile and top-token agreement."),
+    ("/strata", "Strata", "The Strata engine on two RDNA4 cards: Qwen3.8-Flash-Next expert caching, settings sweeps "
+     "and comparisons with llama.cpp."),
+    ("/densemoe", "Dense to MoE", "Can a dense Qwen3.5-9B be made sparse for faster local inference? Sparsity, "
+     "offload and speed results, scored by KL divergence against BF16."),
+    ("/strata-oss", "strata-oss", "strata-oss: gpt-oss-120b on one desktop PC, the most-routed experts in VRAM "
+     "across two cards and the rest computed from RAM."),
+    ("/arc", "Arc B580", "llama.cpp on an Intel Arc B580 (12 GB): the same commit built twice and run with "
+     "identical llama-bench arguments."),
+    ("/pagoda", "Pagoda demo", "Qwen3.8-27B and the Pi coding agent built a Three.js pagoda garden unattended in "
+     "12 hours. Run the scene and read the session stats."),
+    ("/projects", "Projects", "The research projects behind this site: local LLM benchmarks, dense-to-MoE "
+     "conversion, Strata and strata-oss."),
+]
+
+
+def _blurb(doc):
+    for s in doc["sections"]:
+        if s["text"]:
+            t = re.sub(r"[*_`#>|\[\]]", "", s["text"])
+            t = re.sub(r"\s+", " ", t).strip()
+            t = re.sub(r"([,;)])(?=[A-Za-z])", r"\1 ", t)   # wrapped source lines join without a space
+            return t if len(t) <= 155 else t[:155].rsplit(" ", 1)[0] + "…"
+    return f"{doc['title']}: a write-up from {SITE_NAME}."
+
+
+def _git_dates(root, rel, run):
+    """(first, last) commit dates of a path, or its mtime when it was never committed."""
+    out = run("log", "--format=%cI", "--", rel).split()
+    if out:
+        return out[-1], out[0]
+    p = root / rel
+    files = [p] if p.is_file() else [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else []
+    if not files:
+        return None, None
+    t = datetime.fromtimestamp(max(f.stat().st_mtime for f in files), timezone.utc).isoformat(timespec="seconds")
+    return t, t
+
+
+def _model_card(m, measurements):
+    """Headline numbers for a model page, picked the way app.js models() picks them."""
+    tput = None
+    for r in measurements["throughput"]:
+        if r["model"] == m and r.get("folder") != "raw" and (tput is None or r["file"] == "throughput.txt"):
+            tput = r
+    base = next((r for r in measurements["code"] if r["path"] == f"benchmarks/{m}/code-quality.txt"), None)
+    kld = {r["ref"]: r for r in measurements["kld"] if r["model"] == m and r.get("folder") != "raw"}
+    kld = kld.get("bf16") or kld.get("q8_0")
+    tools = next((r for r in measurements["tools"] if r["model"] == m), None)
+    stats, desc = [], []
+    if tput and tput.get("tg"):
+        stats.append(f"{tput['tg']:.0f} tok/s")
+        desc.append(f"{tput['tg']:.1f} tok/s generation" + (f", {tput['pp']:,.0f} tok/s prefill" if tput.get("pp") else ""))
+        if tput.get("draft"):
+            stats.append(f"MTP {tput['draft']:.0f}%")
+            desc.append(f"{tput['draft']:.0f}% draft acceptance")
+    if base:
+        stats.append(f"code {base['pass']}/{base['total']}")
+        desc.append(f"code quality {base['pass']}/{base['total']}")
+    if kld:
+        stats.append(f"KLD {kld['kld']:.4f}")
+        desc.append(f"KL divergence {kld['kld']:.4f} vs {'BF16' if kld['ref'] == 'bf16' else 'Q8_0'}")
+    if tools:
+        desc.append("tool calling " + ("clean" if tools.get("ok") else "broken"))
+    title = f"{m} benchmark" + (f": {', '.join(stats[:2])}" if stats else "")
+    d = (f"{m} measured with llama.cpp on an RX 9070 XT + Radeon AI PRO R9700"
+         + (": " + ", ".join(desc) + "." if desc else ": throughput, VRAM fit and quality probes."))
+    return title, d, stats
+
+
+# ---------------------------------------------------------------- share images
+OG_W, OG_H = 1200, 630
+OG_FONT = "/usr/share/fonts/noto/NotoSans-{}.ttf"
+
+
+def _og_image(path, title, eyebrow, stats, sub):
+    from PIL import Image, ImageDraw, ImageFont
+    font = lambda w, s: ImageFont.truetype(OG_FONT.format(w), s)
+    img = Image.new("RGB", (OG_W, OG_H), "#0f1720")
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, OG_W, 10], fill="#2a78d6")
+    # logo: the site's four bars
+    x0, y0 = 72, 64
+    d.rounded_rectangle([x0, y0, x0 + 52, y0 + 52], 11, fill="#2a78d6")
+    for i, (top, bot) in enumerate([(22, 37), (14, 37), (26, 37), (17, 37)]):
+        x = x0 + 13 + i * 9
+        d.line([x, y0 + top, x, y0 + bot], fill="white", width=5)
+    d.text((x0 + 70, y0 + 8), SITE_NAME, font=font("Bold", 30), fill="#e6edf3")
+    d.text((72, 160), eyebrow.upper(), font=font("Bold", 24), fill="#6ea8fe")
+
+    def wrap(text, f, width, lines):
+        words, out, cur = text.split(), [], ""
+        for w in words:
+            t = (cur + " " + w).strip()
+            if d.textlength(t, font=f) <= width:
+                cur = t
+            else:
+                if cur:
+                    out.append(cur)
+                cur = w
+                while d.textlength(cur, font=f) > width:   # one unbreakable token (model names)
+                    cut = len(cur)
+                    while cut > 1 and d.textlength(cur[:cut], font=f) > width:
+                        cut -= 1
+                    hy = cur.rfind("-", 0, cut)
+                    cut = hy + 1 if hy > cut // 2 else cut   # prefer breaking after a hyphen
+                    out.append(cur[:cut]); cur = cur[cut:]
+        if cur:
+            out.append(cur)
+        return out if len(out) <= lines else out[:lines - 1] + [out[lines - 1].rstrip(" ,.:;") + "…"]
+
+    size = 64
+    while True:
+        tf = font("Bold", size)
+        lines = wrap(title, tf, OG_W - 144, 3)
+        if len(lines) <= 3 and not lines[-1].endswith("…") or size <= 40:
+            break
+        size -= 4
+    y = 200
+    for ln in lines:
+        d.text((72, y), ln, font=tf, fill="white")
+        y += int(size * 1.22)
+    y += 18
+    if stats:
+        sf, x = font("Bold", 34), 72
+        for s in stats[:4]:
+            w = d.textlength(s, font=sf)
+            if x + w + 40 > OG_W - 72:
+                break
+            d.rounded_rectangle([x, y, x + w + 40, y + 62], 14, fill="#1c2a3a", outline="#2a78d6", width=2)
+            d.text((x + 20, y + 9), s, font=sf, fill="#e6edf3")
+            x += w + 56
+    elif sub:
+        for ln in wrap(sub, font("Regular", 30), OG_W - 144, 2):
+            d.text((72, y), ln, font=font("Regular", 30), fill="#9fb0c3")
+            y += 40
+    d.text((72, OG_H - 70), "covfefe.au", font=font("Bold", 28), fill="#6ea8fe")
+    d.text((OG_W - 72, OG_H - 70), "RX 9070 XT + Radeon AI PRO R9700 · llama.cpp · ROCm",
+           font=font("Regular", 24), fill="#9fb0c3", anchor="ra")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, optimize=True)
+
+
+# ---------------------------------------------------------------- route pages
+def write_routes(docs, measurements):
+    """Write every crawlable route; returns {route: full title} for the app."""
+    from html import escape
+    from urllib.parse import quote
+    tpl = (DIST / "index.html").read_text(encoding="utf-8")
+    default_desc = re.search(r'<meta name="description" content="([^"]*)">', tpl).group(1)
+    proj = {p["id"]: p for p in PROJECTS}
+    bench = proj["bench"]
+    author = {"@type": "Person", "name": "kr4ckhe4d", "url": "https://github.com/kr4ckhe4d"}
+    website = {"@type": "WebSite", "name": SITE_NAME, "url": SITE_URL + "/"}
+
+    # (route, title, description, body, eyebrow, stats, first, last)
+    routes = [("/", "", default_desc, None, "Measured local LLM benchmarks",
+               ["llama.cpp", "ROCm", "KLD", "code quality"], None, None)]
+    routes += [(r, t, d, None, "Results", [], None, None) for r, t, d in PAGES]
+    for d in docs:
+        p = proj[d["project"]]
+        first, last = _git_dates(p["root"], d["path"][len(p["prefix"]):], lambda *a: git(p, *a))
+        routes.append((f"/doc/{d['slug']}", d["title"], _blurb(d),
+                       f'<div class="wrap"><article class="prose">{d["html"]}</article></div>',
+                       f"Write-up · {d['path']}", [], first, last))
+    names = {r["model"] for k in ("code", "throughput", "kld") for r in measurements[k] if r.get("folder") != "raw"}
+    names |= {r["model"] for k in ("cdn", "tools", "fit", "depthsweep") for r in measurements.get(k, [])}
+    for m in sorted(names):
+        title, desc, stats = _model_card(m, measurements)
+        first, last = (_git_dates(ROOT, f"benchmarks/{m}", lambda *a: git(bench, *a))
+                       if (ROOT / "benchmarks" / m).is_dir() else (None, None))
+        routes.append((f"/model/{m}", title, desc, None, "Model benchmark", stats, first, last))
+
+    titles = {}
+    for route, title, desc, body, eyebrow, stats, first, last in routes:
+        full = f"{title} · {SITE_NAME}" if title else SITE_NAME
+        titles[route] = full
+        url = SITE_URL + quote(route)
+        img = "home" if route == "/" else route.strip("/").replace("/", "--")
+        img_url = f"{SITE_URL}/og/{quote(img)}.png"
+        img_title = route[len("/model/"):] if route.startswith("/model/") else title   # chips carry the numbers
+        _og_image(DIST / "og" / f"{img}.png", img_title or "Local LLMs on two RDNA4 GPUs, measured", eyebrow, stats, desc)
+        if route == "/":
+            ld = {"@context": "https://schema.org", **website, "description": desc, "author": author}
+        elif route.startswith("/doc/"):
+            ld = {"@context": "https://schema.org", "@type": "TechArticle", "headline": title[:110],
+                  "description": desc, "url": url, "mainEntityOfPage": url, "image": img_url,
+                  "author": author, "publisher": author, "isPartOf": website}
+            if first:
+                ld |= {"datePublished": first, "dateModified": last}
+        else:
+            ld = {"@context": "https://schema.org", "@type": "WebPage", "name": full, "description": desc,
+                  "url": url, "isPartOf": website, **({"dateModified": last} if last else {})}
+        head = (f'<link rel="canonical" href="{escape(url)}">\n'
+                f'<meta property="og:type" content="{"article" if route.startswith("/doc/") else "website"}">\n'
+                f'<meta property="og:site_name" content="{SITE_NAME}">\n'
+                f'<meta property="og:title" content="{escape(full)}">\n'
+                f'<meta property="og:description" content="{escape(desc)}">\n'
+                f'<meta property="og:url" content="{escape(url)}">\n'
+                f'<meta property="og:image" content="{escape(img_url)}">\n'
+                f'<meta property="og:image:width" content="{OG_W}">\n'
+                f'<meta property="og:image:height" content="{OG_H}">\n'
+                f'<meta name="twitter:card" content="summary_large_image">\n'
+                f'<script type="application/ld+json">{json.dumps(ld, ensure_ascii=False).replace("</", "<\\/")}</script>\n')
+        out = tpl.replace(f"<title>{SITE_NAME}</title>", f"<title>{escape(full)}</title>", 1)
+        out = out.replace(f'<meta name="description" content="{default_desc}">',
+                          f'<meta name="description" content="{escape(desc)}">', 1)
+        out = out.replace("</head>", head + "</head>", 1)
+        if body:
+            out = out.replace('<div class="loading">Loading…</div>', body, 1)
+        dst = DIST / route.lstrip("/") / "index.html" if route != "/" else DIST / "index.html"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(out, encoding="utf-8")
+
+    nf = tpl.replace(f"<title>{SITE_NAME}</title>", f"<title>Not found · {SITE_NAME}</title>", 1)
+    (DIST / "404.html").write_text(nf.replace("</head>", '<meta name="robots" content="noindex">\n</head>', 1),
+                                   encoding="utf-8")
+    urls = "".join(f"  <url><loc>{escape(SITE_URL + quote(r[0]))}</loc>"
+                   + (f"<lastmod>{r[7]}</lastmod>" if r[7] else "") + "</url>\n" for r in routes)
+    (DIST / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
+                                      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                                      f"{urls}</urlset>\n", encoding="utf-8")
+    (DIST / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n", encoding="utf-8")
+    return titles
+
+
 def main():
     # site path -> (project, repo-relative path); other projects live under their prefix
     entries, proj_docs, tracked_by = {}, {}, {}
@@ -1021,6 +1263,9 @@ def main():
                                       encoding="utf-8")
     for a in ASSETS.iterdir():
         shutil.copy2(a, DIST / a.name)
+    data["titles"] = write_routes(docs, measurements)
+    n_routes = len(data["titles"])
+    (DIST / "data.json").write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     total = sum(p.stat().st_size for p in DIST.rglob("*") if p.is_file())
     print(f"docs={len(docs)} files={len(tree)} code={len(measurements['code'])} "
           f"tput={len(measurements['throughput'])} kld={len(measurements['kld'])} "
@@ -1030,7 +1275,7 @@ def main():
           f"arc={len(measurements['arc'])} rpc={len(measurements['rpc'])} depth={len(measurements['depthsweep'])} "
           f"agent={sum(x['runs'] for x in measurements['agent'])} "
           f"demos={','.join(f"{d['id']}:{d['files']}f/{d['bytes']/1e6:.1f}MB" for d in measurements['demos'])} "
-          f"size={total/1e6:.1f}MB", file=sys.stderr)
+          f"routes={n_routes} size={total/1e6:.1f}MB", file=sys.stderr)
 
 
 if __name__ == "__main__":

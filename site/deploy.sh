@@ -32,9 +32,19 @@ server {
         add_header X-Content-Type-Options nosniff;
         add_header Cache-Control "no-cache";
     }
-    location = /index.html { add_header Cache-Control "no-cache"; }
-    location ~ \.(json|js|css)$ { add_header Cache-Control "no-cache"; }
-    location / { try_files \$uri \$uri/ /index.html; }
+    location ~ \.(json|js|css|xml|txt|html)$ { add_header Cache-Control "no-cache"; }
+    # app routes: a prebuilt page (dist/<route>/index.html) if build.py wrote one, else the
+    # app shell; keep the prefixes in sync with ROUTE_KINDS in assets/app.js
+    location ~ ^/(doc|models|model|code|kld|strata|projects|densemoe|strata-oss|arc|pagoda|agent|files)(/|\$) {
+        add_header Cache-Control "no-cache";
+        try_files \$uri/index.html /index.html;
+    }
+    # everything else is a real file or a real 404 (no soft-404 app shell)
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files \$uri \$uri/index.html =404;
+    }
+    error_page 404 /404.html;
 }
 NGINX
 ssh "$HOST" "sudo ln -sf /etc/nginx/sites-available/llm-research /etc/nginx/sites-enabled/llm-research && sudo nginx -t && sudo systemctl reload nginx"
