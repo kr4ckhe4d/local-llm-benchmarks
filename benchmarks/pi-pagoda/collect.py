@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Summarise the unattended pi run that built the pagoda garden (~/code/pi-test).
+"""Summarise an unattended pi goal-loop run (default: the pagoda garden in ~/code/pi-test).
 
-Reads pi's session files and the loop log, writes run-stats.json next to this script.
-    python3 benchmarks/pi-pagoda/collect.py [--sessions DIR] [--repo ~/code/pi-test]
+Reads pi's session files and the loop log, writes run-stats.json (next to this script unless --out).
+    python3 benchmarks/pi-pagoda/collect.py [--repo ~/code/pi-test] [--final T16] [--out DIR] [--sessions DIR]
+    python3 benchmarks/pi-pagoda/collect.py --repo ~/code/pi-bonsai-test --final T10 --out benchmarks/pi-bonsai-boids
 """
 import argparse, glob, json, os
 from collections import Counter, OrderedDict
@@ -12,9 +13,12 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("--repo", default=os.path.expanduser("~/code/pi-test"))
 ap.add_argument("--sessions", default=None)
+ap.add_argument("--final", default="T16", help="the last task: it ends with goal_complete, so the loop log never records it")
+ap.add_argument("--out", default=str(Path(__file__).parent))
 a = ap.parse_args()
-repo = Path(a.repo)
-sdir = a.sessions or glob.glob(os.path.expanduser("~/.pi/agent/sessions/*pi-test*"))[0]
+repo = Path(a.repo).expanduser().resolve()
+# pi names a project's session folder after its path: /home/u/code/x -> --home-u-code-x--
+sdir = a.sessions or os.path.expanduser("~/.pi/agent/sessions/--" + str(repo).strip("/").replace("/", "-") + "--")
 ts = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 sessions, models, tok = [], Counter(), Counter()
@@ -29,6 +33,8 @@ for f in sorted(glob.glob(f"{sdir}/*.jsonl")):
             s["end"] = t
         if r.get("type") == "model_change":
             models[f'{r["provider"]}/{r["modelId"]}'] += 1
+            s["model"] = r["modelId"]
+            s["vision"] = "vision" in r["modelId"]
         if r.get("type") == "compaction":
             s["compactions"] += 1
         m = r.get("message") or {}
@@ -59,8 +65,8 @@ for when, tid, status, summary in log:
         t["summary"] = summary.strip()
         prev_end = ts(when)
 goal = (repo / ".ai/GOAL_MET").read_text().splitlines()[0].strip()
-if "T16" not in tasks:  # the final review ends with goal_complete, not task_complete
-    tasks["T16"] = {"task": "T16", "start": prev_end.isoformat(), "end": goal, "partials": 0, "calls": 0,
+if a.final not in tasks:  # the final review ends with goal_complete, not task_complete
+    tasks[a.final] = {"task": a.final, "start": prev_end.isoformat(), "end": goal, "partials": 0, "calls": 0,
                     "minutes": round((ts(goal) - prev_end).total_seconds() / 60, 1),
                     "summary": "Final review: every acceptance check run in-session, README, final screenshots; goal_complete."}
 
@@ -79,5 +85,5 @@ out = {
     "tasks": list(tasks.values()),
     "per_session": sessions,
 }
-(Path(__file__).parent / "run-stats.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+(Path(a.out) / "run-stats.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 print(json.dumps({k: out[k] for k in ("model", "wall_hours", "sessions", "tool_calls", "compactions", "tokens")}))

@@ -117,6 +117,10 @@ DEMOS = [
      "entry": ["index.html", "src/main.js"],
      "imports": {"three": "vendor/three/build/three.module.js", "three/addons/": "vendor/three/examples/jsm/"},
      "stats": "benchmarks/pi-pagoda/run-stats.json"},
+    # the worker is started with new URL("./worker.js", import.meta.url), not an import, so it is an entry too
+    {"id": "boids", "root": HOME / "code/pi-bonsai-test", "commit": "a0a67dc", "repo": "kr4ckhe4d/ternary-bonsai-2.5-27B-q2-boids",
+     "entry": ["index.html", "src/main.js", "src/worker.js"], "imports": {},
+     "stats": "benchmarks/pi-bonsai-boids/run-stats.json"},
 ]
 IMPORT_RE = re.compile(r"""(?:\bimport|\bexport)\s[^'"]*?\sfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)""")
 
@@ -703,6 +707,8 @@ PAGES = [
      "identical llama-bench arguments."),
     ("/pagoda", "Pagoda demo", "Qwen3.8-27B and the Pi coding agent built a Three.js pagoda garden unattended in "
      "12 hours. Run the scene and read the session stats."),
+    ("/boids", "Boids demo", "Ternary-Bonsai-2.5-27B at 2 bits and the Pi coding agent built a Web Worker boids "
+     "simulation unattended in 2.6 hours, and reviewed its own screenshots. Run it in your browser."),
     ("/projects", "Projects", "The research projects behind this site: local LLM benchmarks, dense-to-MoE "
      "conversion, Strata and strata-oss."),
 ]

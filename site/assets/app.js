@@ -185,7 +185,7 @@
 
   // ------------------------------------------------------------------ router
   // Keep in sync with the route regex in deploy.sh: nginx serves the app only under these prefixes.
-  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'arc', 'pagoda', 'agent', 'files'];
+  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'arc', 'pagoda', 'boids', 'agent', 'files'];
   const ROUTE_RE = new RegExp(`^/(?:$|(?:${ROUTE_KINDS.join('|')})(?:/|$))`);
   function go(p) {
     if (p !== location.pathname + location.search) history.pushState(null, '', p);
@@ -235,6 +235,7 @@
       if (kind === 'strata-oss') return strataOssPage();
       if (kind === 'arc') return arcPage();
       if (kind === 'pagoda') return pagodaPage();
+      if (kind === 'boids') return boidsPage();
       if (kind === 'agent') return agentPage();
       if (kind === 'files') return filesPage(rest.join('/'), prevKind === 'files');
       app.innerHTML = `<div class="wrap"><div class="empty">Not found. <a href="/">Back to overview</a></div></div>`;
@@ -282,7 +283,8 @@
         <div class="tile"><div class="v">${fmtInt(D.files.length)}</div><div class="k">Raw evidence files</div><div class="s">logs, answers, scripts</div></div>
       </div>
 
-      ${(D.m.demos || []).some(d => d.id === 'pagoda') ? `<a class="feature" href="/pagoda"><img src="/raw/benchmarks/pi-pagoda/shots/pagoda.jpg" alt="" loading="lazy"><div><div class="eyebrow">New · demo</div><h3>Qwen3.8-27B built a 3D pagoda garden, unattended, in 12 hours</h3><p>The Pi coding agent on this machine's router, 16 tasks, 21 sessions, no human review. Run the scene in your browser, and see what a model that can't look at its own screenshots gets wrong.</p></div></a>` : ''}
+      ${(D.m.demos || []).some(d => d.id === 'boids') ? `<a class="feature" href="/boids"><img src="/raw/benchmarks/pi-bonsai-boids/shots/obstacle.png" alt="" loading="lazy"><div><div class="eyebrow">New · demo</div><h3>A 2-bit ternary 27B built a boids simulation, unattended, in 2.6 hours</h3><p>Ternary-Bonsai-2.5-27B and the Pi coding agent: a Web Worker flocking sim with a spatial grid, 10 tasks, no human review. Unlike the pagoda run it could see, and it reviewed its own screenshots.</p></div></a>` : ''}
+      ${(D.m.demos || []).some(d => d.id === 'pagoda') ? `<a class="feature" href="/pagoda"><img src="/raw/benchmarks/pi-pagoda/shots/pagoda.jpg" alt="" loading="lazy"><div><div class="eyebrow">Demo</div><h3>Qwen3.8-27B built a 3D pagoda garden, unattended, in 12 hours</h3><p>The Pi coding agent on this machine's router, 16 tasks, 21 sessions, no human review. Run the scene in your browser, and see what a model that can't look at its own screenshots gets wrong.</p></div></a>` : ''}
       <div class="section-h"><h2>Research projects</h2><a href="/projects">All projects →</a></div>
       ${projectCards()}
 
@@ -1099,6 +1101,66 @@
       { labW: 90, rowH: 16, tickFmt: v => fmtInt(v / 1000) + 'K' });
     $('#demo-run').addEventListener('click', () => {
       $('#demo-frame').innerHTML = `<iframe src="${esc(demo.url)}" title="Pagoda garden, live" allow="fullscreen" loading="eager"></iframe>`;
+    });
+  }
+
+  // ------------------------------------------------------------------ boids demo (Pi + Ternary-Bonsai-2.5-27B, unattended)
+  function boidsPage() {
+    setTitle('Boids demo');
+    const demo = (D.m.demos || []).find(d => d.id === 'boids');
+    const R = demo?.stats;
+    if (!demo || !R) { app.innerHTML = `<div class="wrap"><div class="empty">The demo was not part of this build.</div></div>`; return; }
+    const E = 'benchmarks/pi-bonsai-boids';
+    const ORDER = ['default', 'obstacle', 'stress', 'flock_a', 'flock_b', 'flock_c', 'flock_d', 't07'];
+    const CAP = { default: 'Default view, 500 boids, controls panel', obstacle: 'Final obstacle view: the flock bends around it (closest boid 136 px from the centre, radius 100)',
+      stress: '3,000 boids: 3.3 ms per simulation step, 60 fps', flock_a: 'Flocking, frame A', flock_b: 'Flocking, frame B', flock_c: 'Flocking, ~3 s before frame D', flock_d: 'Flocking, ~3 s after frame C',
+      t07: 'T07 robustness run: boids still cross the small obstacles; T09 steepened the avoidance force' };
+    const shots = D.files.filter(f => f.p.startsWith(E + '/shots/') && f.p.endsWith('.png')).map(f => f.p)
+      .sort((a, b) => ORDER.indexOf(a.split('/').pop().slice(0, -4)) - ORDER.indexOf(b.split('/').pop().slice(0, -4)));
+    const hrs = Math.floor(R.wall_hours), mins = Math.round((R.wall_hours - hrs) * 60);
+    const models = Object.entries(R.model);
+    const vision = models.filter(([k]) => k.includes('vision')).reduce((n, [, v]) => n + v, 0);
+    const gh = demo.repo ? `https://github.com/${esc(demo.repo)}` : null;
+    const T = R.tasks.filter(t => t.minutes != null);
+    app.innerHTML = `<div class="wrap">
+      <div class="page-h"><div class="eyebrow">Demo · Pi coding agent · Ternary-Bonsai-2.5-27B Q2_0</div><h1>A 2-bit ternary 27B built this, unattended, in ${hrs} h ${mins} min</h1>
+      <p>The Pi coding agent ran <a href="/model/bonsai2.5-27B-ternary-Q2_0-mtp">Ternary-Bonsai-2.5-27B</a> (weights in {-1, 0, +1}, 92 tok/s with MTP on this box) from the llama.cpp router and built a boids flocking simulation from a written brief: the whole simulation in a Web Worker, neighbours found through a spatial grid, obstacle avoidance, live controls. 10 tasks over ${R.sessions} Pi sessions, handing off through a file; nobody reviewed code or answered questions. The last ${vision} of ${R.sessions} sessions ran the vision preset, so unlike the <a href="/pagoda">pagoda run</a> the model looked at its own screenshots. Evidence: <a href="/files/${E}/">${E}/</a>${gh ? ` · source: <a href="${gh}" target="_blank" rel="noopener">${esc(demo.repo)}</a>` : ''}.</p></div>
+      <div class="demo-frame" id="demo-frame">
+        <img src="/raw/${E}/shots/default.png" alt="The boids simulation with its controls panel">
+        <div class="demo-cta"><button class="btn primary" id="demo-run">▶ Run the live simulation here</button><a class="btn" href="${esc(demo.url)}" target="_blank" rel="noopener">Open full screen ↗</a>${gh ? `<a class="btn" href="${gh}" target="_blank" rel="noopener">${GH} Source</a>` : ''}<span>Canvas 2D + Web Worker · ${(demo.bytes / 1e3).toFixed(0)} KB · click to add or remove obstacles</span></div>
+      </div>
+      <div class="tiles">
+        <div class="tile"><div class="v">${hrs}<small>h</small> ${mins}<small>min</small></div><div class="k">Wall clock, unattended</div><div class="s">0 partial hand-offs</div></div>
+        <div class="tile"><div class="v">${R.tasks.length}<small>/ ${R.tasks.length}</small></div><div class="k">Tasks done</div><div class="s">${R.sessions} Pi sessions</div></div>
+        <div class="tile"><div class="v">${fmtInt(R.tool_calls)}</div><div class="k">Tool calls</div><div class="s">${R.compactions} context compaction${R.compactions === 1 ? '' : 's'}</div></div>
+        <div class="tile"><div class="v">${fmt(R.tokens.output / 1e3, 0)}<small>K</small></div><div class="k">Tokens generated</div><div class="s">${fmt((R.tokens.prompt_cached + R.tokens.prompt_uncached) / 1e6, 1)}M prompt, ${Math.round(100 * R.tokens.prompt_cached / (R.tokens.prompt_cached + R.tokens.prompt_uncached))}% cached</div></div>
+        <div class="tile"><div class="v">3.3<small>ms</small></div><div class="k">Sim step at 3,000 boids</div><div class="s">60 fps; grid 17.4x faster than brute force</div></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h3>Minutes per task</h3><p class="sub">From the previous task's end to this one's <span class="mono">task_complete</span>. Hover for what the session did.</p><div id="bd-tasks"></div><div class="foot">Source: <a href="/files/${E}/run-stats.json">run-stats.json</a> · <a href="/files/${E}/loop/loop-log.tsv">loop-log.tsv</a></div></div>
+        <div class="card"><h3>Tokens generated per Pi session</h3><p class="sub">Output tokens, thinking included, in time order. Orange: the vision preset. Hover for duration and tool calls.</p><div id="bd-sess"></div><div class="foot">Recomputed from Pi's session files by <a href="/files/benchmarks/pi-pagoda/collect.py">collect.py</a></div></div>
+      </div>
+      <div class="note" style="margin-top:18px"><b>Self-review with eyes.</b> T09 told the model to open every screenshot and look. It retuned alignment and obstacle weights for clearer flocks, steepened the avoidance force so no boid gets inside an obstacle, and moved the obstacle view into a flock's path; then scored itself flocking 4, obstacle 5, concurrency 4, performance 4, clarity 4. All seven acceptance checks were re-run in the final session: <a href="/files/${E}/loop/goal-met.md">goal-met.md</a>.</div>
+      <div class="section-h"><h2>Final screenshots</h2><a href="/files/${E}/shots/">All files →</a></div>
+      <div class="figs">${shots.map(f => { const n = f.split('/').pop().slice(0, -4); return `<a class="card fig" href="/files/${esc(f)}"><img src="/raw/${esc(f)}" alt="${esc(CAP[n] || n)}" loading="lazy"><span class="figcap">${esc(CAP[n] || n)}</span></a>`; }).join('')}</div>
+      <div class="section-h"><h2>How the loop works</h2><a href="/pagoda">Same loop as the pagoda run →</a></div>
+      <div class="doccards">
+        <a class="doccard" href="/files/${E}/loop/project.md"><b>project.md</b><span>The brief, seven acceptance checks and the rubric</span></a>
+        <a class="doccard" href="/files/${E}/loop/tasks.md"><b>tasks.md</b><span>10 tasks with Done-when lines, final state</span></a>
+        <a class="doccard" href="/files/${E}/loop/AGENTS.md"><b>AGENTS.md</b><span>Working rules: one task per session, never ask</span></a>
+        <a class="doccard" href="/files/${E}/loop/decisions.md"><b>decisions.md</b><span>Every call the model made on its own, with a reason</span></a>
+        <a class="doccard" href="/files/${E}/loop/shot.mjs"><b>shot.mjs</b><span>Headless Chrome check: screenshots, errors, FPS, diagnostics</span></a>
+        <a class="doccard" href="/files/${E}/loop/goal-loop.ts"><b>goal-loop.ts</b><span>Pi extension: task_complete starts a fresh session</span></a>
+      </div>
+      <p class="sub" style="color:var(--ink-2);margin:14px 0 0">The live simulation is the run's final commit ${gh ? `<a class="mono" href="${gh}/commit/${esc(demo.commit)}" target="_blank" rel="noopener">${esc(demo.commit)}</a> of <a href="${gh}" target="_blank" rel="noopener">${esc(demo.repo)}</a>` : `<span class="mono">${esc(demo.commit)}</span>`}, served unchanged (${demo.files} files, no dependencies).</p>
+      ${footer()}</div>`;
+    const tTip = t => tipRows(t.task, [['minutes', fmt(t.minutes, 1)], ['finished', (t.end || '').slice(11, 16) + ' UTC'], ['summary', (t.summary || '').slice(0, 260) + ((t.summary || '').length > 260 ? '…' : '')]]);
+    hbar($('#bd-tasks'), T.map(t => ({ label: t.task, value: t.minutes, text: fmt(t.minutes, 0) + ' min', tip: tTip(t) })), { labW: 60, rowH: 20, dec: 0 });
+    hbar($('#bd-sess'), R.per_session.map((s, i) => ({ label: `${i + 1} · ${s.start.slice(11, 16)}`, value: s.output_tokens, text: fmt(s.output_tokens / 1000, 0) + 'K', cls: s.vision ? 'alt' : '',
+      tip: tipRows(`Session ${i + 1}`, [['started', s.start.slice(11, 16) + ' UTC'], ['preset', s.model || null], ['minutes', fmt(s.minutes, 0)], ['tokens generated', fmtInt(s.output_tokens)], ['tool calls', String(s.tool_calls)], ['compactions', s.compactions ? String(s.compactions) : null]]) })),
+      { labW: 90, rowH: 16, tickFmt: v => fmtInt(v / 1000) + 'K' });
+    $('#demo-run').addEventListener('click', () => {
+      $('#demo-frame').innerHTML = `<iframe src="${esc(demo.url)}" title="Boids simulation, live" allow="fullscreen" loading="eager"></iframe>`;
     });
   }
 
