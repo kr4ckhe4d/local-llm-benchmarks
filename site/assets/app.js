@@ -624,11 +624,27 @@
         <div class="plast">Last change ${esc((p.commit_date || '').slice(0, 10))}: <a href="${p.url}/commit/${p.commit}" target="_blank" rel="noopener">${esc(p.commit_msg.length > 90 ? p.commit_msg.slice(0, 90) + '…' : p.commit_msg)}</a></div></div>`;
     }).join('')}</div>`;
   }
+  // apps a local model built unattended; each has its own repo and a page that runs it
+  const DEMO_INFO = {
+    pagoda: { title: 'Pagoda garden', model: 'Qwen3.8-27B Q8_0', blurb: 'A real-time Three.js scene with a pagoda, pond, lanterns and a day-night cycle, built from a written brief in 16 tasks. The model could not see, so it judged its work from pixel statistics.' },
+    boids: { title: 'Boids flocking', model: 'Ternary-Bonsai-2.5-27B Q2_0', blurb: 'A boids simulation in a Web Worker with a spatial grid, obstacle avoidance and live controls, built in 10 tasks. On the vision preset, it reviewed its own screenshots.' },
+  };
+  function demoCards() {
+    const ds = (D.m.demos || []).filter(d => d.repo && DEMO_INFO[d.id]);
+    if (!ds.length) return '';
+    return `<div class="section-h"><h2>Demo repositories</h2></div>
+      <p class="sub" style="color:var(--ink-2);margin:-6px 0 14px">Apps a local model built unattended with the Pi coding agent, each in its own repository. The site serves each run's final commit unchanged.</p>
+      <div class="projcards">${ds.map(d => { const I = DEMO_INFO[d.id], R = d.stats, gh = `https://github.com/${esc(d.repo)}`;
+        return `<div class="projcard"><div class="eyebrow">${esc(d.repo.split('/').pop())}</div><h3><a href="/${esc(d.id)}">${esc(I.title)}</a></h3><p>${esc(I.blurb)}</p>
+          <div class="pact"><a class="btn" href="/${esc(d.id)}">Run it</a><a class="btn" href="${gh}" target="_blank" rel="noopener">${GH} ${esc(d.repo)}</a></div>
+          <div class="plast">${esc(I.model)}${R ? ` · ${fmt(R.wall_hours, 1)} h · ${R.tasks.length} tasks · ${R.sessions} sessions` : ''} · served from <a class="mono" href="${gh}/commit/${esc(d.commit)}" target="_blank" rel="noopener">${esc(d.commit)}</a></div></div>`; }).join('')}</div>`;
+  }
   function projectsPage() {
     setTitle('Projects');
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><h1>Projects</h1><p>${['Zero','One','Two','Three','Four','Five','Six','Seven','Eight','Nine'][projects().length] || projects().length} public repositories, one machine (Ryzen 7 9800X3D, RX 9070 XT + Radeon AI PRO R9700). Each write-up below is rendered from its repository; every file links back to GitHub.</p></div>
       ${projectCards()}
+      ${demoCards()}
       ${projects().map(p => `<div class="section-h"><h2>${esc(p.title)}</h2><a href="${p.url}" target="_blank" rel="noopener">${GH} ${esc(p.repo)}</a></div>
         <div class="tbl"><table><thead><tr><th>Write-up</th><th>File</th><th class="n">Words</th><th></th></tr></thead><tbody>${D.docs.filter(d => d.project === p.id).map(d => `<tr><td><a href="/doc/${d.slug}">${esc(d.title)}</a></td><td class="mono">${esc(d.path.slice(p.prefix.length))}</td><td class="n">${fmtInt(d.words)}</td><td>${d.gh ? `<a href="${esc(d.gh)}" target="_blank" rel="noopener">${GH}</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`).join('')}
       ${footer()}</div>`;
