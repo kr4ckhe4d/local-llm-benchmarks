@@ -216,7 +216,7 @@
     const h = decodeURIComponent(location.pathname || '/');
     const [, kind, ...rest] = h.split('/');
     const known = !kind || ROUTE_KINDS.includes(kind);
-    setHead(kind === 'doc' ? '/doc/' + (rest[0] || 'readme') : h, known);
+    setHead(kind === 'doc' ? '/doc/' + (rest[0] || 'readme') : h, known && kind !== 'files');   // nginx sends noindex for /files/ too
     $$('#mainnav > a').forEach(a => a.classList.toggle('on', a.dataset.r === (kind || '')));
     if (kind !== 'doc') $('#sidedocs').innerHTML = '';
     const prevKind = app.dataset.kind;
