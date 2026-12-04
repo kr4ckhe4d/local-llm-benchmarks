@@ -39,20 +39,41 @@ index 1724a6702..a84d4c873 100644
      }
  
 diff --git a/tools/server/server-common.cpp b/tools/server/server-common.cpp
-index af3ecd6cd..703a68fb2 100644
+index af3ecd6cd..65f7a852e 100644
 --- a/tools/server/server-common.cpp
 +++ b/tools/server/server-common.cpp
-@@ -1663,11 +1663,15 @@ json oaicompat_chat_params_parse(
+@@ -1663,11 +1663,36 @@ json oaicompat_chat_params_parse(
                  inputs.chat_template_kwargs.erase("reasoning_effort");
              }
          } else if (!reasoning_effort.empty()) {
 +            // LOCAL PATCH: "minimal" (Pi, OpenAI) is not a level chat templates know; Qwen3.8's
 +            // raises "Unexpected reasoning effort minimal" (HTTP 500). Template gets "low"; the
 +            // budget below still uses "minimal".
-+            const std::string tmpl_effort = reasoning_effort == "minimal" ? std::string("low") : reasoning_effort;
++            std::string tmpl_effort = reasoning_effort == "minimal" ? std::string("low") : reasoning_effort;
              const auto rejected = caps.at("reasoning_effort_rejected").get<std::vector<std::string>>();
 -            if (std::find(rejected.begin(), rejected.end(), reasoning_effort) != rejected.end()) {
-+            if (std::find(rejected.begin(), rejected.end(), tmpl_effort) != rejected.end()) {
++            const auto is_rejected = [&](const std::string & e) {
++                return std::find(rejected.begin(), rejected.end(), e) != rejected.end();
++            };
++            // LOCAL PATCH: a level the template does not know (Pi's "medium" on Qwen4, whose template
++            // has low/high/xhigh) goes to the nearest level it does know, lower first, then higher.
++            // The budget below still follows the level the client asked for.
++            if (is_rejected(tmpl_effort) && !levels.empty()) {
++                static const std::vector<std::string> order = { "minimal", "low", "medium", "high", "xhigh", "max" };
++                const auto pos = std::find(order.begin(), order.end(), tmpl_effort);
++                if (pos != order.end()) {
++                    const long idx = pos - order.begin();
++                    const auto known = [&](long i) {
++                        return i >= 0 && i < (long) order.size() && !is_rejected(order[i]) &&
++                               std::find(levels.begin(), levels.end(), order[i]) != levels.end();
++                    };
++                    for (long d = 1; d < (long) order.size(); d++) {
++                        if (known(idx - d)) { tmpl_effort = order[idx - d]; break; }
++                        if (known(idx + d)) { tmpl_effort = order[idx + d]; break; }
++                    }
++                }
++            }
++            if (is_rejected(tmpl_effort)) {
                  throw std::invalid_argument("reasoning_effort \"" + reasoning_effort + "\" is not supported by the chat template, supported levels: " + string_join(levels, ", "));
              }
 -            inputs.chat_template_kwargs["reasoning_effort"] = json(reasoning_effort).dump();
@@ -60,7 +81,7 @@ index af3ecd6cd..703a68fb2 100644
          }
      }
  
-@@ -1685,10 +1689,33 @@ json oaicompat_chat_params_parse(
+@@ -1685,10 +1710,33 @@ json oaicompat_chat_params_parse(
          int reasoning_budget = json_value(body, "reasoning_budget_tokens",
                                 json_value(body, "thinking_budget_tokens", -1));
          if (reasoning_budget == -1) {
