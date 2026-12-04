@@ -3003,6 +3003,9 @@ per-model child that is *also* named `llama-server`, so `pkill -x` matches both.
 
 | Model | Total | Active | Type | Quant | Size | On disk |
 |---|---|---|---|---|---|---|
+| **Qwen4-35B-A3B** | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | UD-Q6_K_XL, model shard (MTP head inside) | 30.5GB | yes (2026-12-04) |
+| Qwen4-35B-A3B Engram table | 20B n-gram embeddings | — | shard -00002, read lazily from SSD | Q8_0 | 21.8GB | yes |
+| Qwen4-35B-A3B vision projector | — | — | CLIP `qwen3vl_merger` | BF16 | 0.9GB | yes |
 | GPT-OSS-20B | 21B | ~3.6B | MoE | MXFP4 | 11.3GB | yes |
 | Qwen3.6-35B-A3B | 35B | ~3B | MoE hybrid, 40L | UD-Q4_K_M | 20.6GB | yes |
 | Gemma 4-26B-A4B | 25.2B | ~3.8B | MoE, 30L | UD-Q4_K_M | 15.8GB | yes |
