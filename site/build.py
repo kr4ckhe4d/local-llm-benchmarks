@@ -121,6 +121,10 @@ DEMOS = [
     {"id": "boids", "root": HOME / "code/pi-bonsai-test", "commit": "a0a67dc", "repo": "kr4ckhe4d/ternary-bonsai-2.5-27B-q2-boids",
      "entry": ["index.html", "src/main.js", "src/worker.js"], "imports": {},
      "stats": "benchmarks/pi-bonsai-boids/run-stats.json"},
+    {"id": "coast-road", "root": HOME / "code/pi-hill-drive", "commit": "d886163", "repo": "kr4ckhe4d/qwen4-35B-A3B-q6-coast-road",
+     "entry": ["index.html", "src/main.js"],
+     "imports": {"three": "vendor/three/build/three.module.js", "three/addons/": "vendor/three/jsm/"},
+     "stats": "benchmarks/pi-coast-road/run-stats.json"},
 ]
 IMPORT_RE = re.compile(r"""(?:\bimport|\bexport)\s[^'"]*?\sfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)""")
 
@@ -709,6 +713,8 @@ PAGES = [
      "12 hours. Run the scene and read the session stats."),
     ("/boids", "Boids demo", "Ternary-Bonsai-2.5-27B at 2 bits and the Pi coding agent built a Web Worker boids "
      "simulation unattended in 2.6 hours, and reviewed its own screenshots. Run it in your browser."),
+    ("/coast-road", "Coast Road demo", "Qwen4-35B-A3B and the Pi coding agent built a Three.js drive through "
+     "procedural hills to a lighthouse, unattended in 4.9 hours, checking its own screenshots. Run it in your browser."),
     ("/projects", "Projects", "The research projects behind this site: local LLM benchmarks, dense-to-MoE "
      "conversion, Strata and strata-oss."),
 ]
@@ -978,6 +984,11 @@ def main():
             if h:
                 entry["h"] = h
         tree.append(entry)
+
+    # large media kept out of git (site/media/ is ignored): copied as-is to /media/
+    media = ROOT / "site/media"
+    if media.is_dir():
+        shutil.copytree(media, DIST / "media")
 
     # probes, keyed by folder
     measurements = {"code": [], "throughput": [], "kld": [], "cdn": [], "tools": [], "fit": []}

@@ -186,7 +186,7 @@
 
   // ------------------------------------------------------------------ router
   // Keep in sync with the route regex in deploy.sh: nginx serves the app only under these prefixes.
-  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'arc', 'pagoda', 'boids', 'agent', 'files'];
+  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'arc', 'pagoda', 'boids', 'coast-road', 'agent', 'files'];
   const ROUTE_RE = new RegExp(`^/(?:$|(?:${ROUTE_KINDS.join('|')})(?:/|$))`);
   function go(p) {
     if (p !== location.pathname + location.search) history.pushState(null, '', p);
@@ -237,6 +237,7 @@
       if (kind === 'arc') return arcPage();
       if (kind === 'pagoda') return pagodaPage();
       if (kind === 'boids') return boidsPage();
+      if (kind === 'coast-road') return coastRoadPage();
       if (kind === 'agent') return agentPage();
       if (kind === 'files') return filesPage(rest.join('/'), prevKind === 'files');
       app.innerHTML = `<div class="wrap"><div class="empty">Not found. <a href="/">Back to overview</a></div></div>`;
@@ -284,7 +285,8 @@
         <div class="tile"><div class="v">${fmtInt(D.files.length)}</div><div class="k">Raw evidence files</div><div class="s">logs, answers, scripts</div></div>
       </div>
 
-      ${(D.m.demos || []).some(d => d.id === 'boids') ? `<a class="feature" href="/boids"><img src="/raw/benchmarks/pi-bonsai-boids/shots/obstacle.png" alt="" loading="lazy"><div><div class="eyebrow">New · demo</div><h3>A 2-bit ternary 27B built a boids simulation, unattended, in 2.6 hours</h3><p>Ternary-Bonsai-2.5-27B and the Pi coding agent: a Web Worker flocking sim with a spatial grid, 10 tasks, no human review. Unlike the pagoda run it could see, and it reviewed its own screenshots.</p></div></a>` : ''}
+      ${(D.m.demos || []).some(d => d.id === 'coast-road') ? `<a class="feature" href="/coast-road"><img src="/raw/benchmarks/pi-coast-road/shots/night-lighthouse.jpg" alt="" loading="lazy"><div><div class="eyebrow">New · demo</div><h3>Qwen4-35B-A3B built a drive to a lighthouse, unattended, in 4.9 hours</h3><p>The Pi coding agent and the new Qwen4 MoE: procedural hills, 5,825 trees, a 3.5 km road the car drives by itself, a lighthouse beam at night. 16 tasks, 11 acceptance checks, no human review. Run it in your browser.</p></div></a>` : ''}
+      ${(D.m.demos || []).some(d => d.id === 'boids') ? `<a class="feature" href="/boids"><img src="/raw/benchmarks/pi-bonsai-boids/shots/obstacle.png" alt="" loading="lazy"><div><div class="eyebrow">Demo</div><h3>A 2-bit ternary 27B built a boids simulation, unattended, in 2.6 hours</h3><p>Ternary-Bonsai-2.5-27B and the Pi coding agent: a Web Worker flocking sim with a spatial grid, 10 tasks, no human review. Unlike the pagoda run it could see, and it reviewed its own screenshots.</p></div></a>` : ''}
       ${(D.m.demos || []).some(d => d.id === 'pagoda') ? `<a class="feature" href="/pagoda"><img src="/raw/benchmarks/pi-pagoda/shots/pagoda.jpg" alt="" loading="lazy"><div><div class="eyebrow">Demo</div><h3>Qwen3.8-27B built a 3D pagoda garden, unattended, in 12 hours</h3><p>The Pi coding agent on this machine's router, 16 tasks, 21 sessions, no human review. Run the scene in your browser, and see what a model that can't look at its own screenshots gets wrong.</p></div></a>` : ''}
       <div class="section-h"><h2>Research projects</h2><a href="/projects">All projects →</a></div>
       ${projectCards()}
@@ -1180,6 +1182,72 @@
       { labW: 90, rowH: 16, tickFmt: v => fmtInt(v / 1000) + 'K' });
     $('#demo-run').addEventListener('click', () => {
       $('#demo-frame').innerHTML = `<iframe src="${esc(demo.url)}" title="Boids simulation, live" allow="fullscreen" loading="eager"></iframe>`;
+    });
+  }
+
+  // ------------------------------------------------------------------ coast road demo (Pi + Qwen4-35B-A3B, unattended)
+  function coastRoadPage() {
+    setTitle('Coast Road demo');
+    const demo = (D.m.demos || []).find(d => d.id === 'coast-road');
+    const R = demo?.stats;
+    if (!demo || !R) { app.innerHTML = `<div class="wrap"><div class="empty">The demo was not part of this build.</div></div>`; return; }
+    const E = 'benchmarks/pi-coast-road';
+    const ORDER = ['chase-day', 'golden-hour', 'night-lighthouse', 'night', 'lighthouse', 'drone', 'chase-curve', 'hood', 'side', 'orbit', 'ui-panel'];
+    const CAP = { 'chase-day': 'Chase camera, 10:00', 'golden-hour': 'Golden hour, 18:48: long shadows, warm light',
+      'night-lighthouse': 'Night, from the lighthouse camera: lantern, beam and keeper\'s cottage', night: 'Night chase: headlight pool, red tail lights, stars',
+      lighthouse: 'Lighthouse camera by day, looking back over the hills', drone: 'Drone camera: the road through hills and forest, sea on the horizon',
+      'chase-curve': 'Chase camera on a curve, 14:00', hood: 'Hood camera down the road', side: 'Side tracking camera, 16:00', orbit: 'Orbit camera',
+      'ui-panel': 'Controls panel: time, speed, cameras, toggles, quality' };
+    const shots = D.files.filter(f => f.p.startsWith(E + '/shots/') && f.p.endsWith('.jpg')).map(f => f.p)
+      .sort((a, b) => ORDER.indexOf(a.split('/').pop().slice(0, -4)) - ORDER.indexOf(b.split('/').pop().slice(0, -4)));
+    const hrs = Math.floor(R.wall_hours), mins = Math.round((R.wall_hours - hrs) * 60);
+    const gh = demo.repo ? `https://github.com/${esc(demo.repo)}` : null;
+    const T = R.tasks.filter(t => t.minutes != null);
+    const parts = R.tasks.reduce((n, t) => n + (t.partials || 0), 0);
+    const idle = R.per_session.filter(s => !s.output_tokens).length;
+    app.innerHTML = `<div class="wrap">
+      <div class="page-h"><div class="eyebrow">Demo · Pi coding agent · Qwen4-35B-A3B UD-Q6_K_XL</div><h1>Qwen4-35B-A3B built this drive to a lighthouse, unattended, in ${hrs} h ${mins} min</h1>
+      <p>The Pi coding agent ran <a href="/model/qwen4-35B-A3B-UD-Q6_K_XL">Qwen4-35B-A3B</a> (35B MoE, about 3B active, 106 tok/s with MTP on this box) from the llama.cpp router and built a real-time Three.js scene from a written brief: a car that drives itself around a 3.5 km road through procedural hills and forest, a lighthouse on a sea headland whose beam sweeps at night, a day/night cycle, six cameras and a controls panel. ${R.tasks.length} tasks over ${R.sessions} Pi sessions, handing off through a file; nobody reviewed code or answered questions. The model accepts images, so it looked at its own screenshots. Thinking was Pi's <span class="mono">medium</span> (an 8K-token budget per turn). Evidence: <a href="/files/${E}/">${E}/</a>${gh ? ` · source: <a href="${gh}" target="_blank" rel="noopener">${esc(demo.repo)}</a>` : ''}.</p></div>
+      <div class="demo-frame" id="demo-frame">
+        <img src="/raw/${E}/shots/chase-day.jpg" alt="The car on the coast road, chase camera">
+        <div class="demo-cta"><button class="btn primary" id="demo-run">▶ Run the live scene here</button><a class="btn" href="${esc(demo.url)}" target="_blank" rel="noopener">Open full screen ↗</a>${gh ? `<a class="btn" href="${gh}" target="_blank" rel="noopener">${GH} Source</a>` : ''}<span>WebGL2 · ${(demo.bytes / 1e6).toFixed(1)} MB · keys 1-6 cameras, N day/night, Space pauses the car</span></div>
+      </div>
+      <div class="section-h"><h2>Screen recording</h2><a href="/media/coast-road-recording.webm">95 s, 720p →</a></div>
+      <div class="card fig"><video src="/media/coast-road-recording.webm" poster="/raw/${E}/recording-poster.jpg" controls muted loop playsinline preload="none" style="width:100%;display:block;border-radius:8px"></video><span class="figcap">The finished scene in a desktop Chrome at 165 fps (the monitor's refresh), with the day cycle running: chase, hood and side cameras by day, golden hour, night with headlights, the drone view. Recorded after the run; nothing was changed.</span></div>
+      <div class="tiles">
+        <div class="tile"><div class="v">${hrs}<small>h</small> ${mins}<small>min</small></div><div class="k">Wall clock, unattended</div><div class="s">${parts} partial hand-offs</div></div>
+        <div class="tile"><div class="v">${R.tasks.length}<small>/ ${R.tasks.length}</small></div><div class="k">Tasks done</div><div class="s">${R.sessions} Pi sessions</div></div>
+        <div class="tile"><div class="v">${fmtInt(R.tool_calls)}</div><div class="k">Tool calls</div><div class="s">${R.compactions} context compaction${R.compactions === 1 ? '' : 's'}</div></div>
+        <div class="tile"><div class="v">${fmt(R.tokens.output / 1e3, 0)}<small>K</small></div><div class="k">Tokens generated</div><div class="s">${fmt((R.tokens.prompt_cached + R.tokens.prompt_uncached) / 1e6, 1)}M prompt, ${Math.round(100 * R.tokens.prompt_cached / (R.tokens.prompt_cached + R.tokens.prompt_uncached))}% cached</div></div>
+        <div class="tile"><div class="v">60<small>fps</small></div><div class="k">Every review view, 1600x900</div><div class="s">114-151 draw calls; 5,825 trees, 62K grass tufts</div></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h3>Minutes per task</h3><p class="sub">From the previous task's end to this one's <span class="mono">task_complete</span>. Hover for what the session did.</p><div id="cr-tasks"></div><div class="foot">Source: <a href="/files/${E}/run-stats.json">run-stats.json</a> · <a href="/files/${E}/loop/loop-log.tsv">loop-log.tsv</a></div></div>
+        <div class="card"><h3>Tokens generated per Pi session</h3><p class="sub">Output tokens, thinking included, in time order. Hover for duration and tool calls.</p><div id="cr-sess"></div><div class="foot">Recomputed from Pi's session files by <a href="/files/benchmarks/pi-pagoda/collect.py">collect.py</a></div></div>
+      </div>
+      <div class="note" style="margin-top:18px"><b>What the checks prove.</b> The final session re-ran all 11 acceptance checks (<a href="/files/${E}/loop/goal-met.md">goal-met.md</a>). Its own <a href="/files/${E}/loop/check-route.mjs">route check</a> samples 20 points of the loop: the car is on its lane centre at every one, the wheels sit within a millimetre of the road, it averages 59.8 km/h against 60 set, and the lighthouse is in the chase frame at 15 of 20. A <a href="/files/${E}/loop/check-controls.mjs">controls check</a> drives every panel control and passes 36/36. Every texture and model is generated in code. <a href="/files/${E}/goal-complete.png">Pi at the end of the run</a>: <span class="mono">goal_complete</span> accepted, status line <span class="mono">loop: goal met</span>.</div>
+      <div class="note" style="margin-top:12px"><b>What the screenshots show.</b> The model scored itself 4 of 5 on all six rubric lines. Judged by eye, the lighting, golden hour and the night lighthouse earn that; the landscape and trees do not quite: the brief asked for stylised-realistic, not low-poly, and the car, trees and evenly green hills read as low-poly. Compared with the <a href="/pagoda">pagoda run</a> (a text-only model, 11.8 h) and the <a href="/boids">boids run</a>, this was the largest brief so far.</div>
+      ${idle ? `<p class="sub" style="color:var(--ink-2);margin:12px 0 0">${idle} of the ${R.sessions} sessions did no work: Pi sent <span class="mono">reasoning_effort: medium</span>, which Qwen4's chat template does not accept, and the server answered HTTP 400 until the <a href="/files/patches/llama-per-request-thinking.patch">thinking patch</a> learned to map it to the nearest level.</p>` : ''}
+      <div class="section-h"><h2>Final screenshots</h2><a href="/files/${E}/shots/">All files →</a></div>
+      <div class="figs">${shots.map(f => { const n = f.split('/').pop().slice(0, -4); return `<a class="card fig" href="/files/${esc(f)}"><img src="/raw/${esc(f)}" alt="${esc(CAP[n] || n)}" loading="lazy"><span class="figcap">${esc(CAP[n] || n)}</span></a>`; }).join('')}</div>
+      <div class="section-h"><h2>How the loop works</h2><a href="/doc/loop-templates-pi-goal-loop-readme">The pi goal loop template →</a></div>
+      <div class="doccards">
+        <a class="doccard" href="/files/${E}/loop/project.md"><b>project.md</b><span>The brief, 11 acceptance checks and the rubric</span></a>
+        <a class="doccard" href="/files/${E}/loop/tasks.md"><b>tasks.md</b><span>16 tasks with Done-when lines, final state</span></a>
+        <a class="doccard" href="/files/${E}/loop/AGENTS.md"><b>AGENTS.md</b><span>Working rules: one task per session, never ask</span></a>
+        <a class="doccard" href="/files/${E}/loop/decisions.md"><b>decisions.md</b><span>Every call the model made on its own, with a reason</span></a>
+        <a class="doccard" href="/files/${E}/loop/check-route.mjs"><b>check-route.mjs</b><span>The model's own check: 20 points of the loop</span></a>
+        <a class="doccard" href="/files/${E}/loop/goal-loop.ts"><b>goal-loop.ts</b><span>Pi extension: task_complete starts a fresh session</span></a>
+      </div>
+      <p class="sub" style="color:var(--ink-2);margin:14px 0 0">The live scene is the run's final commit ${gh ? `<a class="mono" href="${gh}/commit/${esc(demo.commit)}" target="_blank" rel="noopener">${esc(demo.commit)}</a> of <a href="${gh}" target="_blank" rel="noopener">${esc(demo.repo)}</a>` : `<span class="mono">${esc(demo.commit)}</span>`}, served unchanged (${demo.files} files, three.js r187 vendored).</p>
+      ${footer()}</div>`;
+    const tTip = t => tipRows(t.task, [['minutes', fmt(t.minutes, 1)], ['finished', (t.end || '').slice(11, 16) + ' UTC'], ['partial hand-offs', t.partials ? String(t.partials) : null], ['summary', (t.summary || '').slice(0, 260) + ((t.summary || '').length > 260 ? '…' : '')]]);
+    hbar($('#cr-tasks'), T.map(t => ({ label: t.task, value: t.minutes, text: fmt(t.minutes, 0) + ' min', tip: tTip(t) })), { labW: 60, rowH: 20, dec: 0 });
+    hbar($('#cr-sess'), R.per_session.map((s, i) => ({ label: `${i + 1} · ${s.start.slice(11, 16)}`, value: s.output_tokens, text: fmt(s.output_tokens / 1000, 0) + 'K',
+      tip: tipRows(`Session ${i + 1}`, [['started', s.start.slice(11, 16) + ' UTC'], ['minutes', fmt(s.minutes, 0)], ['tokens generated', fmtInt(s.output_tokens)], ['tool calls', String(s.tool_calls)], ['compactions', s.compactions ? String(s.compactions) : null]]) })),
+      { labW: 90, rowH: 16, tickFmt: v => fmtInt(v / 1000) + 'K' });
+    $('#demo-run').addEventListener('click', () => {
+      $('#demo-frame').innerHTML = `<iframe src="${esc(demo.url)}" title="Coast Road, live" allow="fullscreen" loading="eager"></iframe>`;
     });
   }
 
