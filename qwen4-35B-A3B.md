@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B: 102 tok/s, 61 at 124K depth, and thinking that runs out of road
+# Qwen4-35B-A3B: 106 tok/s, 71 at 124K depth, and thinking that runs out of road
 
 Measured 2026-12-04 on the two cards (R9700 + 9070 XT, 48,928 MiB), llama.cpp build 13009 (`7fc5e0a88`), the
 router branch rebased the same day onto upstream `59b716523`, which brought in `74e7f4465 model: qwen4 (#33626)`.
@@ -6,8 +6,8 @@ File is `unsloth/Qwen4-35B-A3B-GGUF` **UD-Q6_K_XL**, both shards checked against
 `mmproj-BF16.gguf` for vision. Raw output in
 [`benchmarks/qwen4-35B-A3B-UD-Q6_K_XL/`](benchmarks/qwen4-35B-A3B-UD-Q6_K_XL/).
 
-**Verdict: adopted, thinking off unless the client asks.** It generates at **101.7 tok/s** with its built-in MTP head (1.70x)
-and keeps **61.3 tok/s with 124K of context filled**. That is 61% of its empty speed, and no model measured here
+**Verdict: adopted, thinking off unless the client asks.** It generates at **105.8 tok/s** with its built-in MTP head and
+an f16 KV cache, and keeps **71.3 tok/s with 124K of context filled**. That is 67% of its empty speed, and no model measured here
 before kept more than 51%. 128K and 256K both fit with room to spare. Vision works. The weak point is thinking at the
 template's default effort (`high`): every answer it finished was correct, but 2 of 7 small coding tasks ran past
 30,000 tokens without answering, in both runs.
@@ -88,7 +88,8 @@ Against the 128K-depth table in [r9700+rx9070.md](r9700+rx9070.md) (b11434, 2026
 
 | Model | Empty | At ~128K depth | Kept | Prefill at depth |
 |---|---|---|---|---|
-| **Qwen4-35B-A3B UD-Q6_K_XL + MTP** | **101.7** | **61.3** | **61%** | 2,241 |
+| **Qwen4-35B-A3B UD-Q6_K_XL + MTP, f16 KV** (preset) | **105.8** | **71.3** | **67%** | 2,262 |
+| Qwen4-35B-A3B UD-Q6_K_XL + MTP, q8_0 KV | 101.7 | 61.3 | 61% | 2,241 |
 | Gemma 4 26B-A4B Q4 | 143.4 | 52.7 | 37% | 1,203 |
 | Laguna 33B-A3B Q4 | 89.7 | 40.8 | 46% | 2,997 |
 | Qwen3.6-35B-A3B UD-Q6_K | 73.7 | 37.5 | 51% | **3,462** |
@@ -116,6 +117,38 @@ parameters per token is roughly a tenth of what dense Qwen3.8-27B moves, and tha
 
 32K to 256K costs 5.7 GB. The 128K preset takes `-ub 1024` (+3% prefill at depth for 0.9 GB). The 256K preset takes
 512, because 1024 would leave 1.8 GB on the 9070 XT. 1M was not tried.
+
+With f16 KV (the presets since the speed screen below) the 9070 XT keeps 2,874 MiB at 128K and 1,995 MiB at 256K
+([`fit-f16.txt`](benchmarks/qwen4-35B-A3B-UD-Q6_K_XL/fit-f16.txt)).
+
+## Faster without losing quality
+
+What the earlier speed work on Qwen3.8-27B found, tried on this model. All four on the same server build, 128K
+context, `-ub 1024`, MTP; empty n=2, 123,903 tokens of depth n=1
+([`speed-screen/`](benchmarks/qwen4-35B-A3B-UD-Q6_K_XL/speed-screen/)):
+
+| Config | Empty | At 124K | Prefill at 124K | Output |
+|---|---|---|---|---|
+| layer split, q8_0 KV (the first preset) | 101.96 | 61.62 | 2,247 | — |
+| `-sm tensor -ts 2,3`, q8_0 KV | 100.16 | 64.93 | 2,014 | same model, different summation order |
+| **layer split, f16 KV** | **105.77** | **71.25** | 2,262 | closer to the unquantised model |
+| layer split, q8_0, MTP n-max 3 + `--spec-draft-p-min 0.6` | 93.28 | 57.07 | 2,242 | identical (drafts are verified) |
+
+- **f16 KV wins: +4% empty, +16% at depth, at no quality cost.** q8_0 was the repo default from the one-card
+  days. With 10 attention layers the cache is small either way (+0.9 GB at 128K, +2.5 GB at 256K), and the
+  attention kernels no longer dequantise it at each read, which is why the gain grows with depth.
+- **`-sm tensor` does not carry over.** It gave Qwen3.8-27B +43-78% (dense-moe `docs/tensor_split.md`), because the
+  27B reads ~20 GB of weights a token and the split lets both cards read at once. This model reads ~2.5 GB a token
+  and is not bandwidth-bound: without MTP, 59.8 tok/s is ~150 GB/s of the cards' ~640 GB/s each. The per-layer
+  exchange between the cards costs about what it saves, and prefill loses 10%.
+- **Longer drafts with a confidence cutoff are slower**: depth 2 stays best.
+- Not tried: lenient draft acceptance (+10-17% on the 27B) changes 1-6% of output tokens, so it fails the "no
+  quality loss" bar; the drafter vocabulary shortlist needs upstream PR #31031, not in this build; the RDNA fork
+  predates Qwen4.
+
+What is left is per-token overhead, not bandwidth: the 9070 XT is 12% busy during generation. Fusing kernels took
+Inkling-2-Mini from 31 to 62 tok/s ([inkling-2-mini-speedups.md](inkling-2-mini-speedups.md)) on the same kind of
+problem. That is the next lever here, and the larger one.
 
 ## Vision and thinking switches
 
