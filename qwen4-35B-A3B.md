@@ -6,7 +6,7 @@ File is `unsloth/Qwen4-35B-A3B-GGUF` **UD-Q6_K_XL**, both shards checked against
 `mmproj-BF16.gguf` for vision. Raw output in
 [`benchmarks/qwen4-35B-A3B-UD-Q6_K_XL/`](benchmarks/qwen4-35B-A3B-UD-Q6_K_XL/).
 
-**Verdict: adopted, with thinking set to `low`.** It generates at **101.7 tok/s** with its built-in MTP head (1.70x)
+**Verdict: adopted, thinking off unless the client asks.** It generates at **101.7 tok/s** with its built-in MTP head (1.70x)
 and keeps **61.3 tok/s with 124K of context filled**. That is 61% of its empty speed, and no model measured here
 before kept more than 51%. 128K and 256K both fit with room to spare. Vision works. The weak point is thinking at the
 template's default effort (`high`): every answer it finished was correct, but 2 of 7 small coding tasks ran past
@@ -121,7 +121,9 @@ parameters per token is roughly a tenth of what dense Qwen3.8-27B moves, and tha
 
 - A generated PNG (red circle, blue rectangle, the text "QWEN4 TEST 2026"): shapes, colours, positions and text all
   correct.
-- `reasoning_effort` `off` / `low` / `high` all work per request, and override the preset's `low`.
+- `reasoning_effort` `off` / `low` / `high` all work per request. Under `switch-model.sh router nothink`, the
+  normal mode, a request with no thinking field gets none: `thinking-check.py` 7/7 (it was 6/7 with the router
+  started without `nothink`, because the preset's `low` then became the default).
 
 ## Code quality
 
@@ -142,8 +144,10 @@ parameters per token is roughly a tenth of what dense Qwen3.8-27B moves, and tha
 - For scale: Qwen3.8-27B UD-Q6_K 43-44/50 thinking off, Qwen3.8-27B Q8_0 41/50, Inkling-2-Mini 41/50, Nemotron Bolt
   35/50 (39 thinking), Nemotron Lightning 27/50. One run per setting, so 2-3 checks apart is within noise.
 
-So the preset asks for `low`, with `reasoning-budget = 32768` as a guard: low never went past 4.6K, and a request that
-asks for `high` still gets room (30K was too little for 2 of 7 tasks). For a hard
+So thinking stays off by default, which also scored best here (36/50). The router's `nothink` mode sets that, and it
+outranks the preset. The preset's `reasoning_effort: low` and `reasoning-budget = 32768` only apply if the router is
+started without `nothink`. Per request, the thinking patch gives `low` a 2K budget, under the 4.6K low used here at
+most, and `high` none. For a hard
 problem with time to spare, send `reasoning_effort: high` and a large `max_tokens`. Its finished answers were all
 correct, but a task can cost 6 minutes and still not finish.
 
