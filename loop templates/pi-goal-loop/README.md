@@ -87,6 +87,20 @@ and two real three.js bugs, but not shape or orientation. Its koi rendered as bl
 it scored its own realism 4 of 5. AGENTS.md tells a text-only model to say in the handoff that its review was
 stats-only.
 
+## Examples: the starting files of each demo
+
+These are the three files written for each run, exactly as they were before the agent's first session, copied
+from each project repo's setup commit. Agents add and split tasks as a run goes on; the end-of-run copies are with
+each run's results. Start a new project from the one closest to yours.
+
+| Example | Model | What it asked for | Result |
+|---|---|---|---|
+| [`pagoda-garden`](examples/pagoda-garden/project.md) ([tasks](examples/pagoda-garden/tasks.md), [AGENTS.md](examples/pagoda-garden/AGENTS.md)) | Qwen3.8-27B Q8_0, text only | A Japanese pagoda garden on a floating island: sky and day/night cycle, water, koi, trees, lanterns, controls panel. 16 tasks | Done: 21 sessions, 11.8 h. [Write-up and live demo](../../pi-pagoda-demo.md); end-of-run files in [`benchmarks/pi-pagoda/loop/`](../../benchmarks/pi-pagoda/loop/) |
+| [`boids`](examples/boids/project.md) ([tasks](examples/boids/tasks.md), [AGENTS.md](examples/boids/AGENTS.md)) | Ternary-Bonsai-2.5-27B Q2_0, vision preset for the last 10 sessions | A flocking simulation in a Web Worker with a spatial grid, obstacles and live controls; a `node --test` suite proves the grid matches brute force and beats it at 3,000 boids. 10 tasks | Done: 17 sessions, 2.6 h. [Live demo](https://covfefe.au/boids); end-of-run files in [`benchmarks/pi-bonsai-boids/loop/`](../../benchmarks/pi-bonsai-boids/loop/) |
+| [`coast-road`](examples/coast-road/project.md) ([tasks](examples/coast-road/tasks.md), [AGENTS.md](examples/coast-road/AGENTS.md)) | Qwen4-35B-A3B UD-Q6_K_XL, sees images | A car driving a winding road loop through procedural hills with 3,000+ trees, and a lighthouse on a sea headland whose beam sweeps at night. Six cameras, 11 acceptance checks including a route check at 20 positions. 16 tasks | Running since 2026-12-04 |
+
+The pagoda files predate the loop fixes above, so its AGENTS.md is shorter than the current template's.
+
 ## Writing the brief
 
 - **Acceptance checks must be numbers or exit codes** ("`shot.mjs --all` exits 0, FPS >= 55 in every view, draw
