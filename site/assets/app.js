@@ -289,7 +289,7 @@
       <div class="section-h"><h2>Research projects</h2><a href="/projects">All projects →</a></div>
       ${projectCards()}
 
-      <div class="section-h"><h2>Headline results</h2><a href="/doc/readme/headline-results-two-cards-2026-10">Read in context →</a></div>
+      <div class="section-h"><h2>Headline results</h2><a id="headline-link" href="/doc/readme">Read in context →</a></div>
       <div class="headline" id="headline"><div class="loading">Loading…</div></div>
 
       <div class="section-h"><h2>The numbers</h2><a href="/models">All models →</a></div>
@@ -333,7 +333,9 @@
     // headline table from README
     const html = await loadDoc('readme');
     const tmp = document.createElement('div'); tmp.innerHTML = html;
-    const h = tmp.querySelector('#headline-results-two-cards-2026-10');
+    // match on the prefix: the heading carries a date range that changes as results are added
+    const h = tmp.querySelector('[id^="headline-results"]');
+    const link = $('#headline-link'); if (h && link) link.href = '/doc/readme/' + h.id;
     let n = h?.nextElementSibling, out = '';
     while (n && !/^H[12]$/.test(n.tagName)) { out += n.outerHTML; n = n.nextElementSibling; }
     const el = $('#headline'); if (el) el.innerHTML = `<div class="prose">${out}</div>`;
