@@ -184,9 +184,32 @@ most, and `high` none. For a hard
 problem with time to spare, send `reasoning_effort: high` and a large `max_tokens`. Its finished answers were all
 correct, but a task can cost 6 minutes and still not finish.
 
+## Agentic coding (2026-12-05)
+
+[`agent-eval`](agent-eval.md): 21 tasks (10 synthetic repos, 11 real bug fixes from click, tomlkit, sqlparse and
+Python-Markdown), a sandboxed tool loop, hidden tests, 3 repeats, thinking off, one worker.
+
+| Model | Runs pass | False claims | Real repos | Wall / run |
+|---|---|---|---|---|
+| **Qwen4-35B-A3B UD-Q6_K_XL** | **50/63 (79%)** | **0** | **21/33** | **96 s** |
+| Inkling-2-Mini Q8 | 47/63 (75%) | 0 | 17/33 | 270 s |
+| Qwen3.8-27B UD-Q6_K, tensor split | 47/63 (75%) | 4 | 20/33 | — |
+| Qwen3.8-27B UD-Q6_K, layer split | 42/63 (67%) | 4 | 16/33 | 132 s |
+
+The best score on that eval and the fastest, with every "done" correct (38 of 38). The one bad habit: 25 runs used
+all 50 turns, because it keeps re-testing after the fix instead of finishing. It also built the
+[Coast Road demo](https://covfefe.au/coast-road) unattended in Pi (22 sessions, 4.9 h).
+
+This is the opposite of the code-quality ranking above, where it trails Qwen3.8-27B by 7-8 points. That test is one
+greedy sample of 7 stdlib reimplementations, and one hung or timed-out task costs 8-9 points (this run's glob_match
+timed out, 0/8). The agent eval is the better guide to how it codes in practice.
+
+Since 2026-12-05 it is the default model for `pi-local.sh`, `claude-local.sh`, `aider-local.sh` and the Qwen Code
+template.
+
 ## Not done yet
 
 - KLD of UD-Q6_K_XL against BF16. Unsloth publishes 0.0375 for UD-Q4_K_XL; there is no number here for Q6.
-- Tool calling and an agent run (Claude Code / Pi), the use the model card leads with.
+- Claude Code with it at length (the agent eval and the Pi demo cover tool calling).
 - Contexts past 256K.
 - The post-rebase checks on the other models (Inkling KLD and llama-bench, the Qwen3.8 thinking check).

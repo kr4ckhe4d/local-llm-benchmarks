@@ -949,6 +949,7 @@
     const CONC = [ALL.find(a => a.label === 'qwen3.8-27B-q6'), ...ALL.filter(isConc).sort((a, b) => a.workers - b.workers)].filter(Boolean);
     const concName = a => isConc(a) ? `tensor split, ${a.workers} agent${a.workers > 1 ? 's' : ''}` : 'layer split, 1 agent (baseline)';
     const NAMES = {
+      'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL',
       'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
       'qwen3.5-27B-uncensored-q6': 'Qwen3.5-27B Uncensored Q6_K', 'qwen3.5-9B-uncensored-q8': 'Qwen3.5-9B Uncensored Q8_0',
     };
@@ -966,7 +967,7 @@
     const tile = a => `<div class="tile"><div class="v">${a.pass}<small>/${a.runs}</small></div><div class="k">${esc(name(a))}</div><div class="s">${fmt(pct(a), 0)}% of runs pass · ${a.fc} false claims</div></div>`;
     const heat = (k, n) => { if (!n) return `<td class="c">—</td>`; const lv = Math.round(6 * k / n); return `<td class="c l${lv}" title="${k} of ${n} runs pass">${k}/${n}</td>`; };
     app.innerHTML = `<div class="wrap">
-      <div class="page-h"><div class="eyebrow">agent-eval · ${esc(full[0]?.date || '')}</div><h1>Agentic coding: real bugs, hidden tests</h1>
+      <div class="page-h"><div class="eyebrow">agent-eval · ${esc(full.map(a => a.date).sort().pop() || '')}</div><h1>Agentic coding: real bugs, hidden tests</h1>
       <p>Each model gets a repo it has never seen and a bug report, in one small tool loop (<span class="mono">bash</span>, <span class="mono">read_file</span>, <span class="mono">write_file</span>, <span class="mono">edit_file</span>, <span class="mono">finish</span>) with every command sandboxed and no network. Hidden tests decide whether the work is done. 21 tasks: 10 synthetic repos and 11 real fixes from click, tomlkit, sqlparse and Python-Markdown; 3 repeats; thinking off (Inkling-2-Mini keeps a short think on every turn, which its template cannot turn off). A <b>false claim</b> is <span class="mono">finish("done")</span> with the hidden tests failing. Write-up: ${doc ? `<a href="/doc/agent-eval">agent-eval.md</a>` : 'agent-eval.md'} · harness, tasks and transcripts: <a href="/files/benchmarks/agent-eval/">agent-eval/</a>.</p></div>
       <div class="tiles">${full.map(tile).join('')}</div>
       <div class="grid2">
@@ -984,7 +985,15 @@
       <div class="tbl heat"><table><thead><tr><th>task</th><th>source</th>${L.map(a => `<th class="n">${esc(name(a).replace(/ (UD-)?Q\d.*$/, ''))}${a.repeats < 3 ? ' <small>(partial)</small>' : ''}</th>`).join('')}</tr></thead><tbody>
         ${tasks.map(t => `<tr><td class="mono" style="white-space:nowrap">${esc(t)}</td><td>${esc(KIND[kinds[t]] || kinds[t])}</td>${L.map(a => heat(a.tasks[t]?.pass ?? 0, a.tasks[t]?.n ?? 0)).join('')}</tr>`).join('')}
       </tbody></table></div>
-      <div class="note">${full.length >= 2 ? `<b>Abliteration costs nothing here:</b> ${full.map(a => `${esc(name(a))} ${a.pass}/${a.runs}`).join(', ')}. With 63 runs the 95% interval on 67% is about ±12 points. ` : ''}Neither model made a malformed tool call. The tasks both models fail every time (slow-dedupe, sqlparse-begin-end-split, tomlkit-inline-table-delete) are where a stronger model would show.</div>
+      <div class="note">${(() => {
+        const best = [...full].sort((a, b) => b.pass - a.pass)[0];
+        const nobody = tasks.filter(t => full.every(a => (a.tasks[t]?.pass ?? 0) === 0));
+        const bad = full.reduce((n, a) => n + a.bad, 0);
+        return (best ? `<b>Best: ${esc(name(best))}, ${best.pass}/${best.runs}</b> (${full.map(a => `${esc(name(a))} ${a.pass}/${a.runs}`).join(', ')}). With 63 runs the 95% interval is about ±10-12 points, so gaps under about 6 runs are noise. ` : '')
+          + (bad ? `${bad} malformed tool calls in all.` : `No model made a malformed tool call.`)
+          + (nobody.length ? ` Tasks no model has passed: ${nobody.map(t => `<span class="mono">${esc(t)}</span>`).join(', ')}.` : ' Every task has now been passed by at least one model.')
+          + ` Huihui (abliterated) and stock Qwen3.8-27B tie at 42/63: abliteration costs nothing here.`;
+      })()}</div>
       ${footer()}</div>`;
     const tipFor = a => tipRows(name(a), [['runs pass', `${a.pass} / ${a.runs}`], ['said done', `${a.claimed} (${a.claimed - a.fc} correct)`], ['false claims', String(a.fc)],
       ['turn limit', String(a.limit)], ['malformed calls', String(a.bad)], ['turns / run', fmt(a.turns, 1)], ['wall / run', a.wall + ' s'], ['completion tokens / run', fmtInt(a.tokens)],

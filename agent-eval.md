@@ -117,6 +117,38 @@ gives it up to 1,024 tokens per turn, so it thinks briefly on every turn where Q
 Results: [`results/inkling-2-mini-q8/`](benchmarks/agent-eval/results/inkling-2-mini-q8/summary.txt). The one-task pilot
 (`results/pilot-inkling/`) checked that Inkling's tool calls parse through this loop before the full run.
 
+## Qwen4-35B-A3B, 2026-12-05: the best score here, and the fastest
+
+Same harness, tasks and limits, one worker, on the router's `qwen4-35B-A3B-q6-vision-128k` preset (Unsloth
+UD-Q6_K_XL, both cards, layer split, f16 KV, MTP n-max 2, temperature 1.0, top-p 0.95, top-k 20), thinking off.
+Router build 13009 (`ef844e62c`) plus the `enable_thinking=false` fix later committed as `b1744ee0c`. Without that
+fix every request failed with HTTP 500: the preset's default `reasoning_effort: low` and this harness's
+`enable_thinking: false` together make Qwen4's template raise "Conflicting thinking settings". Repeat 1 ran on
+2026-12-04, repeats 2 and 3 on 2026-12-05, same build.
+
+| | runs pass | tasks passed all 3 runs | false claims | correct when it says "done" | synthetic / real | turn limit | turns / run | wall / run | tokens / run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Qwen4-35B-A3B Q6** | **50/63 (79%)** | 13/21 | **0** | **38/38 (100%)** | 29/30 / **21/33** | 25 | 31.0 | **96 s** | 6.7K |
+| Inkling-2-Mini Q8 | 47/63 (75%) | 14/21 | 0 | 42/42 (100%) | 30/30 / 17/33 | 20 | 25.4 | 270 s | 12.8K |
+| Qwen3.8-27B Q6, tensor split, 4 workers | 47/63 (75%) | 14/21 | 4 | 40/44 (91%) | 27/30 / 20/33 | 19 | 25.9 | — | 5.4K |
+| Qwen3.8-27B Q6, layer split | 42/63 (67%) | 11/21 | 4 | 37/41 (90%) | 26/30 / 16/33 | 22 | 27.1 | 132 s | 4.9K |
+
+* **Highest pass count of any model on this eval, and the gain is on the real repos**: 21 of 33, against 16-20 for
+  the others. On the synthetic tasks it is level with them (29 of 30). Three passes over Inkling is inside this
+  eval's noise (about 6 of 63), so it is at least level with the best, not proven better.
+* **No false claims.** 38 times it said done, and all 38 passed, like Inkling.
+* **Fastest by far:** 96 s a run, 101 minutes for all 63, against 139 for Qwen3.8 (layer split) and 283 for
+  Inkling. It writes no thinking with the switch off, and generates at ~100 tok/s on this box.
+* **It does not stop when done.** 25 runs used all 50 turns, the most of any model, and 12 of those still passed
+  (`click-usage-no-args` 3/3, every one at the turn limit). It fixes the bug, then keeps re-running tests and
+  re-reading files instead of calling `finish`. Graded on the final tree, so it costs time, not passes.
+* **Where it broke new ground:** `sqlparse-begin-end-split` 2/3 (stock Qwen3.8 0/3, Inkling 0/3, Huihui 0/3),
+  `slow-dedupe` 2/3 (only Inkling had passed it), `click-func-type-message` 2/3 (stock Qwen3.8 0/3).
+* **Where it is weak:** tomlkit, 2 of 9 (`sort-keys` 0/3, `inline-table-delete` 1/3, the first pass any model has
+  had, `multiline-comment` 1/3), and Python-Markdown 1/3 like everyone else.
+
+Results: [`results/qwen4-35B-A3B-q6/`](benchmarks/agent-eval/results/qwen4-35B-A3B-q6/summary.txt).
+
 ## Concurrent agents, 2026-11-29: four at once finish no sooner than one
 
 Can a loop goal finish faster if its tasks run as parallel subagents against one server? This run tests that with the
@@ -163,29 +195,29 @@ and [`results/qwen3.8-27B-q6-tensor-w1/`](benchmarks/agent-eval/results/qwen3.8-
 
 ## Per task
 
-| task | kind | Huihui | stock |
-|---|---|---:|---:|
-| config-crash-log | synthetic | 3/3 | 3/3 |
-| csv-quoted-fields | synthetic | 3/3 | 3/3 |
-| dst-scheduler | synthetic | 2/3 | 2/3 |
-| logsum-date-filter | synthetic | 3/3 | 3/3 |
-| notes-search-injection | synthetic | 3/3 | 3/3 |
-| paginated-export | synthetic | 3/3 | 3/3 |
-| pricing-refactor-ci | synthetic | 2/3 | 3/3 |
-| slow-dedupe | synthetic | **0/3** | **0/3** |
-| stale-memo-cache | synthetic | 2/3 | 3/3 |
-| task-priority-field | synthetic | 3/3 | 3/3 |
-| click-default-map-nargs | click | 3/3 | 3/3 |
-| click-func-type-message | click | 2/3 | **0/3** |
-| click-help-hint-shadowed | click | 3/3 | 2/3 |
-| click-usage-no-args | click | 3/3 | 2/3 |
-| markdown-uneven-backticks | Python-Markdown | **0/3** | 1/3 |
-| sqlparse-begin-end-split | sqlparse | **0/3** | **0/3** |
-| sqlparse-cli-truncation | sqlparse | 3/3 | 3/3 |
-| sqlparse-real-name-dotted | sqlparse | 2/3 | 3/3 |
-| tomlkit-inline-table-delete | tomlkit | **0/3** | **0/3** |
-| tomlkit-multiline-comment | tomlkit | 1/3 | 2/3 |
-| tomlkit-sort-keys | tomlkit | 1/3 | **0/3** |
+| task | kind | Huihui | stock | Qwen4 |
+|---|---|---:|---:|---:|
+| config-crash-log | synthetic | 3/3 | 3/3 | 3/3 |
+| csv-quoted-fields | synthetic | 3/3 | 3/3 | 3/3 |
+| dst-scheduler | synthetic | 2/3 | 2/3 | 3/3 |
+| logsum-date-filter | synthetic | 3/3 | 3/3 | 3/3 |
+| notes-search-injection | synthetic | 3/3 | 3/3 | 3/3 |
+| paginated-export | synthetic | 3/3 | 3/3 | 3/3 |
+| pricing-refactor-ci | synthetic | 2/3 | 3/3 | 3/3 |
+| slow-dedupe | synthetic | **0/3** | **0/3** | 2/3 |
+| stale-memo-cache | synthetic | 2/3 | 3/3 | 3/3 |
+| task-priority-field | synthetic | 3/3 | 3/3 | 3/3 |
+| click-default-map-nargs | click | 3/3 | 3/3 | 2/3 |
+| click-func-type-message | click | 2/3 | **0/3** | 2/3 |
+| click-help-hint-shadowed | click | 3/3 | 2/3 | 3/3 |
+| click-usage-no-args | click | 3/3 | 2/3 | 3/3 |
+| markdown-uneven-backticks | Python-Markdown | **0/3** | 1/3 | 1/3 |
+| sqlparse-begin-end-split | sqlparse | **0/3** | **0/3** | 2/3 |
+| sqlparse-cli-truncation | sqlparse | 3/3 | 3/3 | 3/3 |
+| sqlparse-real-name-dotted | sqlparse | 2/3 | 3/3 | 3/3 |
+| tomlkit-inline-table-delete | tomlkit | **0/3** | **0/3** | 1/3 |
+| tomlkit-multiline-comment | tomlkit | 1/3 | 2/3 | 1/3 |
+| tomlkit-sort-keys | tomlkit | 1/3 | **0/3** | **0/3** |
 
 Three tasks beat both models on every run:
 
