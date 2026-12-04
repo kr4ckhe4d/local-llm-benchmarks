@@ -12,10 +12,11 @@ logs are in [`benchmarks/`](benchmarks/).
 R9700 (48.9 GB VRAM, both PCIe 5.0 x8), CachyOS, ROCm 7.2.4. llama.cpp is the
 router branch: upstream plus the Inkling-2 fusions (`inkling2-strata-ideas`, since 2026-11-23).
 
-## Headline results (two cards, 2026-10)
+## Headline results (two cards, 2026-10 to 2026-12)
 
 | Model | Setup | Result |
 |---|---|---|
+| **Qwen4 35B-A3B** (new, 2026-12-04) | UD-Q6_K_XL + MTP, 128K/256K, vision | **102 tok/s** (MTP 1.70x); **61 tok/s with 124K filled**, the best kept-at-depth here (61%); 2,241 tok/s prefill at depth; at thinking `high` it answers right or not at all (2 of 7 tasks past 30K tokens) |
 | Gemma 4 26B-A4B | Q4 + MTP, 128K | **143 tok/s** generation; 53 tok/s with 128K of context filled (removed 2026-10-12) |
 | Gemma 4 31B (dense) | Q6_K + MTP, 128K | 52 tok/s (19 without MTP); 279 tok/s prefill at 128K depth |
 | Qwen3.6 35B-A3B | UD-Q6_K, 128K | 72 tok/s, only 2% below Q4 for 2.3x lower KLD; **3,170 tok/s prefill** at 128K depth |
@@ -23,12 +24,11 @@ router branch: upstream plus the Inkling-2 fusions (`inkling2-strata-ideas`, sin
 | Qwen3.8 27B | **UD-Q6_K** + MTP | 57 tok/s; KLD vs BF16 0.0020 (IQ4_XS: 0.0179); as good as Q8_0 in Claude Code, 12% faster |
 | GLM-4.7-Flash 30B-A3B | Q4/Q8, 128K | 75 tok/s in an empty context, but **154 tok/s prefill** at 128K depth (attention-bound; removed) |
 | Nemotron 3.5 Lightning 30B-A3B | Q8_0 + MTP, 128K | **167 tok/s**, 83% draft acceptance (1.70x); 128K costs only 2.7 GB more than 32K — but 28K thinking tokens per coding task |
-| Qwen4 35B-A3B | UD-Q6_K_XL + MTP, 128K/256K, vision | **102 tok/s** (MTP 1.70x); **61 tok/s with 124K filled**, the best kept-at-depth here (61%); 2,241 tok/s prefill at depth; at thinking `high` it answers right or not at all (2 of 7 tasks past 30K tokens) |
 | Inkling-2-Mini | UD-Q8_K_XL, 128K, R9700 | 31 -> **62 tok/s** in llama.cpp over two rounds of kernel fusion (KLD 0); 63 since the 2026-11-27 rebase onto upstream; reads a 33K prompt at **711 tok/s**, 11% faster than Strata 0.2.22 (642); Strata still generates 10% faster empty (68 against 61.7 served) |
 | MoE models generally | second card | CPU expert offload gone: **+38% to +183%** generation |
 
 Generation is the 700-token probe in an empty context unless it says "depth";
-filled to 128K, every model keeps 20-51% of that rate. Details and caveats are
+filled to 128K, every model keeps 20-51% of that rate, except Qwen4 at 61%. Details and caveats are
 in the linked files.
 
 ## Where to look
