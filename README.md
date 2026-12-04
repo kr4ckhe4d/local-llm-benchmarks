@@ -8,6 +8,10 @@ depth, and running coding agents (Claude Code, aider, Cline) against the
 local models. Every figure here was measured on this machine; scripts and raw
 logs are in [`benchmarks/`](benchmarks/).
 
+**Website: [covfefe.au](https://covfefe.au/)**, the same results as charts and searchable write-ups, with every
+model's page linking to its raw logs: [models](https://covfefe.au/models),
+[code quality](https://covfefe.au/code), [write-ups](https://covfefe.au/doc/readme).
+
 **Hardware now:** Ryzen 7 9800X3D, 32 GB DDR5-6000, RX 9070 XT + Radeon AI PRO
 R9700 (48.9 GB VRAM, both PCIe 5.0 x8), CachyOS, ROCm 7.2.4. llama.cpp is the
 router branch: upstream plus the Inkling-2 fusions (`inkling2-strata-ideas`, since 2026-11-23).
