@@ -23,6 +23,7 @@ router branch: upstream plus the Inkling-2 fusions (`inkling2-strata-ideas`, sin
 | Qwen3.8 27B | **UD-Q6_K** + MTP | 57 tok/s; KLD vs BF16 0.0020 (IQ4_XS: 0.0179); as good as Q8_0 in Claude Code, 12% faster |
 | GLM-4.7-Flash 30B-A3B | Q4/Q8, 128K | 75 tok/s in an empty context, but **154 tok/s prefill** at 128K depth (attention-bound; removed) |
 | Nemotron 3.5 Lightning 30B-A3B | Q8_0 + MTP, 128K | **167 tok/s**, 83% draft acceptance (1.70x); 128K costs only 2.7 GB more than 32K — but 28K thinking tokens per coding task |
+| Qwen4 35B-A3B | UD-Q6_K_XL + MTP, 128K/256K, vision | **102 tok/s** (MTP 1.70x); **61 tok/s with 124K filled**, the best kept-at-depth here (61%); 2,241 tok/s prefill at depth; at thinking `high` it answers right or not at all (2 of 7 tasks past 30K tokens) |
 | Inkling-2-Mini | UD-Q8_K_XL, 128K, R9700 | 31 -> **62 tok/s** in llama.cpp over two rounds of kernel fusion (KLD 0); 63 since the 2026-11-27 rebase onto upstream; reads a 33K prompt at **711 tok/s**, 11% faster than Strata 0.2.22 (642); Strata still generates 10% faster empty (68 against 61.7 served) |
 | MoE models generally | second card | CPU expert offload gone: **+38% to +183%** generation |
 
@@ -52,6 +53,7 @@ in the linked files.
 | [instella-moe.md](instella-moe.md) | AMD Instella-MoE-16B-A3B |
 | [hy4-flash-fit.md](hy4-flash-fit.md) | **Hy4-flash (220B-A12B) does not fit on this box, and VRAM is not the reason**: 30 GiB of RAM against a 64 GiB floor, and a 63 GiB Engram table paged from disk. Published sizes, not measurements. `hy_v4_flash` has been in the router build since the 2026-11-27 rebase; where the DFly2 drafter sits, and what would change the answer |
 | [nemotron-3.5-lightning-30B.md](nemotron-3.5-lightning-30B.md) | Nemotron 3.5 Lightning 30B-A3B `Q8_0`: the repo's fastest generation and cheapest 128K, spent on 28K reasoning tokens a task |
+| [qwen4-35B-A3B.md](qwen4-35B-A3B.md) | **Qwen4-35B-A3B** UD-Q6_K_XL: 101.7 tok/s with MTP depth 2, 61.3 at 124K depth, 128K and 256K fit with the 21.8 GB Engram table left on the SSD (`dio` + `--lazy-mode on`, 6 s load; mmap took 12 min under a cgroup cap). Thinking `high` spends 125-134K tokens on 7 small tasks; presets default to `low` |
 | [inkling-2-mini-speedups.md](inkling-2-mini-speedups.md) | Inkling-2-Mini 31 to 54 tok/s on the R9700: fewer kernels per token, CUDA/HIP fusions, and an RDNA4 matvec grid fix; long prompts read 2.2x faster at 111K (190 to 414 tok/s) with the per-head attention mask built by one kernel, and a HIP graph crash fixed |
 | [inkling-strata-vs-llama.md](inkling-strata-vs-llama.md) | Inkling-2-Mini on Strata against llama.cpp, same Q8 GGUF: Strata 68 against 53 tok/s because llama.cpp runs 2,138 kernels per token to Strata's 915. Strata's fusions taken onto the branch `inkling2-strata-ideas`: 54 -> 62 tok/s, 1,233 kernels, bit-identical logits, 128K now at `-ub 512` (33K prompt 510 -> 716 tok/s). Strata's no-thinking prefill makes Inkling refuse harmless prompts (6 of 10 against 0 of 10) |
 | [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md) | Huihui-Qwen3.8-27B-abliterated UD-Q6_K_XL against stock Qwen3.8 Q6 from 0 to 120K context (2.5-3.6% slower generation, 8-13% faster prefill), then Huihui alone to 261K: 20.9 tok/s and recall 5/5 at 240K |
@@ -2023,6 +2025,9 @@ model's, not the harness's.
 | Nemotron 3.5 Bolt 74B-A9B 24GB, **thinking on** ‡ | ~2.4 | **39/50 (78%)** | 4/7 |
 | Nemotron 3.5 Lightning 30B-A3B `Q8_0` ‖ | ~9.0 | 27/50 (54%) | 1/7 |
 | Nemotron 3.5 Lightning 30B-A3B `Q8_0`, **thinking on** ‖ | ~9.0 | 35/50 (70%) | 1/7 |
+| Qwen4-35B-A3B `UD-Q6_K_XL` ** | ~6.6 | 36/50 (72%) | 4/7 |
+| Qwen4-35B-A3B `UD-Q6_K_XL`, **thinking low**, temp 1.0 ** | ~6.6 | 33/50 (66%) | 4/7 |
+| Qwen4-35B-A3B `UD-Q6_K_XL`, **thinking high**, temp 0 / 1.0 ** | ~6.6 | 37/50 / 35/50 | 5/7 |
 | Qwen3-Next-80B-A3B-Thinking `Q4_K_M` § | ~4.8 | 27/50 (54%) | 2/7 |
 | Qwen3.8-Flash-Next `IQ3_XXS`, Strata ¶ | ~3.1 | **43/50 (86%)** | 4/7 |
 | Qwen3.8-Flash-Next `IQ3_XXS`, Strata, **thinking medium**, 3 runs ¶ | ~3.1 | **47 / 47 / 47 (94%)** | 5/7 |
@@ -2051,6 +2056,12 @@ this model, so it is not strictly comparable to Bolt's greedy 39/50: read it as
 with thinking on. Two earlier thinking runs scored 16/50 and 23/50 and are
 **void** — budget-bound and context-bound respectively. See
 [nemotron-3.5-lightning-30B.md](nemotron-3.5-lightning-30B.md).
+
+\*\* 2026-12-04, build 13009, MTP n-max 2, `--max-tokens 30000`. BPW is the model shard (30.5 GB, MTP head
+included) over 37B; the 21.8 GB Engram table is not counted. At thinking `high` every finished answer passed
+(72/72 checks over both runs); each lost point is a task that ran past 30,000 tokens without answering, two per
+run, different tasks each time, at 125-134K tokens and 26 minutes per suite. `low` used 16,688 tokens in 3.2
+minutes. See [qwen4-35B-A3B.md](qwen4-35B-A3B.md).
 
 § It ignores `enable_thinking: false`, so the suite's 1024-token reasoning
 cap cut it off. With no cap it scored 37/50, after 8-18K tokens of thinking
