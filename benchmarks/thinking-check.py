@@ -2,7 +2,7 @@
 """Per-request thinking check for the router after a llama.cpp update (the local thinking patch,
 patches/llama-per-request-thinking.patch). The router runs in nothink mode; each client switches thinking per request.
 
-  python3 thinking-check.py [--url http://127.0.0.1:8090] [--model qwen3.8-27B-q6-32k]
+  python3 thinking-check.py [--url http://127.0.0.1:8090] [--model qwen4-35B-A3B-q6-vision-128k]
 
 Seven requests: OpenAI with no reasoning_effort / none / minimal / high, Anthropic with no thinking / enabled /
 adaptive. The off rows (no field, none, Anthropic without thinking) must return no thinking, the others some.
@@ -23,7 +23,7 @@ def post(url, path, body, headers=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:8090")
-    ap.add_argument("--model", default="qwen3.8-27B-q6-32k")
+    ap.add_argument("--model", default="qwen4-35B-A3B-q6-vision-128k")
     a = ap.parse_args()
 
     msgs = [{"role": "user", "content": PROMPT}]

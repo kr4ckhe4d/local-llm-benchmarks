@@ -3,7 +3,7 @@
 #
 #   ./run-loop.sh                          the Anthropic API, default model
 #   ./run-loop.sh --model sonnet           anything after the script name is passed to claude
-#   CLAUDE_BIN="$HOME/code/local-llm-benchmarks/claude-local.sh qwen3.8-27B-q6-128k" ./run-loop.sh
+#   CLAUDE_BIN="$HOME/code/local-llm-benchmarks/claude-local.sh qwen4-35B-A3B-q6-vision-128k" ./run-loop.sh
 #                                          a local model through the llama.cpp router
 #
 # Each session is a fresh `claude -p` run: it reads CLAUDE.md and .ai/handoff.md, does one task, commits, and runs

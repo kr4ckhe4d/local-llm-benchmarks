@@ -686,7 +686,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("strategy", choices=STRATS)
     ap.add_argument("--host", default="http://127.0.0.1:8090")
-    ap.add_argument("--model", default="qwen3.8-27B-q8-32k")
+    ap.add_argument("--model", default="qwen4-35B-A3B-q6-vision-128k")
     ap.add_argument("--label", default=None)
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--save-dir", default=None)

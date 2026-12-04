@@ -55,8 +55,8 @@ MODELS_MAX=1             # MoE presets take 19-43 GB of the 48.9 across both car
 SLEEP_IDLE="${SLEEP_IDLE:-900}"
 
 declare -A MODEL_FILE=(
-  [qwen3.8]="Qwen3.8-27B-UD-Q6_K.gguf"
-  [qwen3.8-mtp]="Qwen3.8-27B-UD-Q6_K.gguf"   # kept for old commands; = qwen3.8
+  [qwen3.8]="Qwen3.8-27B-Q8_0.gguf"       # was UD-Q6_K until 2026-12-05 (file removed)
+  [qwen3.8-mtp]="Qwen3.8-27B-Q8_0.gguf"   # kept for old commands; = qwen3.8
   [qwen3.8-q8]="Qwen3.8-27B-Q8_0.gguf"
   [qwen3.5-uncensored]="Qwen3.5-27B-Uncensored-Q3_K_M.gguf"
   [qwen3.5-9b-uncensored]="Qwen3.5-9B-Uncensored-Q8_0.gguf"
@@ -64,8 +64,8 @@ declare -A MODEL_FILE=(
 )
 
 declare -A MODEL_LABEL=(
-  [qwen3.8]="Qwen3.8-27B"
-  [qwen3.8-mtp]="Qwen3.8-27B +MTP"
+  [qwen3.8]="Qwen3.8-27B Q8_0 +MTP"
+  [qwen3.8-mtp]="Qwen3.8-27B Q8_0 +MTP"
   [qwen3.8-q8]="Qwen3.8-27B Q8_0 +MTP"
   [qwen3.5-uncensored]="Qwen3.5-27B-Uncensored"
   [qwen3.5-9b-uncensored]="Qwen3.5-9B-Uncensored"
@@ -74,8 +74,8 @@ declare -A MODEL_LABEL=(
 
 # Which llama.cpp build to serve each model with. Measured, not guessed.
 declare -A MODEL_BACKEND=(
-  [qwen3.8]="build"              # UD-Q6_K + MTP since 2026-10-07: ROCm
-  [qwen3.8-mtp]="build"          # UD-Q6_K + MTP since 2026-10-07: ROCm
+  [qwen3.8]="build"              # Q8_0 + MTP since 2026-12-05 (UD-Q6_K before): ROCm
+  [qwen3.8-mtp]="build"          # = qwen3.8
   [qwen3.8-q8]="build"           # Q8_0 + MTP: ROCm
   [qwen3.5-uncensored]="build"   # Q3_K_M: ROCm
   [qwen3.5-9b-uncensored]="build" # Q8_0: ROCm
