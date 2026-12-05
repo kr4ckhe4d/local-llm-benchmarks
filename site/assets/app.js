@@ -952,14 +952,16 @@
     const concName = a => a.label.startsWith('qwen4') ? `Qwen4, ${a.workers} agent${a.workers > 1 ? 's' : ''}`
       : isConc(a) ? `Qwen3.8, tensor split, ${a.workers} agent${a.workers > 1 ? 's' : ''}` : 'Qwen3.8, layer split, 1 agent';
     const NAMES = {
-      'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL',
+      'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL', 'qwen4-35B-A3B-q6-stoprule': 'Qwen4-35B-A3B + stop-rule prompt',
       'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
       'inkling-2-mini-q8-b256': 'Inkling-2-Mini, think capped at 256', 'qwen3.5-27B-uncensored-q6': 'Qwen3.5-27B Uncensored Q6_K', 'qwen3.5-9B-uncensored-q8': 'Qwen3.5-9B Uncensored Q8_0',
     };
     const name = a => NAMES[a.label] || a.label;
     const order = Object.keys(NAMES);
     const L = [...A].sort((a, b) => (order.indexOf(a.label) + 1 || 99) - (order.indexOf(b.label) + 1 || 99));
-    const full = L.filter(a => a.repeats >= 3), part = L.filter(a => a.repeats < 3);
+    // prompt variants (same model, a changed system prompt) are charted but are not a model: no tile, not "Best"
+    const isVariant = a => /-stoprule$/.test(a.label);
+    const full = L.filter(a => a.repeats >= 3 && !isVariant(a)), part = L.filter(a => a.repeats < 3);
     const KIND = { synthetic: 'synthetic', click: 'click', tomlkit: 'tomlkit', sqlparse: 'sqlparse', markdown: 'Python-Markdown' };
     const kinds = Object.assign({}, ...L.map(a => a.kinds));
     const tasks = Object.keys(kinds).sort((a, b) => (kinds[a] === 'synthetic' ? 0 : 1) - (kinds[b] === 'synthetic' ? 0 : 1) || a.localeCompare(b));

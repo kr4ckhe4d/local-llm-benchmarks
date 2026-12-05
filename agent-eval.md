@@ -193,6 +193,33 @@ Results: [`results/qwen3.8-27B-q6-tensor-w4/`](benchmarks/agent-eval/results/qwe
 and [`results/qwen3.8-27B-q6-tensor-w1/`](benchmarks/agent-eval/results/qwen3.8-27B-q6-tensor-w1/summary.txt). The
 1-agent stage ran one repeat, not three.
 
+### Qwen4 with a stop rule, 2026-12-05: 19% faster, but no longer honest about "done"
+
+Qwen4's one bad habit above is not stopping: once its fix works it writes "comprehensive" test scripts and probes
+cases the task never named, often until the 50-turn limit. This run appends one paragraph to the system prompt
+(`agent_eval.py run --system-extra`), same router preset, build 13038, 3 repeats:
+
+> Stop once the fix is verified: when the problem in the task is fixed, the cases the task names work, and the
+> existing tests pass, call finish. Do not go on to write extra test scripts for cases the task did not ask about,
+> and do not re-run checks that already passed.
+
+| | runs pass | false claims | correct when it says "done" | synthetic / real | turn limit | turns / run | wall / run | 63 runs |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| baseline | 50/63 (79%) | **0** | **38/38 (100%)** | 29/30 / 21/33 | 25 | 31.0 | 96 s | 101 min |
+| stop rule | 52/63 (83%) | **4** | 43/47 (91%) | 27/30 / 25/33 | 16 | 26.2 | 78 s | 82 min |
+
+* **19% less time and the same pass rate** (52 against 50 is noise). The easy tasks got much shorter:
+  `click-usage-no-args` 26 s a run against 129, `logsum-date-filter` 17 s against 56.
+* **But it made 4 false claims, where it had made none in 63.** Each time it called `finish` early with a case
+  still broken: `click-func-type-message` after 10 turns (the empty-message case the task names, the trap stock
+  Qwen3.8 fell into 3 of 3), `markdown-uneven-backticks` after 15, `stale-memo-cache` after 21, `slow-dedupe` after
+  23. The extra checking the rule removed was what caught these.
+* The first repeat alone (19/21, no false claims) looked like a free 20%. The other two repeats had 3 and 1.
+* **Not adopted.** In an unattended loop a false "done" is the expensive failure: the next session builds on broken
+  work. The rule went into the loop templates after the first repeat and came out again after the third.
+
+Results: [`results/qwen4-35B-A3B-q6-stoprule/`](benchmarks/agent-eval/results/qwen4-35B-A3B-q6-stoprule/summary.txt).
+
 ### Qwen4-35B-A3B, 2026-12-05: four agents do 1.6 times the work
 
 The same test on Qwen4, one repeat: one `llama-server` with the preset's flags (layer split, f16 KV, MTP n-max 2,

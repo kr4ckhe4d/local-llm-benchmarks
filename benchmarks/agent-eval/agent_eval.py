@@ -237,6 +237,7 @@ def passes(task, check_exit, changed):
 
 
 # ------------------------------------------------------------------ model
+SYSTEM_EXTRA = ""  # run --system-extra TEXT: appended to SYSTEM (prompt A/Bs)
 BUDGET = None  # run --budget N: thinking tokens per turn, sent as thinking_budget_tokens (router thinking patch)
 
 
@@ -257,7 +258,7 @@ def run_one(task, host, model, think, log):
     with tempfile.TemporaryDirectory(prefix=f"agent-eval-{task['id']}-") as root:
         ws = fresh_workspace(task, root)
         before = digest(ws, task["protected"])
-        msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task["prompt"].strip()}]
+        msgs = [{"role": "system", "content": SYSTEM + ("\n\n" + SYSTEM_EXTRA if SYSTEM_EXTRA else "")}, {"role": "user", "content": task["prompt"].strip()}]
         m = {"task": task["id"], "turns": 0, "tool_calls": 0, "bad_calls": 0, "prompt_tokens": 0,
              "completion_tokens": 0, "max_prompt": 0, "finish": None, "summary": None, "end": None}
         t0 = time.time(); nudged = False
@@ -342,8 +343,9 @@ def server_info(host):
 
 
 def cmd_run(a):
-    global BUDGET
+    global BUDGET, SYSTEM_EXTRA
     BUDGET = a.budget
+    SYSTEM_EXTRA = a.system_extra
     tasks = a.tasks or all_tasks()
     out = RESULTS / a.label
     (out / "runs").mkdir(parents=True, exist_ok=True)
@@ -366,7 +368,8 @@ def cmd_run(a):
             f"# ctx   : {info.get('ctx') or '?'}",
             f"# host  : {a.host} {info.get('build') or ''}".rstrip(),
             f"# date  : {datetime.now().isoformat(timespec='seconds')}",
-            f"# repeats: {a.repeats}"] + ([f"# budget : {a.budget} thinking tokens per turn"] if a.budget is not None else [])
+            f"# repeats: {a.repeats}"] + ([f"# budget : {a.budget} thinking tokens per turn"] if a.budget is not None else []) \
+        + ([f"# system+: {a.system_extra}"] if a.system_extra else [])
     write_summary(a.label, out, rows, tasks, head)
 
 
@@ -425,6 +428,7 @@ def main():
     r.add_argument("--label", required=True, help="results/<label>/")
     r.add_argument("--repeats", type=int, default=1)
     r.add_argument("--think", action="store_true", help="enable_thinking (default off)")
+    r.add_argument("--system-extra", default="", help="text appended to the system prompt (prompt A/Bs)")
     r.add_argument("--budget", type=int, help="thinking tokens per turn (thinking_budget_tokens); "
                    "for Inkling, whose 'off' still thinks: the router otherwise caps it at 1024")
     r.add_argument("--tasks", nargs="*")

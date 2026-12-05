@@ -14,20 +14,22 @@ model's page linking to its raw logs: [models](https://covfefe.au/models),
 
 **Hardware now:** Ryzen 7 9800X3D, 32 GB DDR5-6000, RX 9070 XT + Radeon AI PRO
 R9700 (48.9 GB VRAM, both PCIe 5.0 x8), CachyOS, ROCm 7.2.4. llama.cpp is the
-router branch: upstream plus the Inkling-2 fusions (`inkling2-strata-ideas`, since 2026-11-23).
+router branch: upstream plus the Inkling-2 fusions (`inkling2-strata-ideas`, since 2026-11-23), last rebased
+2026-12-05 (build 13038). **Default model since 2026-12-05: Qwen4-35B-A3B** (`pi-local.sh`, `claude-local.sh`,
+`aider-local.sh`, the Qwen Code template).
 
 ## Headline results (two cards, 2026-10 to 2026-12)
 
 | Model | Setup | Result |
 |---|---|---|
-| **Qwen4 35B-A3B** (new, 2026-12-04) | UD-Q6_K_XL + MTP, 128K/256K, vision | **106 tok/s** (MTP, f16 KV); **71 tok/s with 124K filled**, the best kept-at-depth here (67%); 2,241 tok/s prefill at depth; at thinking `high` it answers right or not at all (2 of 7 tasks past 30K tokens) |
+| **Qwen4 35B-A3B** (new, 2026-12-04, the default) | UD-Q6_K_XL + MTP, 128K/256K, vision | **106 tok/s** (MTP, f16 KV); **71 tok/s with 124K filled**, the best kept-at-depth here (67%); 2,241 tok/s prefill at depth. **Best agentic coder here: 50/63 on agent-eval, 0 false claims, 96 s a run**; four agents at once do 1.6x the runs an hour. Built the [Coast Road demo](https://covfefe.au/coast-road) unattended in Pi (22 sessions, 4.9 h) |
 | Gemma 4 26B-A4B | Q4 + MTP, 128K | **143 tok/s** generation; 53 tok/s with 128K of context filled (removed 2026-10-12) |
-| Gemma 4 31B (dense) | Q6_K + MTP, 128K | 52 tok/s (19 without MTP); 279 tok/s prefill at 128K depth |
-| Qwen3.6 35B-A3B | UD-Q6_K, 128K | 72 tok/s, only 2% below Q4 for 2.3x lower KLD; **3,170 tok/s prefill** at 128K depth |
+| Gemma 4 31B (dense) | Q6_K + MTP, 128K | 52 tok/s (19 without MTP); 279 tok/s prefill at 128K depth (removed 2026-11-05) |
+| Qwen3.6 35B-A3B | UD-Q6_K, 128K | 72 tok/s, only 2% below Q4 for 2.3x lower KLD; **3,170 tok/s prefill** at 128K depth (removed 2026-11-05) |
 | Qwen3.8 27B (dense) | IQ4_XS + MTP | 71 tok/s, 85% draft acceptance (file since replaced by UD-Q6_K) |
-| Qwen3.8 27B | **UD-Q6_K** + MTP | 57 tok/s; KLD vs BF16 0.0020 (IQ4_XS: 0.0179); as good as Q8_0 in Claude Code, 12% faster |
+| Qwen3.8 27B | **UD-Q6_K** + MTP | 57 tok/s; KLD vs BF16 0.0020 (IQ4_XS: 0.0179); as good as Q8_0 in Claude Code, 12% faster (file removed 2026-12-05; Qwen3.8 now runs at Q8_0) |
 | GLM-4.7-Flash 30B-A3B | Q4/Q8, 128K | 75 tok/s in an empty context, but **154 tok/s prefill** at 128K depth (attention-bound; removed) |
-| Nemotron 3.5 Lightning 30B-A3B | Q8_0 + MTP, 128K | **167 tok/s**, 83% draft acceptance (1.70x); 128K costs only 2.7 GB more than 32K — but 28K thinking tokens per coding task |
+| Nemotron 3.5 Lightning 30B-A3B | Q8_0 + MTP, 128K | **167 tok/s**, 83% draft acceptance (1.70x); 128K costs only 2.7 GB more than 32K — but 28K thinking tokens per coding task (removed 2026-11-06) |
 | Inkling-2-Mini | UD-Q8_K_XL, 128K, R9700 | 31 -> **62 tok/s** in llama.cpp over two rounds of kernel fusion (KLD 0); 63 since the 2026-11-27 rebase onto upstream; reads a 33K prompt at **711 tok/s**, 11% faster than Strata 0.2.22 (642); Strata still generates 10% faster empty (68 against 61.7 served) |
 | MoE models generally | second card | CPU expert offload gone: **+38% to +183%** generation |
 
@@ -39,12 +41,13 @@ in the linked files.
 
 | File | What it answers |
 |---|---|
-| **[r9700+rx9070.md](r9700+rx9070.md)** | What a second GPU (R9700 beside a 9070 XT) changed: every preset re-fit, MoE without CPU offload, dense models with MTP, all models at 128K depth |
+| **[r9700+rx9070.md](r9700+rx9070.md)** | What a second GPU (R9700 beside a 9070 XT) changed: every preset re-fit, MoE without CPU offload, dense models with MTP, all models at 128K depth. Opens with what the router serves today and what was removed when |
 | [claude-harness.md](claude-harness.md) | Running **Claude Code** against local llama.cpp models: what breaks, fixes, which model to pick, SearXNG web search |
 | [aider-harness.md](aider-harness.md) | Running **aider** against the same router |
 | [`pi-local.sh`](pi-local.sh) | Running the **Pi** coding agent against the router or Strata (the `claude-local.sh` counterpart) |
 | [`loop templates/claude-code-goal-loop/`](<loop templates/claude-code-goal-loop/>) | The same loop for **Claude Code**: `run-loop.sh` runs one headless `claude -p` session per task, hooks block tool calls after `task-complete`, nudge early stops and warn at 70% context. Works with `claude-local.sh` for local models |
 | [`loop templates/pi-goal-loop/`](<loop templates/pi-goal-loop/>) | The **Pi goal-loop template**: brief, task list, handoff and a Pi extension that starts a fresh session after every finished task, so a local model works unattended until the acceptance checks pass. `init.sh` scaffolds a project |
+| [Coast Road demo](https://covfefe.au/coast-road) | **Pi + Qwen4-35B-A3B, unattended for 4.9 h**: a Three.js drive along 3.5 km of road through procedural hills to a lighthouse on the coast (5,825 trees), 16 tasks, 22 sessions, the model judging its own screenshots. Source: [kr4ckhe4d/qwen4-35B-A3B-q6-coast-road](https://github.com/kr4ckhe4d/qwen4-35B-A3B-q6-coast-road); run stats and loop files in [`benchmarks/pi-coast-road/`](benchmarks/pi-coast-road/) |
 | [pi-pagoda-demo.md](pi-pagoda-demo.md) | **Pi + Qwen3.8-27B Q8_0, unattended for 11.8 h**: a Three.js pagoda garden built from a brief in 16 tasks and 21 sessions, 60 fps, live demo on the site. What a model without image input gets wrong when it judges its own screenshots, and where the session loop broke |
 | [real-world-testing.md](real-world-testing.md) | Agentic coding through **Cline**: can the models do a job end to end |
 | [big-codebase-guide.md](big-codebase-guide.md) | Using these models on a large codebase |
@@ -57,11 +60,11 @@ in the linked files.
 | [instella-moe.md](instella-moe.md) | AMD Instella-MoE-16B-A3B |
 | [hy4-flash-fit.md](hy4-flash-fit.md) | **Hy4-flash (220B-A12B) does not fit on this box, and VRAM is not the reason**: 30 GiB of RAM against a 64 GiB floor, and a 63 GiB Engram table paged from disk. Published sizes, not measurements. `hy_v4_flash` has been in the router build since the 2026-11-27 rebase; where the DFly2 drafter sits, and what would change the answer |
 | [nemotron-3.5-lightning-30B.md](nemotron-3.5-lightning-30B.md) | Nemotron 3.5 Lightning 30B-A3B `Q8_0`: the repo's fastest generation and cheapest 128K, spent on 28K reasoning tokens a task |
-| [qwen4-35B-A3B.md](qwen4-35B-A3B.md) | **Qwen4-35B-A3B** UD-Q6_K_XL: 105.8 tok/s with MTP depth 2 and f16 KV, 71.3 at 124K depth (q8_0 KV: 101.7 / 61.3; `-sm tensor` does not help this MoE), 128K and 256K fit with the 21.8 GB Engram table left on the SSD (`dio` + `--lazy-mode on`, 6 s load; mmap took 12 min under a cgroup cap). Thinking `high` spends 125-134K tokens on 7 small tasks; off by default in the `nothink` router, each client switches it |
+| [qwen4-35B-A3B.md](qwen4-35B-A3B.md) | **Qwen4-35B-A3B** UD-Q6_K_XL: 105.8 tok/s with MTP depth 2 and f16 KV, 71.3 at 124K depth (q8_0 KV: 101.7 / 61.3; `-sm tensor` does not help this MoE), 128K and 256K fit with the 21.8 GB Engram table left on the SSD (`dio` + `--lazy-mode on`, 6 s load; mmap took 12 min under a cgroup cap). Thinking `high` spends 125-134K tokens on 7 small tasks; off by default in the `nothink` router, each client switches it. Agentic coding 50/63 with 0 false claims, against a 36/50 code-quality score that undersells it. Vulkan is 14% slower than ROCm at short context |
 | [inkling-2-mini-speedups.md](inkling-2-mini-speedups.md) | Inkling-2-Mini 31 to 54 tok/s on the R9700: fewer kernels per token, CUDA/HIP fusions, and an RDNA4 matvec grid fix; long prompts read 2.2x faster at 111K (190 to 414 tok/s) with the per-head attention mask built by one kernel, and a HIP graph crash fixed |
 | [inkling-strata-vs-llama.md](inkling-strata-vs-llama.md) | Inkling-2-Mini on Strata against llama.cpp, same Q8 GGUF: Strata 68 against 53 tok/s because llama.cpp runs 2,138 kernels per token to Strata's 915. Strata's fusions taken onto the branch `inkling2-strata-ideas`: 54 -> 62 tok/s, 1,233 kernels, bit-identical logits, 128K now at `-ub 512` (33K prompt 510 -> 716 tok/s). Strata's no-thinking prefill makes Inkling refuse harmless prompts (6 of 10 against 0 of 10) |
 | [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md) | Huihui-Qwen3.8-27B-abliterated UD-Q6_K_XL against stock Qwen3.8 Q6 from 0 to 120K context (2.5-3.6% slower generation, 8-13% faster prefill), then Huihui alone to 261K: 20.9 tok/s and recall 5/5 at 240K |
-| [agent-eval.md](agent-eval.md) | Agentic coding eval: 21 tasks (10 synthetic repos, 11 real bug fixes from click, tomlkit, sqlparse and Python-Markdown), sandboxed tool loop, hidden tests, ×3. Huihui-Qwen3.8-27B and stock Qwen3.8-27B tie at 42/63; false claims 6 vs 4. Inkling-2-Mini Q8: 47/63, 0 false claims, 30/30 synthetic, twice the wall time. Qwen4-35B-A3B Q6: 50/63, the best here, 0 false claims, 21/33 on the real repos, 96 s a run (fastest). Four concurrent agents on one server: no more runs per hour than one (33 vs 35) |
+| [agent-eval.md](agent-eval.md) | Agentic coding eval: 21 tasks (10 synthetic repos, 11 real bug fixes from click, tomlkit, sqlparse and Python-Markdown), sandboxed tool loop, hidden tests, ×3. Huihui-Qwen3.8-27B and stock Qwen3.8-27B tie at 42/63; false claims 6 vs 4. Inkling-2-Mini Q8: 47/63, 0 false claims, 30/30 synthetic, twice the wall time. Qwen4-35B-A3B Q6: 50/63, the best here, 0 false claims, 21/33 on the real repos, 96 s a run (fastest). Several agents on one server: no gain for dense Qwen3.8 (33 vs 35 runs an hour), **1.6x for Qwen4** (59 vs 37), whose agent turns are mostly generation. A "stop once verified" prompt cut Qwen4's time 19% at the same pass rate but brought 4 false claims, so it was not adopted. Capping Inkling's per-turn thinking at 256 tokens cost passes |
 | [handover.md](handover.md) | Working notes, including the KLD-vs-BF16 quant study |
 | [`models-preset.ini`](models-preset.ini) | The llama-server router presets, each with the measurements that set it |
 | [`benchmarks/`](benchmarks/) | The scripts (`fit.sh`, `kld-test.sh`, `throughput-test.py`, ...) and raw logs |
@@ -3005,24 +3008,33 @@ per-model child that is *also* named `llama-server`, so `pkill -x` matches both.
 
 ## Model inventory
 
+What is on disk now (2026-12-05) first; every row marked deleted is kept as the record of what was measured. The router presets for what is installed are in [`models-preset.ini`](models-preset.ini).
+
 | Model | Total | Active | Type | Quant | Size | On disk |
 |---|---|---|---|---|---|---|
 | **Qwen4-35B-A3B** | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | UD-Q6_K_XL, model shard (MTP head inside) | 30.5GB | yes (2026-12-04) |
 | Qwen4-35B-A3B Engram table | 20B n-gram embeddings | — | shard -00002, read lazily from SSD | Q8_0 | 21.8GB | yes |
 | Qwen4-35B-A3B vision projector | — | — | CLIP `qwen3vl_merger` | BF16 | 0.9GB | yes |
-| GPT-OSS-20B | 21B | ~3.6B | MoE | MXFP4 | 11.3GB | yes |
-| Qwen3.6-35B-A3B | 35B | ~3B | MoE hybrid, 40L | UD-Q4_K_M | 20.6GB | yes |
-| Gemma 4-26B-A4B | 25.2B | ~3.8B | MoE, 30L | UD-Q4_K_M | 15.8GB | yes |
-| Gemma 4-26B-A4B | 25.2B | ~3.8B | MoE, 30L | Q8_0 (flat, no imatrix) | 26.9GB | yes |
-| Gemma 4 MTP drafter | — | — | NEXTN sidecar (`gemma4-assistant`) | Q8_0 | 0.46GB | yes |
-| Gemma 4 vision projector | — | — | CLIP `gemma4v`, 224px | F16 | 1.19GB | yes |
+| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L, MTP head | Q8_0 | 29.0GB | yes |
+| Huihui-Qwen3.8-27B-abliterated | 27B | 27B | Dense hybrid, 64L, MTP head | UD-Q6_K_XL | 24.8GB | yes |
+| Inkling-2-Mini | 26B | — | Looped MoE (24 stored layers, 6-18 run three times) | UD-Q8_K_XL | 22.9GB | yes (R9700 only) |
+| Gemma 4-12B | 12B | 12B | Dense, vision; MTP drafter + projector | BF16 | 23.8 + 0.9 + 0.2GB | yes |
+| Ternary-Bonsai-2.5-27B | 27B | 27B | Dense hybrid attention, ternary weights, vision; MTP + projector | Q2_0 | 7.7-7.9 + 0.6GB | yes |
+| Qwen3.8-Flash-Next (Strata) | — | — | MoE, served by Strata | GSQ-RCO IQ3_XXS + Strata packs | 75.8 + 42GB | yes |
+| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q6_K | 22.0GB | deleted 2026-12-05 |
+| GPT-OSS-20B | 21B | ~3.6B | MoE | MXFP4 | 11.3GB | deleted |
+| Qwen3.6-35B-A3B | 35B | ~3B | MoE hybrid, 40L | UD-Q4_K_M | 20.6GB | deleted |
+| Gemma 4-26B-A4B | 25.2B | ~3.8B | MoE, 30L | UD-Q4_K_M | 15.8GB | deleted |
+| Gemma 4-26B-A4B | 25.2B | ~3.8B | MoE, 30L | Q8_0 (flat, no imatrix) | 26.9GB | deleted |
+| Gemma 4 MTP drafter | — | — | NEXTN sidecar (`gemma4-assistant`) | Q8_0 | 0.46GB | deleted |
+| Gemma 4 vision projector | — | — | CLIP `gemma4v`, 224px | F16 | 1.19GB | deleted |
 | Gemma 4-E2B | ~4.66B raw (E2B effective) | ~4.66B | Dense, 35L | BF16 | 9.3GB | deleted |
 | Qwen3-Coder-Next | 80B | ~3B | MoE hybrid, 48L | UD-Q4_K_M | 49.3GB | deleted |
-| Muse Glimmer 30B | 30B | 30B | Dense SWA, 52L | UD-Q3_K_XL | 12.4GB | yes |
-| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q3_K_XL (**Dynamic 2.0**) | 12.5GB | yes |
-| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q3_K_XL (**Dynamic 3.0**) | 12.2GB | yes |
-| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-IQ4_XS (Dynamic 3.0) | 13.3GB | yes |
-| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-IQ3_XXS (Dynamic 3.0) | 10.2GB | yes |
+| Muse Glimmer 30B | 30B | 30B | Dense SWA, 52L | UD-Q3_K_XL | 12.4GB | deleted |
+| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q3_K_XL (**Dynamic 2.0**) | 12.5GB | deleted |
+| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q3_K_XL (**Dynamic 3.0**) | 12.2GB | deleted |
+| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-IQ4_XS (Dynamic 3.0) | 13.3GB | deleted |
+| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-IQ3_XXS (Dynamic 3.0) | 10.2GB | deleted |
 | Instella-MoE-16B-A3B-Think | 15.86B | ~3B | MoE, fork-only arch | Q4_K_M | 9.75GB | deleted |
 | Nemotron-3-Nano-30B-A3B | 31.6B | ~3.5B | MoE Mamba2 hybrid, 52L | UD-Q4_K_XL | 22.8GB | deleted |
 | Devstral Small 2 24B | 23.6B | 23.6B | Dense, full attn, 40L | Q4_K_M | 14.3GB | deleted |
