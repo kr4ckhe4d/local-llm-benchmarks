@@ -952,7 +952,8 @@
     const concName = a => a.label.startsWith('qwen4') ? `Qwen4, ${a.workers} agent${a.workers > 1 ? 's' : ''}`
       : isConc(a) ? `Qwen3.8, tensor split, ${a.workers} agent${a.workers > 1 ? 's' : ''}` : 'Qwen3.8, layer split, 1 agent';
     const NAMES = {
-      'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL', 'qwen4-35B-A3B-q6-stoprule': 'Qwen4-35B-A3B + stop-rule prompt',
+      'yasakani-qwen4-maxq-hip-t1': 'Qwen4 YASAKANI HIP, temp 1.0', 'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL',
+      'yasakani-qwen4-maxq-hip': 'Qwen4 YASAKANI HIP, greedy', 'qwen4-35B-A3B-q6-stoprule': 'Qwen4-35B-A3B + stop-rule prompt',
       'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
       'inkling-2-mini-q8-b256': 'Inkling-2-Mini, think capped at 256', 'qwen3.5-27B-uncensored-q6': 'Qwen3.5-27B Uncensored Q6_K', 'qwen3.5-9B-uncensored-q8': 'Qwen3.5-9B Uncensored Q8_0',
     };

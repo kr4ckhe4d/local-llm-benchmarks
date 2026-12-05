@@ -239,6 +239,9 @@ def passes(task, check_exit, changed):
 # ------------------------------------------------------------------ model
 SYSTEM_EXTRA = ""  # run --system-extra TEXT: appended to SYSTEM (prompt A/Bs)
 BUDGET = None  # run --budget N: thinking tokens per turn, sent as thinking_budget_tokens (router thinking patch)
+# run --temperature/--top-p/--top-k: sent with every request. Added 2026-12-06 for servers whose defaults differ from
+# the model card's (YASAKANI serves Qwen4 greedy unless asked); unset, the server's own defaults apply, as before.
+SAMPLING = {}
 
 
 def chat(host, model, messages, think, timeout=1800):
@@ -246,6 +249,7 @@ def chat(host, model, messages, think, timeout=1800):
             "chat_template_kwargs": {"enable_thinking": think}}
     if BUDGET is not None:
         body["thinking_budget_tokens"] = BUDGET
+    body.update(SAMPLING)
     if model:
         body["model"] = model
     req = urllib.request.Request(host + "/v1/chat/completions", data=json.dumps(body).encode(),
@@ -343,8 +347,9 @@ def server_info(host):
 
 
 def cmd_run(a):
-    global BUDGET, SYSTEM_EXTRA
+    global BUDGET, SYSTEM_EXTRA, SAMPLING
     BUDGET = a.budget
+    SAMPLING = {k: v for k, v in (("temperature", a.temperature), ("top_p", a.top_p), ("top_k", a.top_k)) if v is not None}
     SYSTEM_EXTRA = a.system_extra
     tasks = a.tasks or all_tasks()
     out = RESULTS / a.label
@@ -369,7 +374,8 @@ def cmd_run(a):
             f"# host  : {a.host} {info.get('build') or ''}".rstrip(),
             f"# date  : {datetime.now().isoformat(timespec='seconds')}",
             f"# repeats: {a.repeats}"] + ([f"# budget : {a.budget} thinking tokens per turn"] if a.budget is not None else []) \
-        + ([f"# system+: {a.system_extra}"] if a.system_extra else [])
+        + ([f"# system+: {a.system_extra}"] if a.system_extra else []) \
+        + ([f"# sampling: {json.dumps(SAMPLING)} (sent with every request)"] if SAMPLING else [])
     write_summary(a.label, out, rows, tasks, head)
 
 
@@ -432,6 +438,9 @@ def main():
     r.add_argument("--budget", type=int, help="thinking tokens per turn (thinking_budget_tokens); "
                    "for Inkling, whose 'off' still thinks: the router otherwise caps it at 1024")
     r.add_argument("--tasks", nargs="*")
+    r.add_argument("--temperature", type=float, help="sent with every request (default: the server's)")
+    r.add_argument("--top-p", type=float, help="sent with every request (default: the server's)")
+    r.add_argument("--top-k", type=int, help="sent with every request (default: the server's)")
     rs = sub.add_parser("rescore", help="re-apply the pass rule to recorded runs")
     rs.add_argument("labels", nargs="+")
     a = ap.parse_args()

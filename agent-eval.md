@@ -149,6 +149,33 @@ fix every request failed with HTTP 500: the preset's default `reasoning_effort: 
 
 Results: [`results/qwen4-35B-A3B-q6/`](benchmarks/agent-eval/results/qwen4-35B-A3B-q6/summary.txt).
 
+## YASAKANI Qwen4 on the HIP port, 2026-12-06: level with llama.cpp sampled, far behind greedy
+
+Same harness, tasks and limits, one worker. Engine: YASAKANI 0.6.5 with its Qwen4 engine ported to HIP
+([yasakani.md](yasakani.md)), R9700 alone, `yasakani serve --max-ctx 131072 --ple-mode mmap`, weights
+`qwen4-35b-a3b-max-quality-32gb-v2.yskn` (17.9 GiB; YASAKANI's own codebook format), DFlash2 drafter loaded.
+YASAKANI serves Qwen4 at temperature 0 unless the request says otherwise, and this harness sent no sampling settings,
+so the first run was greedy. It was repeated with the baseline's settings sent in every request (`run --temperature
+1.0 --top-p 0.95 --top-k 20`, an option added for this).
+
+| | runs pass | tasks passed all 3 runs | false claims | correct when it says "done" | synthetic / real | turn limit | turns / run | wall / run | tokens / run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Qwen4 Q6, llama.cpp, temp 1.0 | 50/63 (79%) | 13/21 | 0 | 38/38 (100%) | 29/30 / 21/33 | 25 | 31.0 | 96 s | 6.7K |
+| **Qwen4 YASAKANI, temp 1.0** | **51/63 (81%)** | **16/21** | 1 | 41/42 (98%) | 28/30 / **23/33** | 21 | 28.5 | 86 s | 5.4K |
+| Qwen4 YASAKANI, greedy | 34/63 (54%) | 7/21 | 2 | 23/25 (92%) | 25/30 / 9/33 | 38 | 34.3 | 45 s | 6.0K |
+
+* **Sampled, it is level with llama.cpp's Q6** on a smaller file (one pass apart; this eval's noise is about 6).
+  Better on tomlkit `multiline-comment` (3/3 against 1/3) and click `func-type-message` (3/3 against 2/3), worse on
+  sqlparse `begin-end-split` (0/3 against 2/3) and `slow-dedupe` (1/3, and its one false claim).
+* **Greedy loses 17 passes**, almost all on the real repos (9/33). 38 runs used every turn, many repeating the same
+  command: the last five turns of `dst-scheduler` r1 are one 30-line script, word for word. A client that sends no
+  sampling settings gets this.
+* **Time:** 90.8 min for 63 runs sampled, 101 for llama.cpp. YASAKANI's drafter runs only greedy, so sampled it
+  generates at ~126 tok/s, not 187.
+
+Results: [`results/yasakani-qwen4-maxq-hip-t1/`](benchmarks/agent-eval/results/yasakani-qwen4-maxq-hip-t1/summary.txt),
+greedy: [`results/yasakani-qwen4-maxq-hip/`](benchmarks/agent-eval/results/yasakani-qwen4-maxq-hip/summary.txt).
+
 ## Concurrent agents, 2026-11-29: four at once finish no sooner than one
 
 Can a loop goal finish faster if its tasks run as parallel subagents against one server? This run tests that with the

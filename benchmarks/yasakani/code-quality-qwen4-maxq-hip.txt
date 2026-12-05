@@ -1,0 +1,591 @@
+
+=== yasakani-qwen4-maxq-hip ===
+
+----- glob_match -----
+def glob_match(pattern, name):
+    """Implement fnmatch.fnmatchcase semantics from scratch."""
+    pi = 0  # pattern index
+    ni = 0  # name index
+    # Stack entries: (pattern_index_after_star, name_index_at_star)
+    star_stack = []
+
+    while ni < len(name):
+        if pi < len(pattern):
+            c = pattern[pi]
+
+            if c == '*':
+                # Push current position for backtracking
+                star_stack.append((pi + 1, ni))
+                pi += 1
+                continue
+
+            elif c == '?':
+                pi += 1
+                ni += 1
+                continue
+
+            elif c == '[':
+                # Try to parse a character class
+                j = pi + 1
+                if j < len(pattern) and pattern[j] == '!':
+                    negate = True
+                    j += 1
+                else:
+                    negate = False
+
+                # A ']' immediately after '[' or '[!' is a literal
+                first = True
+                matched = False
+                chars_in_class = []
+
+                while j < len(pattern):
+                    if pattern[j] == ']' and not first:
+                        # End of character class
+                        j += 1  # move past ']'
+                        break
+                    first = False
+
+                    # Check for range
+                    if j + 2 < len(pattern) and pattern[j + 1] == '-' and pattern[j + 2] != ']':
+                        lo = pattern[j]
+                        hi = pattern[j + 2]
+                        if lo <= name[ni] <= hi:
+                            matched = True
+                        chars_in_class.append((lo, hi))
+                        j += 3
+                    else:
+                        if pattern[j] == name[ni]:
+                            matched = True
+                        chars_in_class.append(pattern[j])
+                        j += 1
+                else:
+                    # Unterminated '[' — treat '[' as literal
+                    if pattern[pi] == name[ni]:
+                        pi += 1
+                        ni += 1
+                    else:
+                        if star_stack:
+                            pi, ni = star_stack.pop()
+                            pi += 1  # try matching one more char with '*'
+                        else:
+                            return False
+                    continue
+
+                # Check if we actually found the closing ']'
+                # (the while-else above handles unterminated case)
+                # Apply negation
+                if negate:
+                    matched = not matched
+
+                if matched:
+                    pi = j
+                    ni += 1
+                else:
+                    if star_stack:
+                        pi, ni = star_stack.pop()
+                        pi += 1
+                    else:
+                        return False
+                continue
+
+            else:
+                # Literal character match
+                if c == name[ni]:
+                    pi += 1
+                    ni += 1
+                    continue
+                else:
+                    if star_stack:
+                        pi, ni = star_stack.pop()
+                        pi += 1
+                    else:
+                        return False
+                    continue
+
+        else:
+            # Pattern exhausted but name still has characters
+            # Only '*' can match remaining characters
+            if star_stack:
+                pi, ni = star_stack.pop()
+                pi += 1
+            else:
+                return False
+
+    # Name exhausted — check if remaining pattern is all '*'
+    while pi < len(pattern) and pattern[pi] == '*':
+        pi += 1
+
+    return pi == len(pattern)
+
+
+  glob_match          6/8   missed: star, random300
+
+----- shlex_split -----
+def shlex_split(s):
+    tokens = []
+    current = []
+    in_token = False
+    i = 0
+    n = len(s)
+
+    while i < n:
+        c = s[i]
+
+        # Whitespace outside quotes: token boundary
+        if c in ' \t\n\r\f\v':
+            if in_token:
+                tokens.append(''.join(current))
+                current = []
+                in_token = False
+            i += 1
+
+        # Backslash outside quotes: escape next character
+        elif c == '\\':
+            in_token = True
+            i += 1
+            if i < n:
+                current.append(s[i])
+                i += 1
+            else:
+                current.append('\\')
+
+        # Single quote: everything literal until next single quote
+        elif c == "'":
+            in_token = True
+            i += 1
+            while i < n and s[i] != "'":
+                current.append(s[i])
+                i += 1
+            if i < n:
+                i += 1  # skip closing single quote
+
+        # Double quote: backslash escapes only \ and "
+        elif c == '"':
+            in_token = True
+            i += 1
+            while i < n and s[i] != '"':
+                if s[i] == '\\' and i + 1 < n and s[i + 1] in ('\\', '"'):
+                    current.append(s[i + 1])
+                    i += 2
+                else:
+                    current.append(s[i])
+                    i += 1
+            if i < n:
+                i += 1  # skip closing double quote
+
+        # Any other character
+        else:
+            in_token = True
+            current.append(c)
+            i += 1
+
+    if in_token:
+        tokens.append(''.join(current))
+
+    return tokens
+
+
+  shlex_split         7/7   clean
+
+----- urljoin -----
+def urljoin_(base, url):
+    """
+    Resolve a URI reference against a base URI per RFC 3986 §5.
+    Reproduces urllib.parse.urljoin behaviour from scratch.
+    """
+
+    # ------------------------------------------------------------------ #
+    # 1.  Parse a URI string into its seven components                   #
+    # ------------------------------------------------------------------ #
+    def _parse(uri):
+        scheme = None
+        authority = None
+        path = ''
+        query = None
+        fragment = None
+
+        # fragment (rightmost component)
+        if '#' in uri:
+            uri, fragment = uri.split('#', 1)
+
+        # query
+        if '?' in uri:
+            uri, query = uri.split('?', 1)
+
+        # scheme  –  ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ) ":"
+        i = 0
+        if i < len(uri) and uri[i].isalpha():
+            j = i + 1
+            while j < len(uri):
+                c = uri[j]
+                if c == ':':
+                    scheme = uri[i:j].lower()
+                    uri = uri[j + 1:]
+                    break
+                if c.isalnum() or c in '+-.':
+                    j += 1
+                else:
+                    break
+
+        # authority  –  "//" followed by everything up to the next "/"
+        if uri.startswith('//'):
+            uri = uri[2:]
+            idx = uri.find('/')
+            if idx == -1:
+                authority = uri
+                uri = ''
+            else:
+                authority = uri[:idx]
+                uri = uri[idx:]
+
+        path = uri
+        return scheme, authority, path, query, fragment
+
+    # ------------------------------------------------------------------ #
+    # 2.  Remove dot‑segments from a path (§5.2.4)                       #
+    # ------------------------------------------------------------------ #
+    def _remove_dot_segments(path):
+        # If the path is empty or consists only of "." / ".." we still
+        # need to produce a valid result, so we work on a list of
+        # segments and rebuild.
+
+        # Fast‑path: nothing to do
+        if '.' not in path:
+            return path
+
+        # Split into segments, keeping leading "/" info
+        # We'll build the output as a list of segments.
+        segments = path.split('/')
+        # segments[0] is '' when path starts with '/'
+        # The last element may be '' (trailing slash)
+
+        # Determine whether path starts with '/'
+        starts_with_slash = path.startswith('/')
+
+        # Determine whether path ends with '/.' or '/..'
+        # (these produce a trailing slash in the output)
+        ends_with_dot = path.endswith('/.') or path.endswith('/..')
+        # Also handle the case where the whole path is "." or ".."
+        if path in ('.', '..'):
+            ends_with_dot = True
+
+        # Remove "." and ".." segments
+        output = []
+        for seg in segments:
+            if seg == '.':
+                # "." is removed; if it was the last segment,
+                # a trailing "/" is added (handled by ends_with_dot)
+                continue
+            elif seg == '..':
+                # Remove previous segment
+                if output:
+                    output.pop()
+                # If the first element is '' (leading slash), don't pop it
+                if starts_with_slash and len(output) == 1 and output[0] == '':
+                    pass  # keep the leading ''
+                continue
+            else:
+                output.append(seg)
+
+        # Rebuild
+        result = '/'.join(output)
+
+        # Ensure leading slash is preserved
+        if starts_with_slash and not result.startswith('/'):
+            result = '/' + result
+
+        # Trailing slash for "/." or "/.."
+        if ends_with_dot and not result.endswith('/'):
+            result += '/'
+
+        # If result is empty but path was not, ensure we have something
+        if not result and path:
+            result = '/' if starts_with_slash else ''
+
+        return result
+
+    # ------------------------------------------------------------------ #
+    # 3.  Reassemble components into a URI string                        #
+    # ------------------------------------------------------------------ #
+    def _recompose(scheme, authority, path, query, fragment):
+        result = ''
+        if scheme is not None:
+            result += scheme + ':'
+        if authority is not None:
+            result += '//' + authority
+        result += path
+        if query is not None:
+            result += '?' + query
+        if fragment is not None:
+            result += '#' + fragment
+        return result
+
+    # ------------------------------------------------------------------ #
+    # 4.  RFC 3986 §5.2.2 – merge / resolve                             #
+    # ------------------------------------------------------------------ #
+    b_scheme, b_authority, b_path, b_query, b_fragment = _parse(base)
+    r_scheme, r_authority, r_path, r_query, r_fragment = _parse(url)
+
+    if r_scheme is not None:
+        # Reference has a scheme → use it almost as‑is
+        t_scheme = r_scheme
+        t_authority = r_authority
+        t_path = _remove_dot_segments(r_path)
+        t_query = r_query
+    elif r_authority is not None:
+        # Network‑reference reference (//host/path)
+        t_scheme = b_scheme
+        t_authority = r_authority
+        t_path = _remove_dot_segments(r_path)
+        t_query = r_query
+    elif r_path == '':
+        # Empty path – may still carry query / fragment
+        t_authority = b_authority
+        if r_query is not None:
+            t_query = r_query
+        else:
+            t_query = b_query
+        t_scheme = b_scheme
+        t_path = b_path
+    elif r_path.startswith('/'):
+        # Absolute path
+        t_authority = b_authority
+        t_path = _remove_dot_segments(r_path)
+        t_query = r_query
+        t_scheme = b_scheme
+    else:
+        # Relative path – merge with base
+        t_scheme = b_scheme
+        t_authority = b_authority
+
+        if b_authority is not None and b_path == '':
+            # Base has authority but empty path
+            t_path = '/' + r_path
+        else:
+            # Strip everything after the last '/' in the base path
+            last_slash = b_path.rfind('/')
+            if last_slash >= 0:
+                t_path = b_path[:last_slash + 1] + r_path
+            else:
+                t_path = r_path
+
+        t_path = _remove_dot_segments(t_path)
+        t_query = r_query
+
+    t_fragment = r_fragment
+
+    return _recompose(t_scheme, t_authority, t_path, t_query, t_fragment)
+
+
+  urljoin             9/9   clean
+
+----- textwrap -----
+def wrap_(text, width):
+    """
+    Reproduce textwrap.wrap(text, width) with default options from scratch.
+
+    Default behaviour replicated:
+    - Tabs are expanded (each tab advances to the next multiple of 8).
+    - Each whitespace character becomes a single space (runs are NOT collapsed).
+    - Whitespace at each line break is dropped (trailing whitespace of a line
+      and leading whitespace of the next line; leading whitespace of the whole
+      text is kept).
+    - Words longer than width are broken (hyphen-less hard break).
+    - Returns a list of lines, none longer than width (except where a single
+      unbreakable chunk forces it).
+    """
+    if width <= 0:
+        raise ValueError("invalid width %r (must be > 0)" % width)
+
+    # --- Step 1: Expand tabs (replace_with spaces, keep newlines) ---
+    expanded = []
+    col = 0
+    for ch in text:
+        if ch == '\t':
+            spaces = 8 - (col % 8)
+            expanded.append(' ' * spaces)
+            col += spaces
+        elif ch == '\n':
+            expanded.append(ch)
+            col = 0
+        elif ch == '\r':
+            expanded.append(ch)
+            col = 0
+        else:
+            expanded.append(ch)
+            col += 1
+    text = ''.join(expanded)
+
+    # --- Step 2: Split into chunks (words and whitespace runs) ---
+    chunks = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] in (' ', '\n', '\r'):
+            j = i
+            while j < n and text[j] in (' ', '\n', '\r'):
+                j += 1
+            chunks.append((text[i:j], True))
+            i = j
+        else:
+            j = i
+            while j < n and text[j] not in (' ', '\n', '\r'):
+                j += 1
+            chunks.append((text[i:j], False))
+            i = j
+
+    # --- Step 3: Greedy line-building with long-word breaking ---
+    lines = []
+    current_line = ''
+    first_chunk = True
+
+    for chunk_text, is_ws in chunks:
+        if is_ws:
+            if first_chunk:
+                # Leading whitespace of the whole text is kept
+                current_line += chunk_text
+            else:
+                # Whitespace at line break is dropped; add space if line fits
+                if len(current_line) + len(chunk_text) <= width:
+                    current_line += chunk_text
+                # else: drop the whitespace (it's at a line break)
+        else:
+            if first_chunk:
+                current_line += chunk_text
+                first_chunk = False
+            else:
+                if len(current_line) + len(chunk_text) <= width:
+                    current_line += chunk_text
+                else:
+                    # Word doesn't fit on current line
+                    if current_line:
+                        lines.append(current_line)
+                    current_line = ''
+
+                    # Break long word if necessary
+                    if len(chunk_text) > width:
+                        while len(chunk_text) > width:
+                            lines.append(chunk_text[:width])
+                            chunk_text = chunk_text[width:]
+                        current_line = chunk_text
+                    else:
+                        current_line = chunk_text
+                    first_chunk = False
+
+    if current_line:
+        lines.append(current_line)
+
+    return lines
+
+
+  textwrap            1/6   missed: simple, collapse, longword, empty, random60
+
+----- csv_rows -----
+def csv_rows(text):
+    rows = []
+    row = []
+    field = []
+    in_quotes = False
+    i = 0
+    n = len(text)
+
+    while i < n:
+        ch = text[i]
+
+        if in_quotes:
+            if ch == '"':
+                if i + 1 < n and text[i + 1] == '"':
+                    field.append('"')
+                    i += 2
+                else:
+                    in_quotes = False
+                    i += 1
+            else:
+                field.append(ch)
+                i += 1
+        else:
+            if ch == '"' and len(field) == 0:
+                in_quotes = True
+                i += 1
+            elif ch == ',':
+                row.append(''.join(field))
+                field = []
+                i += 1
+            elif ch == '\r':
+                row.append(''.join(field))
+                field = []
+                rows.append(row)
+                row = []
+                if i + 1 < n and text[i + 1] == '\n':
+                    i += 2
+                else:
+                    i += 1
+            elif ch == '\n':
+                row.append(''.join(field))
+                field = []
+                rows.append(row)
+                row = []
+                i += 1
+            else:
+                field.append(ch)
+                i += 1
+
+    if field or row:
+        row.append(''.join(field))
+        rows.append(row)
+
+    return rows
+
+
+  csv_rows            7/7   clean
+
+----- add_months -----
+def add_months(y, m, d, n):
+    """Return (year, month, day) n calendar months after (y, m, d), clamping day to last valid day."""
+    import calendar
+
+    total = (y * 12 + (m - 1)) + n
+    new_y, new_m = divmod(total, 12)
+    new_m += 1
+    max_day = calendar.monthrange(new_y, new_m)[1]
+    new_d = min(d, max_day)
+    return (new_y, new_m, new_d)
+
+
+  add_months          6/6   clean
+
+----- parse_qsl -----
+def parse_qsl_(qs):
+    result = []
+    if not qs:
+        return result
+    for component in qs.split('&'):
+        if not component:
+            continue
+        if '=' in component:
+            key, value = component.split('=', 1)
+        else:
+            key, value = component, ''
+        key = _decode(key)
+        value = _decode(value)
+        result.append((key, value))
+    return result
+
+
+def _decode(s):
+    s = s.replace('+', ' ')
+    result = bytearray()
+    i = 0
+    while i < len(s):
+        if s[i] == '%':
+            result.append(int(s[i + 1:i + 3], 16))
+            i += 3
+        else:
+            result.append(ord(s[i]))
+            i += 1
+    return result.decode('utf-8')
+
+
+  parse_qsl           7/7   clean
+
+yasakani-qwen4-maxq-hip: 43/50 checks pass (86.0%) | 5/7 tasks fully clean
