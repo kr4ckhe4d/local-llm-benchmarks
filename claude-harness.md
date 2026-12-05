@@ -14,6 +14,9 @@ not name its cause.
 > warm turns take **3-7 s on most models**, down from 22-62 s. The default is
 > now **`gemma4-26B-A4B-vision-128k`**, which can also read screenshots.
 >
+> **2026-12-05:** the default is now **`qwen4-35B-A3B-q6-vision-128k`** (see [Choosing a model](#choosing-a-model));
+> most presets named in this file have since been removed.
+>
 > The original findings were verified 2026-08-23/24 against llama.cpp `b10463`
 > (`7c35571e5`) on one 16 GB card, from Claude Code 2.1.231 (Linux) and 2.1.241
 > (macOS, over the LAN). Sections still describing that state say so.
@@ -456,14 +459,31 @@ Claude Code is an agentic loop. It rewards reliable tool calls and
 instruction-following more than raw speed, and since every preset now passes,
 the choice is about quality per second.
 
+**Since 2026-12-05 the default is `qwen4-35B-A3B-q6-vision-128k`.** The table lists what the router serves
+now; the history below it explains how the earlier defaults were chosen.
+
+| Preset | agent-eval ([agent-eval.md](agent-eval.md)) | Generation | Use it for |
+|---|---|---|---|
+| **`qwen4-35B-A3B-q6-vision-128k`** (default), `-256k` | **50/63, 0 false claims** | 106 tok/s, 71 at 124K | Everything: best agent score here, fastest, reads screenshots |
+| `inkling-2-mini-q8-128k`, `-32k` | 47/63, 0 false claims | 63 tok/s (R9700 alone) | A second opinion; twice Qwen4's time per task, and it always thinks briefly |
+| `qwen3.8-27B-q8-128k`, `-32k` | 42/63 (as UD-Q6_K, removed) | 50 tok/s | Dense Qwen3.8 at near-lossless Q8_0 |
+| `huihui-qwen3.8-27B-abliterated-q6-128k`, `-32k`, `-256k` | 42/63, 6 false claims | ~55 tok/s | Prompts the stock model refuses |
+| `gemma4-12B-bf16-vision-256k` | not measured | 49.9 tok/s (R9700 alone) | Images and audio |
+| `bonsai2.5-27B-ternary-vision-128k` | not measured | 92.3 tok/s | Small (2-bit) vision model; 10/10 screenshot-review tasks in Pi |
+| `strata` (`claude-local strata`) | not measured | ~95 tok/s | Qwen3.8-Flash-Next IQ3_XXS beside the router ([strata.md](strata.md)) |
+
+Qwen4 has not yet been run through a long Claude Code session; the agent eval and the unattended Pi demo
+([Coast Road](https://covfefe.au/coast-road)) cover its tool calling.
+
+**Until 2026-12-05** (kept as the record):
+
 | | code-quality | Warm turn | Use it for |
 |---|---|---|---|
-| **`qwen3.8-27B-q6-128k`** (default since 2026-10-12) | 30-39/50 by quant | 17.2 s (IQ4_XS) | Best on the real build. UD-Q6_K since 2026-10-07: Q8's quality, 12% faster (below) |
-| `strata` (`claude-local strata`) | not measured | — | Qwen3.8-Flash-Next IQ3_XXS beside the router, ~95 tok/s ([strata.md](strata.md)) |
-| `gemma4-31B-q6-vision-128k` | not measured | — | The preset that reads screenshots |
+| `qwen3.8-27B-q6-128k` (default 2026-10-12 to 2026-12-05; removed) | 30-39/50 by quant | 17.2 s (IQ4_XS) | Best on the real build. UD-Q6_K since 2026-10-07: Q8's quality, 12% faster (below) |
+| ~~`gemma4-31B-q6-vision-128k`~~ | not measured | — | Removed 2026-11-05 |
 | ~~`gemma4-26B-A4B-q4-vision-128k`~~ | 37/50 | 3.8 s | Removed 2026-10-12 (the default until then) |
-| `qwen3.6-35B-A3B-q6-128k` | not measured | **3.2 s** | Fastest warm turn; good on a real build, below Qwen3.8 (UD-Q6_K since 2026-10-07, below) |
-| `gpt-oss-20b-A3.6B-mxfp4-128k` | not measured | 4.5 s | Quick, small tasks |
+| ~~`qwen3.6-35B-A3B-q6-128k`~~ | not measured | **3.2 s** | Removed 2026-11-05. Fastest warm turn; good on a real build, below Qwen3.8 |
+| ~~`gpt-oss-20b-A3.6B-mxfp4-128k`~~ | not measured | 4.5 s | Removed 2026-11-05 |
 | ~~`laguna-33B-A3B-q8-128k`~~ | 27/50 | 6.7 s | Removed 2026-10-12: lowest code score, no cache reuse |
 
 Preset names carry the quant since 2026-10-07 (`-q4-`, `-q6-`, `-q8-`, `-mxfp4-`).
@@ -522,7 +542,7 @@ but `claude-local.sh` only accepts the listed names, so use these.
 ```bash
 claude-local list                        # what the router is serving
 claude-local                             # default model, interactive
-claude-local qwen3.8-27B-128k            # switch model
+claude-local inkling-2-mini-q8-128k     # switch model
 claude-local --chrome                    # add Chrome DevTools (screenshots only on vision presets)
 claude-local -p "fix the bug"            # anything else passes through
 ```

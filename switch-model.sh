@@ -58,8 +58,6 @@ declare -A MODEL_FILE=(
   [qwen3.8]="Qwen3.8-27B-Q8_0.gguf"       # was UD-Q6_K until 2026-12-05 (file removed)
   [qwen3.8-mtp]="Qwen3.8-27B-Q8_0.gguf"   # kept for old commands; = qwen3.8
   [qwen3.8-q8]="Qwen3.8-27B-Q8_0.gguf"
-  [qwen3.5-uncensored]="Qwen3.5-27B-Uncensored-Q3_K_M.gguf"
-  [qwen3.5-9b-uncensored]="Qwen3.5-9B-Uncensored-Q8_0.gguf"
   [gemma4-12b]="gemma-4-12B-it-BF16.gguf"
 )
 
@@ -67,8 +65,6 @@ declare -A MODEL_LABEL=(
   [qwen3.8]="Qwen3.8-27B Q8_0 +MTP"
   [qwen3.8-mtp]="Qwen3.8-27B Q8_0 +MTP"
   [qwen3.8-q8]="Qwen3.8-27B Q8_0 +MTP"
-  [qwen3.5-uncensored]="Qwen3.5-27B-Uncensored"
-  [qwen3.5-9b-uncensored]="Qwen3.5-9B-Uncensored"
   [gemma4-12b]="Gemma 4-12B BF16 +vision +MTP"
 )
 
@@ -77,8 +73,6 @@ declare -A MODEL_BACKEND=(
   [qwen3.8]="build"              # Q8_0 + MTP since 2026-12-05 (UD-Q6_K before): ROCm
   [qwen3.8-mtp]="build"          # = qwen3.8
   [qwen3.8-q8]="build"           # Q8_0 + MTP: ROCm
-  [qwen3.5-uncensored]="build"   # Q3_K_M: ROCm
-  [qwen3.5-9b-uncensored]="build" # Q8_0: ROCm
   [gemma4-12b]="build"           # BF16 + mmproj + MTP: ROCm
 )
 
@@ -135,6 +129,8 @@ declare -A CONFIG=(
   # at max_tokens 1200. reasoning_effort 'low' does NOT fix it (still 0 content),
   # and on an ill-posed prompt thinking never terminates at all — 28,174 chars
   # with no </think> at max_tokens 8000. Capping the budget restores content.
+  # SINCE 2026-12-05 every qwen3.8 entry loads Qwen3.8-27B-Q8_0 (the UD-Q6_K and IQ4_XS files are gone);
+  # the history below explains how the flags were reached.
   # TWO CARDS (2026-10-05): every Qwen3.8 config is IQ4_XS-v3 + q8_0 KV + MTP.
   # On 16 GB, MTP was confined to 16k/32k on Q3_K_XL with q4_0 KV, and 128k ran
   # q4_0 without it. Now 71 tok/s shallow at any context, 27 at 128K depth (was
@@ -143,46 +139,18 @@ declare -A CONFIG=(
   ["qwen3.8:32k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
   ["qwen3.8:64k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
   ["qwen3.8:128k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 512 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-  ["qwen3.8:256k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 512 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
+  # No 256k since 2026-12-05: qwen3.8 now loads the Q8_0 file, whose presets stop at 128k (256k leaves
+  # under 1 GB on the 9070 XT). The UD-Q6_K file that reached 256k was removed.
 
   # qwen3.8-mtp is the same model and flags now; kept so old commands work.
   ["qwen3.8-mtp:32k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
 
-  # Q8_0 + MTP: near-lossless, 50 tok/s. 256k leaves 933 MiB on the 9070 XT.
+  # Q8_0 + MTP: near-lossless, 50 tok/s. 256k leaves 933 MiB on the 9070 XT. Same as qwen3.8 now.
   ["qwen3.8-q8:32k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
   ["qwen3.8-q8:128k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 512 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
 
-  # Qwen3.5-27B-Uncensored (HauhauCS, Aggressive) — DENSE 27B, arch qwen35, the
-  # same architecture as qwen3.8 above one base version back. Same rules: no
-  # -ncmoe, native 262144 unreachable.
-  #
-  # It measures 266 MiB heavier than qwen3.8 at 64k, and that difference is
-  # decisive: q8_0 at 64k leaves 55 MiB, which is smaller than the range the
-  # desktop's own VRAM moved during a single measuring session (395-701 MiB).
-  # So 64k here takes q4_0 and eats the ~23% generation penalty that qwen3.8's
-  # 64k preset specifically exists to avoid. At 32k the gap is only 67 MiB and
-  # q8_0 is comfortable at 1,127 MiB free — 32k is the preset to reach for.
-  #
-  # (Single card.) No 128k: it loaded at 32 MiB free, below the drift above. On
-  # two cards 128k leaves 8,979 MiB on the 9070 XT and is a preset again, and
-  # 64k is back on q8_0 KV.
-  ["qwen3.5-uncensored:32k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen35-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-  ["qwen3.5-uncensored:64k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen35-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-  ["qwen3.5-uncensored:128k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen35-late-system.jinja -ub 512 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-
-  # Qwen3.5-9B-Uncensored (HauhauCS, Aggressive) — DENSE 9B, arch qwen35, same
-  # family as qwen3.5-uncensored above but 32 layers not 64: half the
-  # layers-with-KV (8 vs 16), same 4 KV heads, so half the per-token KV cost.
-  # That is why this is the first DENSE model on this card to reach native
-  # 262144 at full q8_0 precision with real headroom (1,304 MiB free at 256k) —
-  # every other native-256k model here is MoE, and every other dense
-  # hybrid-attention model here (qwen3.8, qwen3.5-uncensored) is VRAM-capped
-  # well short of native. -ub 1024 and q8_0 KV hold at every context; there was
-  # never a tradeoff to make. Pinned to the R9700 (-dev ROCm1) since
-  # 2026-10-06, like gpt-oss-20b: the split cost 4% (55.4 vs 57.8 tok/s).
-  ["qwen3.5-9b-uncensored:32k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen35-late-system.jinja -dev ROCm1 -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-  ["qwen3.5-9b-uncensored:128k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen35-late-system.jinja -dev ROCm1 -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-  ["qwen3.5-9b-uncensored:256k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen35-late-system.jinja -dev ROCm1 -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
+  # Qwen3.5-27B- and 9B-Uncensored (HauhauCS) were here until 2026-11-22, when their files and presets
+  # were removed; their measurements stay in README.md and the git history.
 
   # Gemma 4-12B (BF16 since 2026-11-20) — DENSE 12B, multimodal (image + experimental audio through the
   # mmproj), native 262144. MTP drafter is a separate file, so it needs -md as
@@ -224,18 +192,16 @@ Usage: $(basename "$0") router [nothink]  serve ALL presets, switchable from the
        $(basename "$0") list
 
 Models:
-  qwen3.8        Qwen3.8-27B      20.5GB  DENSE 27B, hybrid attn (64L), thinking
-                                          UD-Q6_K + MTP: 57 tok/s, 22 at 128k depth
+  qwen3.8        Qwen3.8-27B Q8_0 27.1GB  DENSE 27B, hybrid attn (64L), thinking.
+                                          Q8_0 + MTP: 50 tok/s. 32k/64k/128k
   qwen3.8-mtp    (same as qwen3.8, kept so old commands still work)
-  qwen3.8-q8     Qwen3.8-27B Q8_0 27.1GB  near-lossless + MTP: 50 tok/s. 32k/128k
-  qwen3.5-uncensored
-                 Qwen3.5-27B-Unc. 12.4GB  DENSE 27B, same arch as qwen3.8 one base
-                                          back. 32k-128k, ~32 tok/s, no MTP head
-  qwen3.5-9b-uncensored
-                 Qwen3.5-9B-Unc.  8.9GB   DENSE 9B, same family, half the layers.
-                                          Reaches native 256k. 58 tok/s, R9700 only
+  qwen3.8-q8     (same as qwen3.8: Q8_0, 32k/128k)
   gemma4-12b     Gemma 4-12B      23.8GB  DENSE 12B, images (+audio) via mmproj.
-                                          Q8_0 + MTP: ~105 tok/s. 128k/256k, R9700
+                                          BF16 + MTP: 49.9 tok/s. 128k/256k, R9700
+
+  Router only (no pinned entry here; use '$(basename "$0") router'): Qwen4-35B-A3B
+  (the default; its Engram table needs --load-mode dio --lazy-mode on), Inkling-2-Mini,
+  Huihui-Qwen3.8-27B and Ternary-Bonsai-2.5-27B. See models-preset.ini.
 
 Context: 32k 64k 128k 256k  (only sizes within each model's native trained
 range. Two cards since 2026-10-05, a 9070 XT and an R9700, 48.9 GB that
@@ -250,7 +216,7 @@ Notes:
     client instead of the shell. Both run the same ROCm build and the same
     flags (this script's table mirrors the presets), so pinning a model
     gains no speed; it only keeps one model resident without the router.
-  * qwen3.5-9b-uncensored and gemma4-12b run on the R9700 alone (-dev
+  * gemma4-12b (and Inkling in the router) run on the R9700 alone (-dev
     ROCm1); every other model splits across both cards.
   * Close DaVinci Resolve first — it holds ~10.4GB VRAM and will cause
     allocation failures on the tighter configs.
@@ -270,7 +236,7 @@ USAGE
 
 list_combos() {
   echo "Verified model/context combinations (backend shown per context):"
-  for model in qwen3.8 qwen3.8-mtp qwen3.8-q8 qwen3.5-uncensored qwen3.5-9b-uncensored gemma4-12b; do
+  for model in qwen3.8 qwen3.8-mtp qwen3.8-q8 gemma4-12b; do
     printf '  %-21s ' "$model"
     for ctx in 16k 32k 64k 128k 192k 200k 256k 512k 1m; do
       local k="${model}:${ctx}"

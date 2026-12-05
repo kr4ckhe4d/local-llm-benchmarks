@@ -7,6 +7,10 @@ working on every 128k preset ([claude-harness.md](claude-harness.md)). The
 Its numbers no longer apply, but its two central points survive below:
 budget the context and protect the prompt cache.
 
+> **Models updated 2026-12-05.** Section 5 now names the presets the router serves today, with Qwen4-35B-A3B
+> as the default. Every other model named in this guide (Gemma 4 26B, Qwen3.6, gpt-oss, Laguna, Muse) has
+> since been removed; what is said about them stays as the record.
+
 **The one idea:** a codebase does not go *into* the context. The context is
 working memory for one task. The project's memory lives on disk, in its code,
 tests, notes and git history. A big codebase gets written by many short,
@@ -87,7 +91,7 @@ preset (budget sketch at the end), and when it grows past that, finish the
 step, update `PLAN.md` and start a fresh session.
 Auto-compaction works, but each compaction is a new cold prefix.
 
-Two models do not get the warm-turn benefit. Laguna and Muse showed no prompt
+Two models did not get the warm-turn benefit (both removed since). Laguna and Muse showed no prompt
 cache reuse across sessions in the Claude Code speed test (likely their
 sliding-window attention, not yet tested). Laguna prefills fast enough not to
 matter; Muse does not.
@@ -96,10 +100,13 @@ matter; Muse does not.
 
 | Role | Preset | Why |
 |---|---|---|
-| **Writing code, default** | `gemma4-26B-A4B-vision-128k` | 143 tok/s, 3.8 s warm Claude Code turns, 37/50 on code-quality, reads screenshots |
-| **Hard problems** | `qwen3.8-27B-128k` / `-256k`, or `-q8-128k` | Thinks before it answers (~17 s turns); Q8 is near-lossless |
-| **Reading, summarising, search** | `gemma4-26B-A4B-32k` or `gpt-oss-20b-A3.6B-32k` | 143 / 147 tok/s for map-reduce and "where is X handled" |
-| **Long single-pass reads** | `qwen3.6-35B-A3B-256k` or `gemma4-26B-A4B-256k` | Full 256K with no CPU offload; speed flat with context |
+| **Writing code, default** | `qwen4-35B-A3B-q6-vision-128k` | 106 tok/s, best agentic score here (50/63 on [agent-eval](agent-eval.md), 0 false "done" claims), reads screenshots |
+| **Hard problems, second opinion** | `inkling-2-mini-q8-128k` or `qwen3.8-27B-q8-128k` | Inkling: 47/63, also 0 false claims, thinks briefly every turn (twice Qwen4's time). Qwen3.8 Q8_0: dense, near-lossless, thinks when asked |
+| **Reading, summarising, search** | the default, at 128K | At 106 tok/s there is no faster model to swap to for map-reduce, and not swapping saves the cold load |
+| **Long single-pass reads** | `qwen4-35B-A3B-q6-vision-256k` or `huihui-qwen3.8-27B-abliterated-q6-256k` | Qwen4 keeps 67% of its speed at 124K (71 tok/s); Huihui recalled 5/5 at 240K, at 20.9 tok/s |
+
+Until 2026-12-05 this table named Gemma 4 26B (default until 2026-10-12), Qwen3.6, gpt-oss-20b and Qwen3.8
+UD-Q6_K; all are removed.
 
 Only one model is resident at a time (`--models-max 1`), but swapping costs
 one cold load, about 10-40 s with `load-mode = dio`. Matching the model to

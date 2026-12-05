@@ -14,6 +14,10 @@ Everything here was run 2026-08-24 against llama.cpp `b10463` (`7c35571e5`),
 aider 0.86.2 (`uv tool install aider-chat`), model `qwen3.8-27B-128k` unless
 noted.
 
+> **2026-12-05:** `aider-local.sh` now defaults to `qwen4-35B-A3B-q6-vision-128k`, and most presets named
+> below have since been removed (current list: [`models-preset.ini`](models-preset.ini)). The findings about
+> aider itself still hold; they were not re-run on the new models.
+
 ---
 
 ## Compatibility: 11 of 11

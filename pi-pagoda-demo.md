@@ -6,7 +6,7 @@ floating island, with a day/night cycle and a controls panel. Nobody answered qu
 the run. A loop extension started a fresh Pi session after every finished task, and each session picked up from a
 handoff file.
 
-**[Open the live demo](demo/pagoda/)**: it runs in the browser (WebGL2, a desktop GPU recommended). Keys `1`-`5`
+**[Open the live demo](https://covfefe.au/pagoda)**: it runs in the browser (WebGL2, a desktop GPU recommended). Keys `1`-`5`
 switch camera presets, `N` toggles day and night, `Space` auto-rotates.
 
 ![Overview at 09:00](benchmarks/pi-pagoda/shots/ui-panel.jpg)

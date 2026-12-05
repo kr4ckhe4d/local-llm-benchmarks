@@ -65,7 +65,6 @@ in the linked files.
 | [inkling-strata-vs-llama.md](inkling-strata-vs-llama.md) | Inkling-2-Mini on Strata against llama.cpp, same Q8 GGUF: Strata 68 against 53 tok/s because llama.cpp runs 2,138 kernels per token to Strata's 915. Strata's fusions taken onto the branch `inkling2-strata-ideas`: 54 -> 62 tok/s, 1,233 kernels, bit-identical logits, 128K now at `-ub 512` (33K prompt 510 -> 716 tok/s). Strata's no-thinking prefill makes Inkling refuse harmless prompts (6 of 10 against 0 of 10) |
 | [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md) | Huihui-Qwen3.8-27B-abliterated UD-Q6_K_XL against stock Qwen3.8 Q6 from 0 to 120K context (2.5-3.6% slower generation, 8-13% faster prefill), then Huihui alone to 261K: 20.9 tok/s and recall 5/5 at 240K |
 | [agent-eval.md](agent-eval.md) | Agentic coding eval: 21 tasks (10 synthetic repos, 11 real bug fixes from click, tomlkit, sqlparse and Python-Markdown), sandboxed tool loop, hidden tests, ×3. Huihui-Qwen3.8-27B and stock Qwen3.8-27B tie at 42/63; false claims 6 vs 4. Inkling-2-Mini Q8: 47/63, 0 false claims, 30/30 synthetic, twice the wall time. Qwen4-35B-A3B Q6: 50/63, the best here, 0 false claims, 21/33 on the real repos, 96 s a run (fastest). Several agents on one server: no gain for dense Qwen3.8 (33 vs 35 runs an hour), **1.6x for Qwen4** (59 vs 37), whose agent turns are mostly generation. A "stop once verified" prompt cut Qwen4's time 19% at the same pass rate but brought 4 false claims, so it was not adopted. Capping Inkling's per-turn thinking at 256 tokens cost passes |
-| [handover.md](handover.md) | Working notes, including the KLD-vs-BF16 quant study |
 | [`models-preset.ini`](models-preset.ini) | The llama-server router presets, each with the measurements that set it |
 | [`benchmarks/`](benchmarks/) | The scripts (`fit.sh`, `kld-test.sh`, `throughput-test.py`, ...) and raw logs |
 
@@ -339,6 +338,8 @@ read from
 
 ### Qwen3.6-35B-A3B — 20.6GB, MoE 35B/~3B active, general
 
+> **Removed 2026-11-05.** The GGUF and its presets are deleted; the measurements below stay as history.
+
 | Context | Extra flags | VRAM used | Free |
 |---|---|---|---|
 | 32K | `-ncmoe 16 -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0` | 14,932 | 1,372 |
@@ -379,6 +380,8 @@ so this model wants the machine otherwise idle.
 
 ### GPT-OSS-20B — 11.3GB, MoE 21B/~3.6B active — **backend varies by context**
 
+> **Removed 2026-11-05.** The GGUF and its presets are deleted; the measurements below stay as history.
+
 32K on Vulkan (180.7 tok/s generation), 128K on ROCm (Vulkan's generation
 collapses to 22.3 there — see the throughput section). Configs verified on both
 backends. Half its layers use a 768-token sliding window, which is why 128K
@@ -397,6 +400,8 @@ costs only ~3GB of KV:
 already-extended model — the least trustworthy rows in this file.
 
 ### Gemma 4-26B-A4B — 15.8GB, MoE 25.2B/~3.8B active, 30 layers
+
+> **Removed 2026-10-12.** The GGUFs and their presets are deleted; the measurements below stay as history.
 
 **Re-tuned — the old Vulkan values do not load on ROCm.** `-ncmoe 8` @128K and
 `-ncmoe 16` @256K both fail to allocate. ROCm needs roughly double:
@@ -493,6 +498,8 @@ default and Q8 is kept only as the comparison config.
 
 ### Muse Glimmer 30B — 12.4GB, **dense** 30B, 52 layers
 
+> **Removed 2026-10-07.** The GGUF and its presets are deleted; the measurements below stay as history.
+
 The only dense model in the set, and the first one where `-ncmoe` is irrelevant —
 every layer goes to the GPU or none does. It fits anyway because of its attention
 layout: **2 KV heads against 32 query heads (16:1 GQA)**, and a 2048-token sliding
@@ -538,6 +545,9 @@ shape. Whether llama.cpp's parser handles it under a native-tool-call harness
 is **untested**; Cline bypasses the question by using prompt-based XML tools.
 
 ### Qwen3.8-27B — 12.5GB, **dense** 27B, 64 layers, hybrid attention, thinking
+
+> **The files measured here are deleted.** Qwen3.8-27B now runs at Q8_0 with MTP on both cards (presets
+> `qwen3.8-27B-q8-*`); the single-card measurements below stay as history.
 
 Arch is `qwen35`, so build `153d324bc` already serves it — no rebuild, and
 upstream has no Qwen3.8-specific commits to pull. It is the first model here
@@ -1047,6 +1057,8 @@ works on the probes; there is no `reasoning_effort`.
 
 ### GLM-4.7-Flash — 16.3GB, MoE 30B/~3B active, `deepseek2` arch (MLA attention)
 
+> **Removed 2026-10-07.** The GGUF and its presets are deleted; the measurements below stay as history.
+
 `unsloth/GLM-4.7-Flash-GGUF`, UD-Q4_K_XL, added 2026-08-18. SHA256 verified
 against the HF-reported LFS oid. First non-Qwen model in this file, and the
 first to use **Multi-head Latent Attention** rather than GQA or a hybrid
@@ -1345,6 +1357,9 @@ at `temperature 0.0`.
 ---
 
 ## Throughput
+
+> Every model in this section has since been removed, or (Qwen3.8-27B) now runs from a different file.
+> Current two-card numbers are in [r9700+rx9070.md](r9700+rx9070.md) and [qwen4-35B-A3B.md](qwen4-35B-A3B.md).
 
 `llama-bench`, `-r 2`, ROCm build, shallow depth unless noted.
 
@@ -3022,19 +3037,23 @@ What is on disk now (2026-12-05) first; every row marked deleted is kept as the 
 | Ternary-Bonsai-2.5-27B | 27B | 27B | Dense hybrid attention, ternary weights, vision; MTP + projector | Q2_0 | 7.7-7.9 + 0.6GB | yes |
 | Qwen3.8-Flash-Next (Strata) | — | — | MoE, served by Strata | GSQ-RCO IQ3_XXS + Strata packs | 75.8 + 42GB | yes |
 | Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q6_K | 22.0GB | deleted 2026-12-05 |
-| GPT-OSS-20B | 21B | ~3.6B | MoE | MXFP4 | 11.3GB | deleted |
-| Qwen3.6-35B-A3B | 35B | ~3B | MoE hybrid, 40L | UD-Q4_K_M | 20.6GB | deleted |
+| GPT-OSS-20B | 21B | ~3.6B | MoE | MXFP4 | 11.3GB | deleted 2026-11-05 |
+| Qwen3.6-35B-A3B | 35B | ~3B | MoE hybrid, 40L | UD-Q4_K_M | 20.6GB | deleted 2026-11-05 |
 | Gemma 4-26B-A4B | 25.2B | ~3.8B | MoE, 30L | UD-Q4_K_M | 15.8GB | deleted |
 | Gemma 4-26B-A4B | 25.2B | ~3.8B | MoE, 30L | Q8_0 (flat, no imatrix) | 26.9GB | deleted |
 | Gemma 4 MTP drafter | — | — | NEXTN sidecar (`gemma4-assistant`) | Q8_0 | 0.46GB | deleted |
 | Gemma 4 vision projector | — | — | CLIP `gemma4v`, 224px | F16 | 1.19GB | deleted |
 | Gemma 4-E2B | ~4.66B raw (E2B effective) | ~4.66B | Dense, 35L | BF16 | 9.3GB | deleted |
 | Qwen3-Coder-Next | 80B | ~3B | MoE hybrid, 48L | UD-Q4_K_M | 49.3GB | deleted |
-| Muse Glimmer 30B | 30B | 30B | Dense SWA, 52L | UD-Q3_K_XL | 12.4GB | deleted |
+| Muse Glimmer 30B | 30B | 30B | Dense SWA, 52L | UD-Q3_K_XL | 12.4GB | deleted 2026-10-07 |
 | Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q3_K_XL (**Dynamic 2.0**) | 12.5GB | deleted |
 | Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q3_K_XL (**Dynamic 3.0**) | 12.2GB | deleted |
 | Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-IQ4_XS (Dynamic 3.0) | 13.3GB | deleted |
 | Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-IQ3_XXS (Dynamic 3.0) | 10.2GB | deleted |
+| Qwen3.5-27B-Uncensored (HauhauCS) | 27B | 27B | Dense hybrid, 64L | Q3_K_M | 12.4GB | deleted 2026-11-22 |
+| Qwen3.5-9B-Uncensored (HauhauCS) | 9B | 9B | Dense hybrid, 32L | Q8_0 | 8.9GB | deleted 2026-11-22 |
+| GLM-4.7-Flash | 30B | ~3B | MoE, MLA attention | Q4 / Q8_0 | 16.3GB (Q4) | deleted 2026-10-07 |
+| Laguna XS.2 (Poolside) | 33B | ~3B | MoE, `laguna` arch | two quants | 18.9GB (smaller) | deleted 2026-10-12 |
 | Instella-MoE-16B-A3B-Think | 15.86B | ~3B | MoE, fork-only arch | Q4_K_M | 9.75GB | deleted |
 | Nemotron-3-Nano-30B-A3B | 31.6B | ~3.5B | MoE Mamba2 hybrid, 52L | UD-Q4_K_XL | 22.8GB | deleted |
 | Devstral Small 2 24B | 23.6B | 23.6B | Dense, full attn, 40L | Q4_K_M | 14.3GB | deleted |
