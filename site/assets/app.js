@@ -951,7 +951,7 @@
     const NAMES = {
       'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL',
       'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
-      'qwen3.5-27B-uncensored-q6': 'Qwen3.5-27B Uncensored Q6_K', 'qwen3.5-9B-uncensored-q8': 'Qwen3.5-9B Uncensored Q8_0',
+      'inkling-2-mini-q8-b256': 'Inkling-2-Mini, think capped at 256', 'qwen3.5-27B-uncensored-q6': 'Qwen3.5-27B Uncensored Q6_K', 'qwen3.5-9B-uncensored-q8': 'Qwen3.5-9B Uncensored Q8_0',
     };
     const name = a => NAMES[a.label] || a.label;
     const order = Object.keys(NAMES);

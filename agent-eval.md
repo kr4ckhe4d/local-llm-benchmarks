@@ -264,6 +264,14 @@ deleted from this PC.
   line breaks). Huihui passed 8 of the same 8 and stock 7. It had no MTP head, so runs
   took about 260 s.
 
+* **Inkling-2-Mini Q8 with thinking capped at 256 tokens a turn (2026-12-05): 5 of 10 runs passed**, stopped after
+  10 tasks. The same 10 tasks passed 9 of 10 in repeat 1 at the router's default cap of 1,024 (25 of 30 over all
+  three repeats). Inkling thinks even with thinking off: half its turns think about 64 tokens, a quarter 700 or more,
+  so a 256 cap cuts about 60% of its thinking. Runs were only about 20% shorter (186 s against 230 s), because it
+  took more turns: 5 of 10 hit the turn limit, including three click tasks it passes every time at 1,024. It also
+  made its first false claim on this eval (`click-usage-no-args`, passed 3 of 3 before). The thinking is how it
+  checks its work; capping it is not a way to speed it up. `agent_eval.py run --budget N` sends the cap.
+
 ## Limits
 
 * **Statistics.** 3 repeats × 21 tasks. A gap under about 6 runs out of 63 is noise.

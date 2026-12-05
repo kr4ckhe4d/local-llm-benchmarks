@@ -237,9 +237,14 @@ def passes(task, check_exit, changed):
 
 
 # ------------------------------------------------------------------ model
+BUDGET = None  # run --budget N: thinking tokens per turn, sent as thinking_budget_tokens (router thinking patch)
+
+
 def chat(host, model, messages, think, timeout=1800):
     body = {"messages": messages, "tools": TOOLS, "tool_choice": "auto", "max_tokens": 12288,
             "chat_template_kwargs": {"enable_thinking": think}}
+    if BUDGET is not None:
+        body["thinking_budget_tokens"] = BUDGET
     if model:
         body["model"] = model
     req = urllib.request.Request(host + "/v1/chat/completions", data=json.dumps(body).encode(),
@@ -337,6 +342,8 @@ def server_info(host):
 
 
 def cmd_run(a):
+    global BUDGET
+    BUDGET = a.budget
     tasks = a.tasks or all_tasks()
     out = RESULTS / a.label
     (out / "runs").mkdir(parents=True, exist_ok=True)
@@ -359,7 +366,7 @@ def cmd_run(a):
             f"# ctx   : {info.get('ctx') or '?'}",
             f"# host  : {a.host} {info.get('build') or ''}".rstrip(),
             f"# date  : {datetime.now().isoformat(timespec='seconds')}",
-            f"# repeats: {a.repeats}"]
+            f"# repeats: {a.repeats}"] + ([f"# budget : {a.budget} thinking tokens per turn"] if a.budget is not None else [])
     write_summary(a.label, out, rows, tasks, head)
 
 
@@ -418,6 +425,8 @@ def main():
     r.add_argument("--label", required=True, help="results/<label>/")
     r.add_argument("--repeats", type=int, default=1)
     r.add_argument("--think", action="store_true", help="enable_thinking (default off)")
+    r.add_argument("--budget", type=int, help="thinking tokens per turn (thinking_budget_tokens); "
+                   "for Inkling, whose 'off' still thinks: the router otherwise caps it at 1024")
     r.add_argument("--tasks", nargs="*")
     rs = sub.add_parser("rescore", help="re-apply the pass rule to recorded runs")
     rs.add_argument("labels", nargs="+")
