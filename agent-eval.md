@@ -193,6 +193,31 @@ Results: [`results/qwen3.8-27B-q6-tensor-w4/`](benchmarks/agent-eval/results/qwe
 and [`results/qwen3.8-27B-q6-tensor-w1/`](benchmarks/agent-eval/results/qwen3.8-27B-q6-tensor-w1/summary.txt). The
 1-agent stage ran one repeat, not three.
 
+### Qwen4-35B-A3B, 2026-12-05: four agents do 1.6 times the work
+
+The same test on Qwen4, one repeat: one `llama-server` with the preset's flags (layer split, f16 KV, MTP n-max 2,
+thinking off), 4 slots sharing a 256K unified KV cache (`-np 4 -c 262144 --kv-unified --cache-ram 8192 -ub 512`),
+build 13038 (`7afc06136`), `par_eval.py --workers 4`. The single-agent run above is the baseline (router, `-ub 1024`,
+build 13009).
+
+| | agents | runs | runs pass | false claims | elapsed | runs / hour | time per agent turn |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| baseline | 1 | 63 | 50 (79%) | 0 | 101 min (33.7 a repeat) | 37 | 3.1 s |
+| 4 at once | 4 | 21 | 19 (90%) | 0 | **21.4 min** | **59** | 8.5 s |
+
+* **Here concurrency pays: 59 runs an hour against 37, 1.6 times.** Each turn takes 2.7 times as long, not 4.1 as
+  for Qwen3.8, so four agents get through more work than one.
+* **Why the difference (inferred, not profiled):** Qwen4's agent time is mostly generation, about 70% of the
+  single-agent wall time at ~100 tok/s, and batching helps generation. Qwen3.8's turns were mostly prompt
+  processing. Qwen4 is also a MoE with ~3B active parameters, so one agent leaves the GPUs well short of full.
+* **Pass rate:** 19 of 21 is within noise of 50 of 63. It hit the turn limit on 7 of 21 runs (25 of 63 alone).
+  Each run's turns are the same whether it runs alone or with others, so this is noise, not an effect of
+  concurrency.
+* **For loop goals:** with Qwen4, independent tasks run as parallel agents do finish sooner, about 1.6 times
+  sooner for four. Tasks that build on each other still have to run one at a time.
+
+Results: [`results/qwen4-35B-A3B-q6-w4/`](benchmarks/agent-eval/results/qwen4-35B-A3B-q6-w4/summary.txt).
+
 ## Per task
 
 | task | kind | Huihui | stock | Qwen4 |

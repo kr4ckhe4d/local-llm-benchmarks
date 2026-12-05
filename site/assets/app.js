@@ -945,9 +945,12 @@
     const ALL = D.m.agent || [];
     // par_eval.py runs (several agents on one server) are a speed test, not another model: shown in their own card
     const isConc = a => /-tensor-w\d+$/.test(a.label);
-    const A = ALL.filter(a => !isConc(a));
-    const CONC = [ALL.find(a => a.label === 'qwen3.8-27B-q6'), ...ALL.filter(isConc).sort((a, b) => a.workers - b.workers)].filter(Boolean);
-    const concName = a => isConc(a) ? `tensor split, ${a.workers} agent${a.workers > 1 ? 's' : ''}` : 'layer split, 1 agent (baseline)';
+    const isConcQ4 = a => a.label === 'qwen4-35B-A3B-q6-w4';
+    const A = ALL.filter(a => !isConc(a) && !isConcQ4(a));
+    const CONC = [ALL.find(a => a.label === 'qwen3.8-27B-q6'), ...ALL.filter(isConc).sort((a, b) => a.workers - b.workers),
+      ALL.find(a => a.label === 'qwen4-35B-A3B-q6'), ALL.find(isConcQ4)].filter(Boolean);
+    const concName = a => a.label.startsWith('qwen4') ? `Qwen4, ${a.workers} agent${a.workers > 1 ? 's' : ''}`
+      : isConc(a) ? `Qwen3.8, tensor split, ${a.workers} agent${a.workers > 1 ? 's' : ''}` : 'Qwen3.8, layer split, 1 agent';
     const NAMES = {
       'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL',
       'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
@@ -976,10 +979,10 @@
       </div>
       ${CONC.length > 1 ? `<div class="section-h"><h2>Several agents on one server</h2></div>
       <div class="grid2">
-        <div class="card"><h3>Runs finished per hour</h3><p class="sub">Qwen3.8-27B UD-Q6_K, same tasks; K agents take jobs from one queue against one llama-server (8 slots, 256K unified KV).</p><div id="g-conc"></div></div>
-        <div class="card"><h3>Time per agent turn</h3><p class="sub">Elapsed time × agents ÷ turns. Four agents share the compute, so each turn takes about four times as long.</p><div id="g-turn"></div></div>
+        <div class="card"><h3>Runs finished per hour</h3><p class="sub">Same tasks; K agents take jobs from one queue against one llama-server with a 256K unified KV cache (Qwen3.8-27B UD-Q6_K: 8 slots; Qwen4-35B-A3B UD-Q6_K_XL: 4 slots).</p><div id="g-conc"></div></div>
+        <div class="card"><h3>Time per agent turn</h3><p class="sub">Elapsed time × agents ÷ turns. With Qwen3.8 four agents make each turn about four times as long; with Qwen4 under three times.</p><div id="g-turn"></div></div>
       </div>
-      <div class="note"><b>Four agents at once finish no sooner than one.</b> An agent turn is mostly prompt processing, which most likely already uses the GPUs fully with one agent; batching speeds up generation, a small part of each turn. The gain is the tensor split. Pass rates (${CONC.map(a => `${a.pass}/${a.runs}`).join(', ')}) are within noise. The 1-agent tensor run is one repeat; an 8-agent stage was stopped with no runs done.</div>` : ''}
+      <div class="note"><b>It depends on the model.</b> Qwen3.8-27B (dense): four agents at once finish no sooner than one. Its agent turns are mostly prompt processing, which already keeps the GPUs busy with one agent, and the gain there is the tensor split. Qwen4-35B-A3B (MoE, ~3B active): four agents do about 1.6 times the runs an hour of one, because its turns are mostly generation, which batching speeds up. Pass rates (${CONC.map(a => `${a.pass}/${a.runs}`).join(', ')}) are within noise. The 1-agent Qwen3.8 tensor run and the 4-agent Qwen4 run are one repeat each.</div>` : ''}
       <div class="section-h"><h2>Per task</h2></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">Runs passing out of runs made. Partial runs covered only the first few tasks of the first repeat.</p>
       <div class="tbl heat"><table><thead><tr><th>task</th><th>source</th>${L.map(a => `<th class="n">${esc(name(a).replace(/ (UD-)?Q\d.*$/, ''))}${a.repeats < 3 ? ' <small>(partial)</small>' : ''}</th>`).join('')}</tr></thead><tbody>

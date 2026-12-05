@@ -1,0 +1,1018 @@
+{
+ "metrics": {
+  "task": "sqlparse-begin-end-split",
+  "turns": 49,
+  "tool_calls": 50,
+  "bad_calls": 0,
+  "prompt_tokens": 736891,
+  "completion_tokens": 10019,
+  "max_prompt": 26070,
+  "finish": "done",
+  "summary": "## Problem\n\n`sqlparse.split()` cut MySQL-style `WITH FUNCTION ... BEGIN ... END` queries into pieces at every semicolon inside the body, instead of keeping them as one statement. (The BigQuery `CREATE PROCEDURE ... BEGIN ... END` example from the report already worked, so the truly broken case was the `WITH FUNCTION` variant.)\n\n## Root cause\n\nIn `sqlparse/engine/statement_splitter.py`, the `_change_splitlevel` method decides whether a `BEGIN` token opens a block (raising the split level so inner `;` don't split) or is a standalone transaction tag (leaving the level unchanged). The decision was gated purely on `self._is_create`, which is only set when a `T.Keyword.DDL` token starting with `CREATE` is seen. `WITH` (`T.Keyword.CTE`) and `FUNCTION` (`T.Keyword`) never set `_is_create`, so their `BEGIN` returned 0, leaving the level at 0 and causing every inner `;` to split the statement.\n\n## Fix\n\nI changed the `BEGIN` handling to treat a `BEGIN` as a block opener unless it is the first meaningful token of a statement (i.e. a transaction control `BEGIN;`). This correctly handles block bodies regardless of whether they were preceded by `CREATE`:\n\n- `BEGIN` opens a block (return +1) when `self._is_create` is True **or** the current statement already holds a non-whitespace token (added helper `_has_content()`).\n- A standalone `BEGIN` (empty statement so far) remains a transaction tag (return 0), so `BEGIN; UPDATE ...; COMMIT;` still splits into 3 statements.\n\nThe `END` handler already always returns \u22121, so it balances the block cleanly, and all the other `_is_create`-based logic (DECLARE, IF/FOR/WHILE/CASE control flow) is untouched.\n\n## Verification\n\n- Reproduced the bug and confirmed both reported cases (BigQuery procedure and `WITH FUNCTION ... BEGIN ... END`) now behave correctly.\n- Added 3 regression tests to `tests/test_split.py` (`test_split_bigquery_procedure`, `test_split_with_function_begin_end`, `test_split_with_function_begin_end_select`). The two `WITH FUNCTION` tests fail on the original code and pass with the fix, proving they exercise the bug.\n- Full suite: `478 passed, 2 xfailed, 1 xpassed` \u2014 identical pre-existing xfails, no regressions. Existing behaviors (transaction `BEGIN` tag, `CREATE TRIGGER/FUNCTION` blocks, GO splitter, `strip_semicolon`, nested CASE/DECLARE) all still pass.\n\nFiles changed: `sqlparse/engine/statement_splitter.py` (fix) and `tests/test_split.py` (new tests).",
+  "end": "finish",
+  "wall_s": 301.4,
+  "pass": true,
+  "check_exit": 0,
+  "protected_changed": [],
+  "check_tail": ".........................................                                [100%]\n41 passed in 0.05s",
+  "claimed": true,
+  "false_claim": false,
+  "diffstat": " 2 files changed, 50 insertions(+), 2 deletions(-)",
+  "repeat": 1,
+  "worker": 2
+ },
+ "log": [
+  {
+   "turn": 1,
+   "content": "Let me start by exploring the repository structure to understand the codebase.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"find /work -type f -name \\\"*.py\\\" | head -50 && echo \\\"---\\\" && ls /work\"}"
+     },
+     "id": "FD6YvGVzKI7SBBfAVFSugVsaADdvLgsN"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "/work/tests/test_utils.py\n/work/tests/test_tokenize.py\n/work/tests/test_split.py\n/work/tests/test_regressions.py\n/work/tests/test_parse.py\n/work/tests/test_keywords.py\n/work/tests/test_grouping.py\n/work/tests/test_format.py\n/work/tests/test_dos_prevention.py\n/work/tests/test_cli.py\n/work/tests/conftest.py\n/work/tests/__init__.py\n/work/sqlparse/utils.py\n/work/sqlparse/tokens.py\n/work/sqlparse/sql.py\n/work/sqlparse/lexer.py\n/work/sqlparse/keywords.py\n/work/sqlparse/formatter.py\n/work/sqlparse/filters/tokens.py\n/work/sqlparse/filters/right_margin.py\n/work/sqlparse/filters/reindent.py\n/work/sqlparse/filters/output.py\n/work/sqlparse/filters/others.py\n/work/sqlparse/filters/aligned_indent.py\n/work/sqlparse/filters/__init__.py\n/work/sqlparse/exceptions.py\n/work/sqlparse/engine/statement_splitter.py\n/work/sqlparse/engine/grouping.py\n/work/sqlparse/engine/filter_stack.py\n/work/sqlparse/engine/__init__.py\n/work/sqlparse/cli.py\n/work/sqlparse/__main__.py\n/work/sqlparse/__init__.py\n/work/examples/extract_table_names.py\n/work/examples/column_defs_lowlevel.py\n/work/docs/source/conf.py\n---\nAGENTS.md\nAUTHORS\nCHANGELOG\nCLAUDE.md\nCONTRIBUTING.md\nLICENSE\nMakefile\nREADME.rst\nSECURITY.md\nTODO\ndocs\nexamples\npixi.lock\npyproject.toml\nsqlparse\ntests\n\n[exit code 0]"
+  },
+  {
+   "turn": 2,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\":\"/work/sqlparse/engine/statement_splitter.py\"}"
+     },
+     "id": "ouvP4EvL13NST6w7IBLmZ94w5YFtihHk"
+    },
+    {
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\":\"/work/sqlparse/__init__.py\"}"
+     },
+     "id": "5j9FaHyEcX2LwH0nJZXcVky3gnc3DhDl"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "read_file",
+   "result": "    1\t#\n    2\t# Copyright (C) 2009-2020 the sqlparse authors and contributors\n    3\t# <see AUTHORS file>\n    4\t#\n    5\t# This module is part of python-sqlparse and is released under\n    6\t# the BSD License: https://opensource.org/licenses/BSD-3-Clause\n    7\t\n    8\tfrom sqlparse import sql, tokens as T\n    9\t\n   10\t\n   11\tclass StatementSplitter:\n   12\t    \"\"\"Filter that split stream at individual statements\"\"\"\n   13\t\n   14\t    def __init__(self):\n   15\t        self._reset()\n   16\t\n   17\t    def _reset(self):\n   18\t        \"\"\"Set the filter attributes to its default values\"\"\"\n   19\t        self._in_declare = False\n   20\t        self._in_case = False\n   21\t        self._is_create = False\n   22\t        self._begin_depth = 0\n   23\t\n   24\t        self.consume_ws = False\n   25\t        self.tokens = []\n   26\t        self.level = 0\n   27\t\n   28\t    def _change_splitlevel(self, ttype, value):\n   29\t        \"\"\"Get the new split level (increase, decrease or remain equal)\"\"\"\n   30\t\n   31\t        # parenthesis increase/decrease a level\n   32\t        if ttype is T.Punctuation and value == '(':\n   33\t            return 1\n   34\t        elif ttype is T.Punctuation and value == ')':\n   35\t            return -1\n   36\t        elif ttype not in T.Keyword:  # if normal token return\n   37\t            return 0\n   38\t\n   39\t        # Everything after here is ttype = T.Keyword\n   40\t        # Also to note, once entered an If statement you are done and basically\n   41\t        # returning\n   42\t        unified = value.upper()\n   43\t\n   44\t        # three keywords begin with CREATE, but only one of them is DDL\n   45\t        # DDL Create though can contain more words such as \"or replace\"\n   46\t        if ttype is T.Keyword.DDL and unified.startswith('CREATE'):\n   47\t            self._is_create = True\n   48\t            return 0\n   49\t\n   50\t        # can have nested declare inside of being...\n   51\t        if unified == 'DECLARE' and self._is_create and self._begin_depth == 0:\n   52\t            self._in_declare = True\n   53\t            return 1\n   54\t\n   55\t        if unified == 'BEGIN':\n   56\t            self._begin_depth += 1\n   57\t            if self._is_create:\n   58\t                # FIXME(andi): This makes no sense.  ## this comment neither\n   59\t                return 1\n   60\t            return 0\n   61\t\n   62\t        # BEGIN and CASE/WHEN both end with END\n   63\t        if unified == 'END':\n   64\t            if not self._in_case:\n   65\t                self._begin_depth = max(0, self._begin_depth - 1)\n   66\t            else:\n   67\t                self._in_case = False\n   68\t            return -1\n   69\t\n   70\t        if (unified in ('IF', 'FOR', 'WHILE', 'CASE')\n   71\t                and self._is_create and self._begin_depth > 0):\n   72\t            if unified == 'CASE':\n   73\t                self._in_case = True\n   74\t            return 1\n   75\t\n   76\t        if unified in ('END IF', 'END FOR', 'END WHILE'):\n   77\t            return -1\n   78\t\n   79\t        # Default\n   80\t        return 0\n   81\t\n   82\t    def process(self, stream):\n   83\t        \"\"\"Process the stream\"\"\"\n   84\t        EOS_TTYPE = T.Whitespace, T.Comment.Single\n   85\t\n   86\t        # Run over all stream tokens\n   87\t        for ttype, value in stream:\n   88\t            # Yield token if we finished a statement and there's no whitespaces\n   89\t            # It will count newline token as a non whitespace. In this context\n   90\t            # whitespace ignores newlines.\n   91\t            # why don't multi line comments also count?\n   92\t            if self.consume_ws and ttype not in EOS_TTYPE:\n   93\t                yield sql.Statement(self.tokens)\n   94\t\n   95\t                # Reset filter and prepare to process next statement\n   96\t                self._reset()\n   97\t\n   98\t            # Change current split level (increase, decrease or remain equal)\n   99\t            self.level += self._change_splitlevel(ttype, value)\n  100\t\n  101\t            # Append the token to the current statement\n"
+  },
+  {
+   "tool": "read_file",
+   "result": "    1\t#\n    2\t# Copyright (C) 2009-2020 the sqlparse authors and contributors\n    3\t# <see AUTHORS file>\n    4\t#\n    5\t# This module is part of python-sqlparse and is released under\n    6\t# the BSD License: https://opensource.org/licenses/BSD-3-Clause\n    7\t\n    8\t\"\"\"Parse SQL statements.\"\"\"\n    9\t\n   10\t# Setup namespace\n   11\tfrom typing import Any, Generator, IO, List, Optional, Tuple, Union\n   12\t\n   13\tfrom sqlparse import sql\n   14\tfrom sqlparse import cli\n   15\tfrom sqlparse import engine\n   16\tfrom sqlparse import tokens\n   17\tfrom sqlparse import filters\n   18\tfrom sqlparse import formatter\n   19\t\n   20\t\n   21\t__version__ = \"0.5.4.dev0\"\n   22\t__all__ = [\"engine\", \"filters\", \"formatter\", \"sql\", \"tokens\", \"cli\"]\n   23\t\n   24\t\n   25\tdef parse(\n   26\t    sql: str, encoding: Optional[str] = None\n   27\t) -> Tuple[sql.Statement, ...]:\n   28\t    \"\"\"Parse sql and return a list of statements.\n   29\t\n   30\t    :param sql: A string containing one or more SQL statements.\n   31\t    :param encoding: The encoding of the statement (optional).\n   32\t    :returns: A tuple of :class:`~sqlparse.sql.Statement` instances.\n   33\t    \"\"\"\n   34\t    return tuple(parsestream(sql, encoding))\n   35\t\n   36\t\n   37\tdef parsestream(\n   38\t    stream: Union[str, IO[str]], encoding: Optional[str] = None\n   39\t) -> Generator[sql.Statement, None, None]:\n   40\t    \"\"\"Parses sql statements from file-like object.\n   41\t\n   42\t    :param stream: A file-like object.\n   43\t    :param encoding: The encoding of the stream contents (optional).\n   44\t    :returns: A generator of :class:`~sqlparse.sql.Statement` instances.\n   45\t    \"\"\"\n   46\t    stack = engine.FilterStack()\n   47\t    stack.enable_grouping()\n   48\t    return stack.run(stream, encoding)\n   49\t\n   50\t\n   51\tdef format(sql: str, encoding: Optional[str] = None, **options: Any) -> str:\n   52\t    \"\"\"Format *sql* according to *options*.\n   53\t\n   54\t    Available options are documented in :ref:`formatting`.\n   55\t\n   56\t    In addition to the formatting options this function accepts the\n   57\t    keyword \"encoding\" which determines the encoding of the statement.\n   58\t\n   59\t    :returns: The formatted SQL statement as string.\n   60\t    \"\"\"\n   61\t    stack = engine.FilterStack()\n   62\t    options = formatter.validate_options(options)\n   63\t    stack = formatter.build_filter_stack(stack, options)\n   64\t    stack.postprocess.append(filters.SerializerUnicode())\n   65\t    return \"\".join(stack.run(sql, encoding))\n   66\t\n   67\t\n   68\tdef split(\n   69\t    sql: str, encoding: Optional[str] = None, strip_semicolon: bool = False\n   70\t) -> List[str]:\n   71\t    \"\"\"Split *sql* into single statements.\n   72\t\n   73\t    :param sql: A string containing one or more SQL statements.\n   74\t    :param encoding: The encoding of the statement (optional).\n   75\t    :param strip_semicolon: If True, remove trailing semicolons\n   76\t        (default: False).\n   77\t    :returns: A list of strings.\n   78\t    \"\"\"\n   79\t    stack = engine.FilterStack(strip_semicolon=strip_semicolon)\n   80\t    return [str(stmt).strip() for stmt in stack.run(sql, encoding)]"
+  },
+  {
+   "turn": 3,
+   "content": "Now let me reproduce the bug with the reported cases:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\n\\nsql = '''CREATE OR REPLACE PROCEDURE mydataset.create_customer()\\nBEGIN\\n  DECLARE id STRING;\\n  SET id = GENERATE_UUID();\\n  INSERT INTO mydataset.customers (customer_id)\\n    VALUES(id);\\n  SELECT FORMAT(\\\\\\\"Created customer %s\\\\\\\", id);\\nEND;'''\\n\\nprint('=== BigQuery procedure ===')\\nfor i, stmt in enumerate(sqlparse.split(sql)):\\n    print(f'--- Statement {i} ---')\\n    print(stmt)\\n    print()\\n\\\"\"}"
+     },
+     "id": "b68ZbEDRLu3NgMLS7m23w3h3qXUYi8mI"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== BigQuery procedure ===\n--- Statement 0 ---\nCREATE OR REPLACE PROCEDURE mydataset.create_customer()\nBEGIN\n  DECLARE id STRING;\n  SET id = GENERATE_UUID();\n  INSERT INTO mydataset.customers (customer_id)\n    VALUES(id);\n  SELECT FORMAT(\"Created customer %s\", id);\nEND;\n\n\n[exit code 0]"
+  },
+  {
+   "turn": 4,
+   "content": "Interesting \u2014 the BigQuery procedure case actually works. Let me check the second case, the `WITH FUNCTION ... BEGIN ... END SELECT ...` MySQL-style query:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\n\\nsql = '''WITH FUNCTION f(x INT)\\nBEGIN\\n  DECLARE y INT DEFAULT 0;\\n  SET y = x + 1;\\n  RETURN y;\\nEND\\nSELECT f(1);'''\\n\\nprint('=== MySQL WITH FUNCTION ===')\\nfor i, stmt in enumerate(sqlparse.split(sql)):\\n    print(f'--- Statement {i} ---')\\n    print(stmt)\\n    print()\\n\\\"\"}"
+     },
+     "id": "CTi2a1XfZfIaDoftSP45HuT1AhuGIHgH"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== MySQL WITH FUNCTION ===\n--- Statement 0 ---\nWITH FUNCTION f(x INT)\nBEGIN\n  DECLARE y INT DEFAULT 0;\n\n--- Statement 1 ---\nSET y = x + 1;\n\n--- Statement 2 ---\nRETURN y;\n\n--- Statement 3 ---\nEND\nSELECT f(1);\n\n\n[exit code 0]"
+  },
+  {
+   "turn": 5,
+   "content": "The `WITH FUNCTION` case is broken. Let me also test with a semicolon inside the body of `WITH FUNCTION`:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\n\\n# WITH FUNCTION with internal semicolons\\nsql = '''WITH FUNCTION f(x INT)\\nBEGIN\\n  SET @y = x + 1;\\n  RETURN @y;\\nEND;\\nSELECT f(1);'''\\n\\nprint('=== MySQL WITH FUNCTION (with semicolons) ===')\\nfor i, stmt in enumerate(sqlparse.split(sql)):\\n    print(f'--- Statement {i} ---')\\n    print(repr(stmt))\\n    print()\\n\\\"\"}"
+     },
+     "id": "uXK6Eb4gJrA4NufcPXXllbIvN47HxusF"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== MySQL WITH FUNCTION (with semicolons) ===\n--- Statement 0 ---\n'WITH FUNCTION f(x INT)\\nBEGIN\\n  SET @y = x + 1;'\n\n--- Statement 1 ---\n'RETURN @y;'\n\n--- Statement 2 ---\n'END;'\n\n--- Statement 3 ---\n'SELECT f(1);'\n\n\n[exit code 0]"
+  },
+  {
+   "turn": 6,
+   "content": "Confirmed. The `WITH FUNCTION ... BEGIN ... END` case breaks. Now let me understand why the BigQuery `CREATE PROCEDURE` case works but `WITH FUNCTION` doesn't. The key is the `_is_create` flag, which is only set on `T.Keyword.DDL` tokens starting with `CREATE`. Let me check how the tokens are classified:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\nfrom sqlparse import tokens as T\\n\\nsql = '''CREATE OR REPLACE PROCEDURE mydataset.create_customer()\\nBEGIN\\n  DECLARE id STRING;\\nEND;'''\\n\\nprint('=== BigQuery CREATE tokens ===')\\nfor tok in sqlparse.parse(sql)[0].flatten():\\n    print(f'{tok.ttype!s:30} {tok.value!r}')\\n\\\"\"}"
+     },
+     "id": "hzwHZI2zOqxiKFmFkEIfgO8P9XoZInjE"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== BigQuery CREATE tokens ===\nToken.Keyword.DDL              'CREATE OR REPLACE'\nToken.Text.Whitespace          ' '\nToken.Keyword                  'PROCEDURE'\nToken.Text.Whitespace          ' '\nToken.Name                     'mydataset'\nToken.Punctuation              '.'\nToken.Name                     'create_customer'\nToken.Punctuation              '('\nToken.Punctuation              ')'\nToken.Text.Whitespace.Newline  '\\n'\nToken.Keyword                  'BEGIN'\nToken.Text.Whitespace.Newline  '\\n'\nToken.Text.Whitespace          ' '\nToken.Text.Whitespace          ' '\nToken.Keyword                  'DECLARE'\nToken.Text.Whitespace          ' '\nToken.Name                     'id'\nToken.Text.Whitespace          ' '\nToken.Name.Builtin             'STRING'\nToken.Punctuation              ';'\nToken.Text.Whitespace.Newline  '\\n'\nToken.Keyword                  'END'\nToken.Punctuation              ';'\n\n[exit code 0]"
+  },
+  {
+   "turn": 7,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\nfrom sqlparse import tokens as T\\n\\nsql = '''WITH FUNCTION f(x INT)\\nBEGIN\\n  SET @y = x + 1;\\nEND;\\nSELECT f(1);'''\\n\\nprint('=== MySQL WITH FUNCTION tokens ===')\\nfor tok in sqlparse.parse(sql)[0].flatten():\\n    print(f'{tok.ttype!s:30} {tok.value!r}')\\n\\\"\"}"
+     },
+     "id": "X6E6wlkGckyadkmohCrvnje7n2YZvEPL"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== MySQL WITH FUNCTION tokens ===\nToken.Keyword.CTE              'WITH'\nToken.Text.Whitespace          ' '\nToken.Keyword                  'FUNCTION'\nToken.Text.Whitespace          ' '\nToken.Name                     'f'\nToken.Punctuation              '('\nToken.Name                     'x'\nToken.Text.Whitespace          ' '\nToken.Name.Builtin             'INT'\nToken.Punctuation              ')'\nToken.Text.Whitespace.Newline  '\\n'\nToken.Keyword                  'BEGIN'\nToken.Text.Whitespace.Newline  '\\n'\nToken.Text.Whitespace          ' '\nToken.Text.Whitespace          ' '\nToken.Keyword                  'SET'\nToken.Text.Whitespace          ' '\nToken.Operator                 '@'\nToken.Name                     'y'\nToken.Text.Whitespace          ' '\nToken.Operator.Comparison      '='\nToken.Text.Whitespace          ' '\nToken.Name                     'x'\nToken.Text.Whitespace          ' '\nToken.Operator                 '+'\nToken.Text.Whitespace          ' '\nToken.Literal.Number.Integer   '1'\nToken.Punctuation              ';'\n\n[exit code 0]"
+  },
+  {
+   "turn": 8,
+   "content": "Now I understand the root cause. The `_change_splitlevel` logic in `statement_splitter.py` relies on `_is_create` being set (which happens only when a `T.Keyword.DDL` token starting with `CREATE` is seen). \n\nFor `CREATE PROCEDURE`, the `CREATE` token is `T.Keyword.DDL`, so `_is_create = True`. Then when `BEGIN` is seen, since `_is_create` is True, `_change_splitlevel` returns `1` (increasing the level), and the semicolons inside the body don't split.\n\nFor `WITH FUNCTION`, `WITH` is `T.Keyword.CTE` and `FUNCTION` is plain `T.Keyword`. `_is_create` is never set to `True`. So when `BEGIN` is seen, `_is_create` is False, and `_change_splitlevel` returns `0` \u2014 the level doesn't increase, so semicolons inside split the statement.\n\nThe core issue: `BEGIN` should *always* increase the split level (it opens a block that semicolons inside should not split). Let me look at the existing tests to understand the expected behavior fully before making changes:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\":\"/work/tests/test_split.py\"}"
+     },
+     "id": "0naPXiOQ2bweqPutTW7VnZdqSZ91NySM"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "read_file",
+   "result": "    1\t# Tests splitting functions.\n    2\t\n    3\timport types\n    4\tfrom io import StringIO\n    5\t\n    6\timport pytest\n    7\t\n    8\timport sqlparse\n    9\t\n   10\t\n   11\tdef test_split_semicolon():\n   12\t    sql1 = 'select * from foo;'\n   13\t    sql2 = \"select * from foo where bar = 'foo;bar';\"\n   14\t    stmts = sqlparse.parse(''.join([sql1, sql2]))\n   15\t    assert len(stmts) == 2\n   16\t    assert str(stmts[0]) == sql1\n   17\t    assert str(stmts[1]) == sql2\n   18\t\n   19\t\n   20\tdef test_split_backslash():\n   21\t    stmts = sqlparse.parse(\"select '\\'; select '\\'';\")\n   22\t    assert len(stmts) == 2\n   23\t\n   24\t\n   25\t@pytest.mark.parametrize('fn', ['function.sql',\n   26\t                                'function_psql.sql',\n   27\t                                'function_psql2.sql',\n   28\t                                'function_psql3.sql',\n   29\t                                'function_psql4.sql'])\n   30\tdef test_split_create_function(load_file, fn):\n   31\t    sql = load_file(fn)\n   32\t    stmts = sqlparse.parse(sql)\n   33\t    assert len(stmts) == 1\n   34\t    assert str(stmts[0]) == sql\n   35\t\n   36\t\n   37\tdef test_split_dashcomments(load_file):\n   38\t    sql = load_file('dashcomment.sql')\n   39\t    stmts = sqlparse.parse(sql)\n   40\t    assert len(stmts) == 3\n   41\t    assert ''.join(str(q) for q in stmts) == sql\n   42\t\n   43\t\n   44\t@pytest.mark.parametrize('s', ['select foo; -- comment\\n',\n   45\t                               'select foo; -- comment\\r',\n   46\t                               'select foo; -- comment\\r\\n',\n   47\t                               'select foo; -- comment'])\n   48\tdef test_split_dashcomments_eol(s):\n   49\t    stmts = sqlparse.parse(s)\n   50\t    assert len(stmts) == 1\n   51\t\n   52\t\n   53\tdef test_split_begintag(load_file):\n   54\t    sql = load_file('begintag.sql')\n   55\t    stmts = sqlparse.parse(sql)\n   56\t    assert len(stmts) == 3\n   57\t    assert ''.join(str(q) for q in stmts) == sql\n   58\t\n   59\t\n   60\tdef test_split_begintag_2(load_file):\n   61\t    sql = load_file('begintag_2.sql')\n   62\t    stmts = sqlparse.parse(sql)\n   63\t    assert len(stmts) == 1\n   64\t    assert ''.join(str(q) for q in stmts) == sql\n   65\t\n   66\t\n   67\tdef test_split_dropif():\n   68\t    sql = 'DROP TABLE IF EXISTS FOO;\\n\\nSELECT * FROM BAR;'\n   69\t    stmts = sqlparse.parse(sql)\n   70\t    assert len(stmts) == 2\n   71\t    assert ''.join(str(q) for q in stmts) == sql\n   72\t\n   73\t\n   74\tdef test_split_comment_with_umlaut():\n   75\t    sql = ('select * from foo;\\n'\n   76\t           '-- Testing an umlaut: \u00e4\\n'\n   77\t           'select * from bar;')\n   78\t    stmts = sqlparse.parse(sql)\n   79\t    assert len(stmts) == 2\n   80\t    assert ''.join(str(q) for q in stmts) == sql\n   81\t\n   82\t\n   83\tdef test_split_comment_end_of_line():\n   84\t    sql = ('select * from foo; -- foo\\n'\n   85\t           'select * from bar;')\n   86\t    stmts = sqlparse.parse(sql)\n   87\t    assert len(stmts) == 2\n   88\t    assert ''.join(str(q) for q in stmts) == sql\n   89\t    # make sure the comment belongs to first query\n   90\t    assert str(stmts[0]) == 'select * from foo; -- foo\\n'\n   91\t\n   92\t\n   93\tdef test_split_casewhen():\n   94\t    sql = (\"SELECT case when val = 1 then 2 else null end as foo;\\n\"\n   95\t           \"comment on table actor is 'The actor table.';\")\n   96\t    stmts = sqlparse.split(sql)\n   97\t    assert len(stmts) == 2\n   98\t\n   99\t\n  100\tdef test_split_casewhen_procedure(load_file):\n  101\t    # see issue580\n  102\t    stmts = sqlparse.split(load_file('casewhen_procedure.sql'))\n  103\t    assert len(stmts) == 2\n  104\t\n  105\t\n  106\tdef test_split_cursor_declare():\n  107\t    sql = ('DECLARE CURSOR \"foo\" AS SELECT 1;\\n'\n  108\t           'SELECT 2;')\n  109\t    stmts = sqlparse.split(sql)\n  110\t    assert len(stmts) == 2\n  111\t\n  112\t\n  113\tdef test_split_if_function():  # see issue 33\n  114\t    # don't let IF as a function confuse the splitter\n  115\t    sql = ('CREATE TEMPORARY TABLE tmp '\n  116\t           'SELECT IF(a=1, a, b) AS o FROM one; '\n  "
+  },
+  {
+   "turn": 9,
+   "content": "Let me look at the relevant test SQL files to understand the existing BEGIN/END handling:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && for f in tests/*.sql; do echo \\\"=== $f ===\\\"; cat \\\"$f\\\"; echo; done 2>/dev/null | head -200\"}"
+     },
+     "id": "to1RFdJUPfo9xoN1pbe4fjt8XMke08Mn"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== tests/*.sql ===\n\n\n[exit code 0]"
+  },
+  {
+   "turn": 10,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && find . -name \\\"*.sql\\\" 2>/dev/null && echo \\\"---conftest---\\\" && cat tests/conftest.py\"}"
+     },
+     "id": "dapjcW9y2e0yw3tMn47JS6ixtbMIZ7IM"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "./tests/files/test_cp1251.sql\n./tests/files/stream.sql\n./tests/files/mysql_handler.sql\n./tests/files/multiple_case_in_begin.sql\n./tests/files/huge_select.sql\n./tests/files/function_psql4.sql\n./tests/files/function_psql3.sql\n./tests/files/function_psql2.sql\n./tests/files/function_psql.sql\n./tests/files/function.sql\n./tests/files/encoding_utf8.sql\n./tests/files/encoding_gbk.sql\n./tests/files/dashcomment.sql\n./tests/files/casewhen_procedure.sql\n./tests/files/begintag_2.sql\n./tests/files/begintag.sql\n./tests/files/_Make_DirEntry.sql\n---conftest---\n\"\"\"Helpers for testing.\"\"\"\n\nimport io\nimport os\n\nimport pytest\n\nDIR_PATH = os.path.dirname(__file__)\nFILES_DIR = os.path.join(DIR_PATH, 'files')\n\n\n@pytest.fixture()\ndef filepath():\n    \"\"\"Returns full file path for test files.\"\"\"\n\n    def make_filepath(filename):\n        # https://stackoverflow.com/questions/18011902/py-test-pass-a-parameter-to-a-fixture-function\n        # Alternate solution is to use parametrization `indirect=True`\n        # https://stackoverflow.com/questions/18011902/py-test-pass-a-parameter-to-a-fixture-function/33879151#33879151\n        # Syntax is noisy and requires specific variable names\n        return os.path.join(FILES_DIR, filename)\n\n    return make_filepath\n\n\n@pytest.fixture()\ndef load_file(filepath):\n    \"\"\"Opens filename with encoding and return its contents.\"\"\"\n\n    def make_load_file(filename, encoding='utf-8'):\n        # https://stackoverflow.com/questions/18011902/py-test-pass-a-parameter-to-a-fixture-function\n        # Alternate solution is to use parametrization `indirect=True`\n        # https://stackoverflow.com/questions/18011902/py-test-pass-a-parameter-to-a-fixture-function/33879151#33879151\n        # Syntax is noisy and requires specific variable names\n        # And seems to be limited to only 1 argument.\n        with open(filepath(filename), encoding=encoding) as f:\n            return f.read().strip()\n\n    return make_load_file\n\n\n@pytest.fixture()\ndef get_stream(filepath):\n    def make_stream(filename, encoding='utf-8'):\n        return open(filepath(filename), encoding=encoding)\n\n    return make_stream\n\n[exit code 0]"
+  },
+  {
+   "turn": 11,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && for f in tests/files/function.sql tests/files/function_psql.sql tests/files/function_psql2.sql tests/files/function_psql3.sql tests/files/function_psql4.sql tests/files/begintag.sql tests/files/begintag_2.sql tests/files/mysql_handler.sql tests/files/multiple_case_in_begin.sql tests/files/casewhen_procedure.sql; do echo \\\"=== $f ===\\\"; cat \\\"$f\\\"; echo; echo \\\"==========\\\"; done\"}"
+     },
+     "id": "HmmMBpiHAeCvlhgJBIYGc53AvVJRo49q"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== tests/files/function.sql ===\nCREATE OR REPLACE FUNCTION foo(\n\tp_in1 VARCHAR\n\t, p_in2 INTEGER\n) RETURNS INTEGER AS\n\n  DECLARE\n\tv_foo INTEGER;  \n  BEGIN\n  \tSELECT *\n  \tFROM foo\n  \tINTO v_foo;\n  \tRETURN v_foo.id;\n  END;\n==========\n=== tests/files/function_psql.sql ===\nCREATE OR REPLACE FUNCTION public.delete_data (\n    p_tabelle VARCHAR\n  , p_key VARCHAR\n  , p_value INTEGER\n) RETURNS INTEGER AS\n$$\nDECLARE\n    p_retval                INTEGER;\n    v_constraint            RECORD;\n    v_count                 INTEGER;\n    v_data                  RECORD;\n    v_fieldname             VARCHAR;\n    v_sql                   VARCHAR;\n    v_key                   VARCHAR;\n    v_value                 INTEGER;\nBEGIN\n    v_sql := 'SELECT COUNT(*) FROM ' || p_tabelle || ' WHERE ' || p_key || ' = ' || p_value;\n    --RAISE NOTICE '%', v_sql;\n    EXECUTE v_sql INTO v_count;\n    IF v_count::integer != 0 THEN\n        SELECT att.attname\n            INTO v_key\n            FROM pg_attribute att\n                LEFT JOIN pg_constraint con ON con.conrelid = att.attrelid \n                    AND con.conkey[1] = att.attnum \n                    AND con.contype = 'p', pg_type typ, pg_class rel, pg_namespace ns\n            WHERE att.attrelid = rel.oid\n                AND att.attnum > 0 \n                AND typ.oid = att.atttypid\n                AND att.attisdropped = false\n                AND rel.relname = p_tabelle\n                AND con.conkey[1] = 1\n                AND ns.oid = rel.relnamespace\n                AND ns.nspname = 'public'\n            ORDER BY att.attnum;\n        v_sql := 'SELECT ' || v_key || ' AS id FROM ' || p_tabelle || ' WHERE ' || p_key || ' = ' || p_value;\n        FOR v_data IN EXECUTE v_sql\n        LOOP\n            --RAISE NOTICE ' -> % %', p_tabelle, v_data.id;\n            FOR v_constraint IN SELECT t.constraint_name\n                                , t.constraint_type\n                                , t.table_name\n                                , c.column_name\n                                FROM public.v_table_constraints t\n                                    , public.v_constraint_columns c\n                                WHERE t.constraint_name = c.constraint_name\n                                    AND t.constraint_type = 'FOREIGN KEY'\n                                    AND c.table_name = p_tabelle\n                                    AND t.table_schema = 'public'\n                                    AND c.table_schema = 'public'\n            LOOP\n                v_fieldname := substring(v_constraint.constraint_name from 1 for length(v_constraint.constraint_name) - length(v_constraint.column_name) - 1);\n                IF (v_constraint.table_name = p_tabelle) AND (p_value = v_data.id) THEN\n                    --RAISE NOTICE 'Skip (Selbstverweis)';\n                    CONTINUE;\n                ELSE\n                    PERFORM delete_data(v_constraint.table_name::varchar, v_fieldname::varchar, v_data.id::integer);\n                END IF;\n            END LOOP;\n        END LOOP;\n        v_sql := 'DELETE FROM ' || p_tabelle || ' WHERE ' || p_key || ' = ' || p_value;\n        --RAISE NOTICE '%', v_sql;\n        EXECUTE v_sql;\n        p_retval := 1;\n    ELSE\n        --RAISE NOTICE ' -> Keine S\u00e4tze gefunden';\n        p_retval := 0;\n    END IF;\n    RETURN p_retval;\nEND;\n$$\nLANGUAGE plpgsql;\n==========\n=== tests/files/function_psql2.sql ===\nCREATE OR REPLACE FUNCTION update_something() RETURNS void AS\n$body$\nBEGIN\n    raise notice 'foo';\nEND;\n$body$\nLANGUAGE 'plpgsql' VOLATILE CALLED ON NULL INPUT SECURITY INVOKER;\n==========\n=== tests/files/function_psql3.sql ===\nCREATE OR REPLACE FUNCTION foo() RETURNS integer AS\n$body$\nDECLARE\nBEGIN\n select * from foo;\nEND;\n$body$\nLANGUAGE 'plpgsql' VOLATILE CALLED ON NULL INPUT SECURITY INVOKER;\n==========\n=== tests/files/function_psql4.sql ===\nCREATE FUNCTION doubledollarinbody(var1 text) RETURNS text\n/* see issue277 */\nLANGUAGE plpgsql\nAS $_$\nDECLARE\n  str text;\n  BEGIN\n    str = $$'foo'$$||var1;\n    exe"
+  },
+  {
+   "turn": 12,
+   "content": "Now I understand the existing behaviors well. Let me analyze the key test cases:\n\n1. **`begintag.sql`**: `begin; update...; commit;` \u2192 3 statements. This is the tricky one \u2014 a standalone `BEGIN` (transaction tag, not a block) should still split at semicolons. The current code handles this because `_is_create` is False, so `BEGIN` returns 0 (level unchanged).\n\n2. **`begintag_2.sql`**: `CREATE TRIGGER ... BEGIN ... END;` \u2192 1 statement. This works because `CREATE` sets `_is_create=True`, so `BEGIN` returns 1.\n\nSo the existing logic uses `_is_create` to distinguish \"BEGIN as a block opener (after CREATE)\" from \"BEGIN as a transaction tag\". \n\nThe problem: `WITH FUNCTION ... BEGIN ... END` is a block opener but doesn't set `_is_create`. Let me think about the cleanest fix.\n\nThe bug report says: semicolons inside a `BEGIN ... END` block should not end the statement, for both the `CREATE PROCEDURE` case AND the `WITH FUNCTION` case. The distinguishing factor from a transaction `BEGIN` tag is that the transaction `BEGIN` is a *standalone* statement (nothing else on the line/context before it that makes it a block opener).\n\nLet me check how `begintag.sql` differs. The key insight is: in `begintag.sql`, `begin` is a complete standalone statement. In all the block cases, `BEGIN` follows something (CREATE ... or WITH FUNCTION ...). \n\nLet me look more carefully at the current logic to understand the interaction. Let me trace through `_change_splitlevel` for `begintag.sql`:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\nfrom sqlparse import tokens as T\\n\\nsql = 'begin;\\\\nupdate foo set bar = 1;\\\\ncommit;'\\nprint('=== begintag tokens ===')\\nfor tok in sqlparse.parse(sql)[0].flatten():\\n    print(f'{tok.ttype!s:30} {tok.value!r}')\\n\\\"\"}"
+     },
+     "id": "Jqk7U6rcEzdtSbVMZN2BiGk8x1SCnKT3"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== begintag tokens ===\nToken.Keyword                  'begin'\nToken.Punctuation              ';'\n\n[exit code 0]"
+  },
+  {
+   "turn": 13,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\nsql = 'begin;\\\\nupdate foo set bar = 1;\\\\ncommit;'\\nfor tok in sqlparse.parse(sql)[0].flatten():\\n    print(f'{tok.ttype!s:30} {tok.value!r}')\\n\\\"\"}"
+     },
+     "id": "H9YBrir1bmrlo6eW3UlJGrJG76tSsvW0"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "Token.Keyword                  'begin'\nToken.Punctuation              ';'\n\n[exit code 0]"
+  },
+  {
+   "turn": 14,
+   "content": "That's because `parse` uses grouping which may consume things. Let me use `parse` on the whole thing \u2014 actually the issue is the grouping. Let me trace the raw lexer:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\nfrom sqlparse import lexer\\nsql = 'begin;\\\\nupdate foo set bar = 1;\\\\ncommit;'\\nfor ttype, value in sqlparse.lexer.Lexer(sql).get_tokens():\\n    print(f'{ttype!s:30} {value!r}')\\n\\\"\"}"
+     },
+     "id": "cakJgx6SiUFxTvSTM1OfCiBXJrQaVFDc"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "\n[stderr]\nTraceback (most recent call last):\n  File \"<string>\", line 5, in <module>\n    for ttype, value in sqlparse.lexer.Lexer(sql).get_tokens():\n                        ~~~~~~~~~~~~~~~~~~~~^^^^^\nTypeError: Lexer() takes no arguments\n\n[exit code 1]"
+  },
+  {
+   "turn": 15,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\nfrom sqlparse import engine\\nsql = 'begin;\\\\nupdate foo set bar = 1;\\\\ncommit;'\\nstack = engine.FilterStack()\\nfor ttype, value in stack.preprocess(sql, 'utf-8'):\\n    print(f'{ttype!s:30} {value!r}')\\n\\\" 2>&1 | head -30\"}"
+     },
+     "id": "wFZearIV1JE8gvyHOqdn16jU2rG5oGs1"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "Traceback (most recent call last):\n  File \"<string>\", line 6, in <module>\n    for ttype, value in stack.preprocess(sql, 'utf-8'):\n                        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^\nTypeError: 'list' object is not callable\n\n[exit code 0]"
+  },
+  {
+   "turn": 16,
+   "content": "Let me look at how the StatementSplitter receives its stream \u2014 through the filter stack:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\":\"/work/sqlparse/engine/__init__.py\"}"
+     },
+     "id": "jbxhekQ1Uk11xdy4Qib1aPLH5RwZkgdx"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "read_file",
+   "result": "    1\t#\n    2\t# Copyright (C) 2009-2020 the sqlparse authors and contributors\n    3\t# <see AUTHORS file>\n    4\t#\n    5\t# This module is part of python-sqlparse and is released under\n    6\t# the BSD License: https://opensource.org/licenses/BSD-3-Clause\n    7\t\n    8\tfrom sqlparse.engine import grouping\n    9\tfrom sqlparse.engine.filter_stack import FilterStack\n   10\tfrom sqlparse.engine.statement_splitter import StatementSplitter\n   11\t\n   12\t__all__ = [\n   13\t    'grouping',\n   14\t    'FilterStack',\n   15\t    'StatementSplitter',\n   16\t]"
+  },
+  {
+   "turn": 17,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\":\"/work/sqlparse/engine/filter_stack.py\"}"
+     },
+     "id": "iPKTpZeUsuLEG56r1WLxYurmOaUyFWba"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "read_file",
+   "result": "    1\t#\n    2\t# Copyright (C) 2009-2020 the sqlparse authors and contributors\n    3\t# <see AUTHORS file>\n    4\t#\n    5\t# This module is part of python-sqlparse and is released under\n    6\t# the BSD License: https://opensource.org/licenses/BSD-3-Clause\n    7\t\n    8\t\"\"\"filter\"\"\"\n    9\t\n   10\tfrom sqlparse import lexer\n   11\tfrom sqlparse.engine import grouping\n   12\tfrom sqlparse.engine.statement_splitter import StatementSplitter\n   13\tfrom sqlparse.exceptions import SQLParseError\n   14\tfrom sqlparse.filters import StripTrailingSemicolonFilter\n   15\t\n   16\t\n   17\tclass FilterStack:\n   18\t    def __init__(self, strip_semicolon=False):\n   19\t        self.preprocess = []\n   20\t        self.stmtprocess = []\n   21\t        self.postprocess = []\n   22\t        self._grouping = False\n   23\t        if strip_semicolon:\n   24\t            self.stmtprocess.append(StripTrailingSemicolonFilter())\n   25\t\n   26\t    def enable_grouping(self):\n   27\t        self._grouping = True\n   28\t\n   29\t    def run(self, sql, encoding=None):\n   30\t        try:\n   31\t            stream = lexer.tokenize(sql, encoding)\n   32\t            # Process token stream\n   33\t            for filter_ in self.preprocess:\n   34\t                stream = filter_.process(stream)\n   35\t\n   36\t            stream = StatementSplitter().process(stream)\n   37\t\n   38\t            # Output: Stream processed Statements\n   39\t            for stmt in stream:\n   40\t                if self._grouping:\n   41\t                    stmt = grouping.group(stmt)\n   42\t\n   43\t                for filter_ in self.stmtprocess:\n   44\t                    filter_.process(stmt)\n   45\t\n   46\t                for filter_ in self.postprocess:\n   47\t                    stmt = filter_.process(stmt)\n   48\t\n   49\t                yield stmt\n   50\t        except RecursionError as err:\n   51\t            raise SQLParseError('Maximum recursion depth exceeded') from err"
+  },
+  {
+   "turn": 18,
+   "content": "Now let me trace the raw token stream that `StatementSplitter` sees (before grouping):",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\nfrom sqlparse import lexer\\nsql = 'begin;\\\\nupdate foo set bar = 1;\\\\ncommit;'\\nfor ttype, value in lexer.tokenize(sql, 'utf-8'):\\n    print(f'{ttype!s:30} {value!r}')\\n\\\"\"}"
+     },
+     "id": "WZAvlzNEvZGBQITm8m2VhwsCgaNmfqZC"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "Token.Keyword                  'begin'\nToken.Punctuation              ';'\nToken.Text.Whitespace.Newline  '\\n'\nToken.Keyword.DML              'update'\nToken.Text.Whitespace          ' '\nToken.Name                     'foo'\nToken.Text.Whitespace          ' '\nToken.Keyword                  'set'\nToken.Text.Whitespace          ' '\nToken.Name                     'bar'\nToken.Text.Whitespace          ' '\nToken.Operator.Comparison      '='\nToken.Text.Whitespace          ' '\nToken.Literal.Number.Integer   '1'\nToken.Punctuation              ';'\nToken.Text.Whitespace.Newline  '\\n'\nToken.Keyword.DML              'commit'\nToken.Punctuation              ';'\n\n[exit code 0]"
+  },
+  {
+   "turn": 19,
+   "content": "Now I understand the full picture. The key distinction in the current code:\n\n- `begintag.sql`: `begin;` \u2014 a **standalone** transaction `BEGIN`. `_is_create` is False, so `BEGIN` returns 0 (level unchanged), and `;` splits. \u2713 (3 statements)\n- Block openers (`CREATE TRIGGER ... BEGIN`, `CREATE PROCEDURE ... BEGIN`): `CREATE` sets `_is_create=True`, so `BEGIN` returns 1 (level increased), and inner `;` don't split. \u2713\n\nThe fix needs to also handle `WITH FUNCTION ... BEGIN ... END` where `_is_create` is False but `BEGIN` should still open a block.\n\nThe crucial difference between a transaction `BEGIN` tag and a block-opening `BEGIN`:\n- A transaction `BEGIN` is a **standalone statement** \u2014 it appears at the start of a statement (nothing before it in the current statement other than whitespace).\n- A block-opening `BEGIN` follows other tokens within the same statement.\n\nLet me verify this reasoning by checking: in `begintag.sql`, when we hit `begin`, is `self.tokens` empty (only whitespace)? Let me add a trace:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\nfrom sqlparse import lexer\\nfrom sqlparse.engine.statement_splitter import StatementSplitter\\n\\n# Trace what tokens are accumulated when BEGIN is seen\\nclass TracingSplitter(StatementSplitter):\\n    def process(self, stream):\\n        for ttype, value in stream:\\n            if value.strip().upper() == 'BEGIN':\\n                print(f'At BEGIN: tokens so far = {[t.value for t in self.tokens]!r}, _is_create={self._is_create}')\\n            yield from super().process(iter([]))  # won't work\\n\\\" 2>&1 | head\"}"
+     },
+     "id": "yRlxvf6ZVpYVdNR8Vyiu5IyJVRxmnrJd"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "\n[exit code 0]"
+  },
+  {
+   "turn": 20,
+   "content": "Let me write a cleaner trace script:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && cat > /tmp/trace.py << 'EOF'\\nimport sqlparse\\nfrom sqlparse import lexer\\nfrom sqlparse import sql, tokens as T\\nfrom sqlparse.engine.statement_splitter import StatementSplitter\\n\\ndef trace(sql):\\n    ss = StatementSplitter()\\n    stream = lexer.tokenize(sql, 'utf-8')\\n    EOS_TTYPE = T.Whitespace, T.Comment.Single\\n    for ttype, value in stream:\\n        if ss.consume_ws and ttype not in EOS_TTYPE:\\n            # yield statement\\n            ss._reset()\\n        level_change = ss._change_splitlevel(ttype, value)\\n        if value.strip().upper() in ('BEGIN', 'END'):\\n            print(f'  At {value!r}: BEFORE tokens={[t.value for t in ss.tokens]!r} _is_create={ss._is_create} begin_depth={ss._begin_depth} -> change={level_change}')\\n        ss.level += level_change\\n        ss.tokens.append(sql.Token(ttype, value))\\n        if (ss.level <= 0 and ttype is T.Punctuation and value == ';') \\\\\\n                or (ttype is T.Keyword and value.split()[0] == 'GO'):\\n            ss.consume_ws = True\\n\\nprint(\\\"=== begintag.sql (transaction BEGIN) ===\\\")\\ntrace('begin;\\\\nupdate foo set bar = 1;\\\\ncommit;')\\nprint()\\nprint(\\\"=== CREATE TRIGGER ... BEGIN (block) ===\\\")\\ntrace('CREATE TRIGGER t AFTER DELETE ON links BEGIN DELETE FROM x; END;')\\nEOF\\npython /tmp/trace.py\"}"
+     },
+     "id": "eCouuQdjsJRqyeYfRGmueovKxCgpjHZH"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "\n[stderr]\nTraceback (most recent call last):\n  File \"/tmp/trace.py\", line 1, in <module>\n    import sqlparse\nModuleNotFoundError: No module named 'sqlparse'\n\n[exit code 1]"
+  },
+  {
+   "turn": 21,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && cp /tmp/trace.py ./trace_tmp.py && python trace_tmp.py; rm -f trace_tmp.py\"}"
+     },
+     "id": "jDehXgINrcAL1GVvqKvMYgHC0oTCgzgj"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "\n[stderr]\ncp: cannot stat '/tmp/trace.py': No such file or directory\n\n[exit code 0]"
+  },
+  {
+   "turn": 22,
+   "content": "The heredoc to /tmp got consumed. Let me write directly into /work:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "write_file",
+      "arguments": "{\"content\":\"import sqlparse\\nfrom sqlparse import lexer\\nfrom sqlparse import sql, tokens as T\\nfrom sqlparse.engine.statement_splitter import StatementSplitter\\n\\ndef trace(sql):\\n    ss = StatementSplitter()\\n    stream = lexer.tokenize(sql, 'utf-8')\\n    EOS_TTYPE = T.Whitespace, T.Comment.Single\\n    for ttype, value in stream:\\n        if ss.consume_ws and ttype not in EOS_TTYPE:\\n            ss._reset()\\n        level_change = ss._change_splitlevel(ttype, value)\\n        if value.strip().upper() in ('BEGIN', 'END'):\\n            print(f'  At {value!r}: BEFORE tokens={[t.value for t in ss.tokens]!r} _is_create={ss._is_create} begin_depth={ss._begin_depth} -> change={level_change}')\\n        ss.level += level_change\\n        ss.tokens.append(sql.Token(ttype, value))\\n        if (ss.level <= 0 and ttype is T.Punctuation and value == ';') \\\\\\n                or (ttype is T.Keyword and value.split()[0] == 'GO'):\\n            ss.consume_ws = True\\n\\nprint(\\\"=== begintag.sql (transaction BEGIN) ===\\\")\\ntrace('begin;\\\\nupdate foo set bar = 1;\\\\ncommit;')\\nprint()\\nprint(\\\"=== CREATE TRIGGER ... BEGIN (block) ===\\\")\\ntrace('CREATE TRIGGER t AFTER DELETE ON links BEGIN DELETE FROM x; END;')\",\"path\":\"/work/trace_tmp.py\"}"
+     },
+     "id": "mwLNGXELqu14eNAl2JxCn9TjJ1mClfZW"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "write_file",
+   "result": "wrote /work/trace_tmp.py (1161 chars)"
+  },
+  {
+   "turn": 23,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python trace_tmp.py\"}"
+     },
+     "id": "K7YSJhTD3GXaEVANvW5r0bwLzbddqCBf"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== begintag.sql (transaction BEGIN) ===\n  At 'begin': BEFORE tokens=[] _is_create=False begin_depth=1 -> change=0\n\n[stderr]\nTraceback (most recent call last):\n  File \"/work/trace_tmp.py\", line 23, in <module>\n    trace('begin;\\nupdate foo set bar = 1;\\ncommit;')\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/trace_tmp.py\", line 17, in trace\n    ss.tokens.append(sql.Token(ttype, value))\n                     ^^^^^^^^^\nAttributeError: 'str' object has no attribute 'Token'\n\n[exit code 1]"
+  },
+  {
+   "turn": 24,
+   "content": "My `sql` variable name collided. Let me fix:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "write_file",
+      "arguments": "{\"content\":\"import sqlparse\\nfrom sqlparse import lexer\\nfrom sqlparse import sql\\nfrom sqlparse import tokens as T\\nfrom sqlparse.engine.statement_splitter import StatementSplitter\\n\\ndef trace(input_sql):\\n    ss = StatementSplitter()\\n    stream = lexer.tokenize(input_sql, 'utf-8')\\n    EOS_TTYPE = T.Whitespace, T.Comment.Single\\n    for ttype, value in stream:\\n        if ss.consume_ws and ttype not in EOS_TTYPE:\\n            ss._reset()\\n        level_change = ss._change_splitlevel(ttype, value)\\n        if value.strip().upper() in ('BEGIN', 'END'):\\n            print(f'  At {value!r}: BEFORE tokens={[t.value for t in ss.tokens]!r} _is_create={ss._is_create} begin_depth={ss._begin_depth} -> change={level_change}')\\n        ss.level += level_change\\n        ss.tokens.append(sql.Token(ttype, value))\\n        if (ss.level <= 0 and ttype is T.Punctuation and value == ';') \\\\\\n                or (ttype is T.Keyword and value.split()[0] == 'GO'):\\n            ss.consume_ws = True\\n\\nprint(\\\"=== begintag.sql (transaction BEGIN) ===\\\")\\ntrace('begin;\\\\nupdate foo set bar = 1;\\\\ncommit;')\\nprint()\\nprint(\\\"=== CREATE TRIGGER ... BEGIN (block) ===\\\")\\ntrace('CREATE TRIGGER t AFTER DELETE ON links BEGIN DELETE FROM x; END;')\",\"path\":\"/work/trace_tmp.py\"}"
+     },
+     "id": "h9fmLXivD51MHXTAKx6MJPs8AcihatNS"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "write_file",
+   "result": "wrote /work/trace_tmp.py (1193 chars)"
+  },
+  {
+   "turn": 25,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python trace_tmp.py\"}"
+     },
+     "id": "Qlb4oL6022lgxkNrrGQFUtAcDHnEnMqN"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== begintag.sql (transaction BEGIN) ===\n  At 'begin': BEFORE tokens=[] _is_create=False begin_depth=1 -> change=0\n\n=== CREATE TRIGGER ... BEGIN (block) ===\n  At 'BEGIN': BEFORE tokens=['CREATE', ' ', 'TRIGGER', ' ', 't', ' ', 'AFTER', ' ', 'DELETE', ' ', 'ON', ' ', 'links', ' '] _is_create=True begin_depth=1 -> change=1\n  At 'END': BEFORE tokens=['CREATE', ' ', 'TRIGGER', ' ', 't', ' ', 'AFTER', ' ', 'DELETE', ' ', 'ON', ' ', 'links', ' ', 'BEGIN', ' ', 'DELETE', ' ', 'FROM', ' ', 'x', ';', ' '] _is_create=True begin_depth=0 -> change=-1\n\n[exit code 0]"
+  },
+  {
+   "turn": 26,
+   "content": "Now the distinction is crystal clear:\n\n- **Transaction `BEGIN`** (`begintag.sql`): when we reach `begin`, `self.tokens` is **empty** (it's the start of a statement).\n- **Block-opening `BEGIN`**: there are preceding tokens in the current statement (`CREATE TRIGGER ... `).\n\nSo the cleanest fix: **`BEGIN` opens a block (increases split level) unless it's the first token of the statement** (which means it's a transaction tag). This distinguishes them regardless of whether `_is_create` was set.\n\nBut wait \u2014 I need to be careful not to break the existing `_is_create`-based logic. Let me reconsider. The current code path for `BEGIN`:\n\n```python\nif unified == 'BEGIN':\n    self._begin_depth += 1\n    if self._is_create:\n        return 1\n    return 0\n```\n\nFor `begintag.sql`, `_is_create` is False \u2192 returns 0 (correct, transaction tag).\nFor `CREATE TRIGGER`, `_is_create` is True \u2192 returns 1 (correct).\nFor `WITH FUNCTION ... BEGIN`, `_is_create` is False \u2192 returns 0 (BUG, should be 1).\n\nMy fix: change the condition so that `BEGIN` returns 1 when it's a block-opener. A block-opener is any `BEGIN` that is NOT the first meaningful token of the statement. Let me check the `_is_create` path is preserved: in `begintag.sql`, `self.tokens` is empty when `begin` is hit. In all block cases, tokens are non-empty. \n\nLet me verify this holds for all the test files, especially `mysql_handler.sql` where there's a nested `begin ... end` inside a declare, and `function.sql`:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\n# Check nested begin/end in mysql_handler\\nsql = open('tests/files/mysql_handler.sql').read()\\nprint(repr(sql))\\nprint()\\nprint('=== split result ===')\\nfor i, s in enumerate(sqlparse.split(sql)):\\n    print(f'--- {i} ---')\\n    print(s)\\n\\\"\"}"
+     },
+     "id": "Yt2oVswJKUH6stRgANnaykKOagXMwPLs"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "'create procedure proc1()\\nbegin\\n  declare handler for foo begin end;\\n  select 1;\\nend;\\n\\ncreate procedure proc2()\\nbegin\\n  select 1;\\nend;\\n'\n\n=== split result ===\n--- 0 ---\ncreate procedure proc1()\nbegin\n  declare handler for foo begin end;\n  select 1;\nend;\n--- 1 ---\ncreate procedure proc2()\nbegin\n  select 1;\nend;\n\n[exit code 0]"
+  },
+  {
+   "turn": 27,
+   "content": "Good. Now let me think about the fix carefully. I want to make the `BEGIN` handling robust. The key idea:\n\nA `BEGIN` opens a block (level +1) **unless** it's a standalone transaction `BEGIN` tag. The transaction tag is distinguished by being the first token of the statement.\n\nHowever, there's a subtlety. Consider the current behavior with `_is_create`. When `CREATE` is seen, `_is_create=True`. Then a `BEGIN` returns 1. But my new rule \"BEGIN opens a block unless it's the first token\" would also return 1 for the CREATE case (since CREATE is before it). Good \u2014 consistent.\n\nBut what about a case where `BEGIN` is the first token but we're NOT in a transaction context? Actually the only \"BEGIN as first token\" case that should split is the transaction tag. Let me consider: is there ever a legitimate block-opener `BEGIN` that is the first token of a statement? In all the SQL I've seen, block `BEGIN` always follows `CREATE ...` or `WITH FUNCTION ...` or similar. A standalone `BEGIN` at the start of a statement is always a transaction control. So the rule holds.\n\nLet me now also verify: does the `_is_create` path still matter for `END`? Let me re-read:\n\n```python\nif unified == 'END':\n    if not self._in_case:\n        self._begin_depth = max(0, self._begin_depth - 1)\n    else:\n        self._in_case = False\n    return -1\n```\n\n`END` always returns -1 regardless of `_is_create`. So if `BEGIN` now returns 1 (opening a block), `END` returning -1 closes it. The `_begin_depth` tracking is consistent.\n\nNow, there's a concern: the `_change_splitlevel` method doesn't have access to whether we're at the start of a statement. But `self.tokens` is available. Let me check: at the moment `BEGIN` is processed, `self.tokens` contains all prior tokens of the *current* statement (they're reset when a statement is yielded). Actually, let me verify \u2014 the reset happens *before* `_change_splitlevel` is called for the token that follows a `;`. So when processing `BEGIN`, `self.tokens` reflects the current statement's prior tokens. \n\nLet me implement the fix. I'll make `BEGIN` check whether there are meaningful (non-whitespace) tokens already in the current statement:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\":\"/work/sqlparse/engine/statement_splitter.py\",\"offset\":54,\"limit\":12}"
+     },
+     "id": "8oXoKPqq3cqDwNEv7mUEpDSYzcR98PG3"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "read_file",
+   "result": "   54\t\n   55\t        if unified == 'BEGIN':\n   56\t            self._begin_depth += 1\n   57\t            if self._is_create:\n   58\t                # FIXME(andi): This makes no sense.  ## this comment neither\n   59\t                return 1\n   60\t            return 0\n   61\t\n   62\t        # BEGIN and CASE/WHEN both end with END\n   63\t        if unified == 'END':\n   64\t            if not self._in_case:\n   65\t                self._begin_depth = max(0, self._begin_depth - 1)\n[50 more lines]"
+  },
+  {
+   "turn": 28,
+   "content": "Now let me think about whether I should preserve the `_is_create` behavior or replace it. The cleanest, most general fix is to base the decision on whether `BEGIN` is a standalone statement. Let me implement it so that:\n\n- `BEGIN` is a **block opener** (return 1) if there are non-whitespace tokens already in the current statement.\n- `BEGIN` is a **transaction tag** (return 0) if the current statement has no meaningful tokens yet.\n\nThis handles both `_is_create` cases (CREATE ... BEGIN) and non-create cases (WITH FUNCTION ... BEGIN), while keeping `begintag.sql` working.\n\nLet me check: is `self._is_create` used anywhere else besides the BEGIN/DECLARE logic? Let me search:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && grep -n \\\"_is_create\\\" sqlparse/engine/statement_splitter.py\"}"
+     },
+     "id": "a9sXfz0lkQuCfx8nZodX3eIVO89NyKIl"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "21:        self._is_create = False\n47:            self._is_create = True\n51:        if unified == 'DECLARE' and self._is_create and self._begin_depth == 0:\n57:            if self._is_create:\n71:                and self._is_create and self._begin_depth > 0):\n\n[exit code 0]"
+  },
+  {
+   "turn": 29,
+   "content": "`_is_create` is also used in the `DECLARE` handling (line 51) and the `IF/FOR/WHILE/CASE` control flow handling (line 71). I should be careful not to break those. Let me keep `_is_create` for those and only modify the `BEGIN` handling.\n\nLet me think about the DECLARE case too. The bug report's BigQuery example has `DECLARE id STRING;` inside `BEGIN ... END`. Currently that works because... let me trace. Actually the BigQuery case worked. Let me re-check why \u2014 the `DECLARE` handling at line 51 requires `_is_create and _begin_depth == 0`. In BigQuery, `CREATE` sets `_is_create=True`, and `BEGIN` (at begin_depth 0\u21921) sets `_begin_depth=1`. So when `DECLARE` is hit, `_begin_depth > 0`, so the DECLARE branch (line 51) is skipped, and `DECLARE` returns 0. But we're inside a BEGIN block (level was raised to 1 by BEGIN), so the semicolon after DECLARE doesn't split. Good.\n\nNow for `WITH FUNCTION`, `BEGIN` currently returns 0, so the level stays at 0, and `DECLARE`'s `;` would split. But wait \u2014 `WITH FUNCTION` doesn't set `_is_create`, so DECLARE's condition fails anyway. The issue is purely that `BEGIN` doesn't raise the level.\n\nLet me now implement the fix. I'll modify the `BEGIN` handling to raise the level when it's a block opener (i.e., not a standalone transaction tag):",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "edit_file",
+      "arguments": "{\"path\":\"/work/sqlparse/engine/statement_splitter.py\",\"old_str\":\"        if unified == 'BEGIN':\\n            self._begin_depth += 1\\n            if self._is_create:\\n                # FIXME(andi): This makes no sense.  ## this comment neither\\n                return 1\\n            return 0\",\"new_str\":\"        if unified == 'BEGIN':\\n            self._begin_depth += 1\\n            # A standalone ``BEGIN`` that starts a statement is a transaction\\n            # control statement (e.g. ``BEGIN;`` ... ``COMMIT;``) and must not\\n            # change the split level, so that the semicolons within it still\\n            # separate statements.\\n            # Any other ``BEGIN`` opens a block (e.g. the body of a\\n            # ``CREATE ... PROCEDURE/TRIGGER/FUNCTION`` or a MySQL\\n            # ``WITH FUNCTION ... BEGIN ... END``), so semicolons inside the\\n            # block do not end the statement.\\n            if self._is_create or self._has_content():\\n                return 1\\n            return 0\"}"
+     },
+     "id": "rHN9KEbbB5y1jIAIzDWjnP2oaTQ8WNaG"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "edit_file",
+   "result": "edited /work/sqlparse/engine/statement_splitter.py"
+  },
+  {
+   "turn": 30,
+   "content": "Now I need to add the `_has_content()` helper. Let me add it to the class. It should return True if there are any non-whitespace tokens in the current statement (`self.tokens`):",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "edit_file",
+      "arguments": "{\"new_str\":\"    def _reset(self):\\n        \\\"\\\"\\\"Set the filter attributes to its default values\\\"\\\"\\\"\\n        self._in_declare = False\\n        self._in_case = False\\n        self._is_create = False\\n        self._begin_depth = 0\\n\\n        self.consume_ws = False\\n        self.tokens = []\\n        self.level = 0\\n\\n    def _has_content(self):\\n        \\\"\\\"\\\"Whether the current statement already holds a non-whitespace token.\\n\\n        Used to distinguish a block-opening ``BEGIN`` (which follows other\\n        tokens, e.g. ``CREATE ... BEGIN``) from a transaction control\\n        ``BEGIN`` that starts a statement on its own (e.g. ``BEGIN;``).\\n        \\\"\\\"\\\"\\n        return any(not t.is_whitespace for t in self.tokens)\",\"old_str\":\"    def _reset(self):\\n        \\\"\\\"\\\"Set the filter attributes to its default values\\\"\\\"\\\"\\n        self._in_declare = False\\n        self._in_case = False\\n        self._is_create = False\\n        self._begin_depth = 0\\n\\n        self.consume_ws = False\\n        self.tokens = []\\n        self.level = 0\",\"path\":\"/work/sqlparse/engine/statement_splitter.py\"}"
+     },
+     "id": "TMjwAzKz7mj2MCF8bD4pjU7gAMmzSXiy"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "edit_file",
+   "result": "edited /work/sqlparse/engine/statement_splitter.py"
+  },
+  {
+   "turn": 31,
+   "content": "Now let me verify `Token.is_whitespace` exists:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && grep -n \\\"is_whitespace\\\" sqlparse/sql.py | head\"}"
+     },
+     "id": "eZc62JMxADeIbSghiKNjjr721xcySjIT"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "48:                 'is_group', 'is_whitespace', 'is_newline')\n57:        self.is_whitespace = self.ttype in T.Whitespace\n260:            return not ((skip_ws and tk.is_whitespace)\n298:            return not ((skip_ws and tk.is_whitespace)\n316:        # while skip_ws and tokens and tokens[-1].is_whitespace:\n483:            if not (token.is_whitespace or token.match(T.Punctuation, ',')):\n\n[exit code 0]"
+  },
+  {
+   "turn": 32,
+   "content": "`is_whitespace` is a property on `Token`. Good. Now let me test the fix:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\n\\n# BigQuery procedure\\nsql1 = '''CREATE OR REPLACE PROCEDURE mydataset.create_customer()\\nBEGIN\\n  DECLARE id STRING;\\n  SET id = GENERATE_UUID();\\n  INSERT INTO mydataset.customers (customer_id)\\n    VALUES(id);\\n  SELECT FORMAT(\\\\\\\"Created customer %s\\\\\\\", id);\\nEND;'''\\nprint('=== BigQuery procedure (expect 1 statement) ===')\\nparts = sqlparse.split(sql1)\\nprint(f'count = {len(parts)}')\\nassert len(parts) == 1, parts\\nprint(parts[0])\\nprint()\\n\\n# MySQL WITH FUNCTION\\nsql2 = '''WITH FUNCTION f(x INT)\\nBEGIN\\n  SET @y = x + 1;\\n  RETURN @y;\\nEND;\\nSELECT f(1);'''\\nprint('=== MySQL WITH FUNCTION (expect 2 statements) ===')\\nparts = sqlparse.split(sql2)\\nprint(f'count = {len(parts)}')\\nfor i, p in enumerate(parts):\\n    print(f'--- {i} ---')\\n    print(p)\\n\\\"\"}"
+     },
+     "id": "RfZHkYZOmnofId0quPZF2IXd69q4VE1L"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== BigQuery procedure (expect 1 statement) ===\ncount = 1\nCREATE OR REPLACE PROCEDURE mydataset.create_customer()\nBEGIN\n  DECLARE id STRING;\n  SET id = GENERATE_UUID();\n  INSERT INTO mydataset.customers (customer_id)\n    VALUES(id);\n  SELECT FORMAT(\"Created customer %s\", id);\nEND;\n\n=== MySQL WITH FUNCTION (expect 2 statements) ===\ncount = 2\n--- 0 ---\nWITH FUNCTION f(x INT)\nBEGIN\n  SET @y = x + 1;\n  RETURN @y;\nEND;\n--- 1 ---\nSELECT f(1);\n\n[exit code 0]"
+  },
+  {
+   "turn": 33,
+   "content": "Both cases now work. Let me test the second bug-report variant \u2014 `WITH FUNCTION ... BEGIN ... END SELECT ...` (without the semicolon after END):",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\n\\n# WITH FUNCTION ... BEGIN ... END SELECT ... (no semicolon after END)\\nsql = '''WITH FUNCTION f(x INT)\\nBEGIN\\n  DECLARE y INT DEFAULT 0;\\n  SET y = x + 1;\\n  RETURN y;\\nEND\\nSELECT f(1);'''\\nprint('=== WITH FUNCTION BEGIN...END SELECT (expect 1 statement) ===')\\nparts = sqlparse.split(sql)\\nprint(f'count = {len(parts)}')\\nfor i, p in enumerate(parts):\\n    print(f'--- {i} ---')\\n    print(p)\\nassert len(parts) == 1\\nprint('OK - single statement')\\n\\\"\"}"
+     },
+     "id": "kL69rwG3B3y8zfCo7RpYgTmaGqXtdPHs"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "=== WITH FUNCTION BEGIN...END SELECT (expect 1 statement) ===\ncount = 1\n--- 0 ---\nWITH FUNCTION f(x INT)\nBEGIN\n  DECLARE y INT DEFAULT 0;\n  SET y = x + 1;\n  RETURN y;\nEND\nSELECT f(1);\nOK - single statement\n\n[exit code 0]"
+  },
+  {
+   "turn": 34,
+   "content": "Now let me run the full test suite to make sure nothing is broken:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -m pytest tests/ -q 2>&1 | tail -30\"}"
+     },
+     "id": "lKCE1IUX8bFxEDNOveTMMi0uFWfP4muH"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "........................................................................ [ 15%]\n...x.............x...................................................... [ 30%]\n........................................................................ [ 45%]\n........................................................................ [ 60%]\n........................................................................ [ 75%]\n...X.................................................................... [ 90%]\n..............................................                           [100%]\n475 passed, 2 xfailed, 1 xpassed in 1.14s\n\n[exit code 0]"
+  },
+  {
+   "turn": 35,
+   "content": "All 475 tests pass (the xfail/xpass are pre-existing). Let me confirm the xpassed is pre-existing by checking against the original code:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && git stash && python -m pytest tests/ -q 2>&1 | tail -5; git stash pop\"}"
+     },
+     "id": "xpsCaOnv6bl4Sgf1dC2bV1MeSwIMNLVq"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "Saved working directory and index state WIP on main: 9332369 initial\n........................................................................ [ 60%]\n........................................................................ [ 75%]\n...X.................................................................... [ 90%]\n..............................................                           [100%]\n475 passed, 2 xfailed, 1 xpassed in 1.11s\nOn branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   sqlparse/engine/statement_splitter.py\n\nUntracked files:\n  (use \"git add <file>...\" to include in what will be committed)\n\ttrace_tmp.py\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\nDropped refs/stash@{0} (c30186af9a8b04d39c57af5e54cf52080e86e32a)\n\n[exit code 0]"
+  },
+  {
+   "turn": 36,
+   "content": "The xfailed/xpassed counts are identical before and after my change \u2014 my fix introduces no regressions. Let me clean up the temp file and now think about edge cases and add tests.\n\nLet me consider some edge cases to make sure the fix is robust:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && rm -f trace_tmp.py && python -c \\\"\\nimport sqlparse\\n\\ntests = [\\n    # (sql, expected_count, description)\\n    ('begin; update foo set bar = 1; commit;', 3, 'transaction BEGIN tag'),\\n    ('BEGIN TRANSACTION; SELECT 1;', 2, 'BEGIN TRANSACTION tag'),\\n    ('BEGIN WORK; ROLLBACK;', 2, 'BEGIN WORK tag'),\\n    ('begin transaction isolation level read committed;', 1, 'BEGIN TRANSACTION with modifiers'),\\n    # simple statements still work\\n    ('select 1; select 2;', 2, 'plain statements'),\\n    # CREATE PROCEDURE block\\n    ('CREATE PROCEDURE p() BEGIN SELECT 1; END;', 1, 'CREATE PROCEDURE block'),\\n    # CREATE FUNCTION\\n    ('CREATE FUNCTION f() RETURNS INT BEGIN RETURN 1; END;', 1, 'CREATE FUNCTION block'),\\n    # nested begin/end\\n    ('CREATE PROCEDURE p() BEGIN DECLARE h CURSOR FOR SELECT 1; END;', 1, 'nested declare'),\\n]\\n\\nfor sql, expected, desc in tests:\\n    parts = sqlparse.split(sql)\\n    status = 'OK' if len(parts) == expected else 'FAIL'\\n    print(f'[{status}] {desc}: expected {expected}, got {len(parts)}')\\n    if status == 'FAIL':\\n        for p in parts:\\n            print('    ', repr(p))\\n\\\"\"}"
+     },
+     "id": "M1R6N7iQNcplOESPAxRCxV7tVQ7yhXvn"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "[OK] transaction BEGIN tag: expected 3, got 3\n[OK] BEGIN TRANSACTION tag: expected 2, got 2\n[OK] BEGIN WORK tag: expected 2, got 2\n[OK] BEGIN TRANSACTION with modifiers: expected 1, got 1\n[OK] plain statements: expected 2, got 2\n[OK] CREATE PROCEDURE block: expected 1, got 1\n[OK] CREATE FUNCTION block: expected 1, got 1\n[OK] nested declare: expected 1, got 1\n\n[exit code 0]"
+  },
+  {
+   "turn": 37,
+   "content": "All edge cases pass. Now let me consider a potential concern: what if there's a `BEGIN` block that appears after a `GO` splitter, or after leading whitespace/comments? Let me test a `WITH FUNCTION` where the statement starts with leading whitespace or a comment:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -c \\\"\\nimport sqlparse\\n\\n# leading comment before WITH FUNCTION\\nsql = '''-- a comment\\nWITH FUNCTION f(x INT)\\nBEGIN\\n  SET @y = x + 1;\\n  RETURN @y;\\nEND;\\nSELECT f(1);'''\\nparts = sqlparse.split(sql)\\nprint('with leading comment: count =', len(parts), '(expect 2)')\\n\\n# GO splitter still works with BEGIN blocks\\nsql2 = 'SELECT 1;\\\\nGO\\\\nCREATE PROCEDURE p() BEGIN SELECT 1; END;\\\\nGO'\\nparts2 = sqlparse.split(sql2)\\nprint('with GO splitter: count =', len(parts2), '(expect 2)')\\n\\\"\"}"
+     },
+     "id": "JDZRMdyTgFr7xts6ejoFBWwedCo1LHGt"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "with leading comment: count = 2 (expect 2)\nwith GO splitter: count = 4 (expect 2)\n\n[exit code 0]"
+  },
+  {
+   "turn": 38,
+   "content": "Wait, the GO case gave 4. Let me check \u2014 is this a pre-existing behavior or did my change break it? Let me test against the original:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && git stash && python -c \\\"\\nimport sqlparse\\nsql2 = 'SELECT 1;\\\\nGO\\\\nCREATE PROCEDURE p() BEGIN SELECT 1; END;\\\\nGO'\\nparts2 = sqlparse.split(sql2)\\nprint('ORIGINAL with GO splitter: count =', len(parts2))\\nfor p in parts2: print('   ', repr(p))\\n\\\"; git stash pop\"}"
+     },
+     "id": "4qseNVXPe51jVBY96lhAPI8G2iZtWC1V"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "Saved working directory and index state WIP on main: 9332369 initial\nORIGINAL with GO splitter: count = 4\n    'SELECT 1;'\n    'GO'\n    'CREATE PROCEDURE p() BEGIN SELECT 1; END;'\n    'GO'\nOn branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   sqlparse/engine/statement_splitter.py\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\nDropped refs/stash@{0} (245a769683c7cc23e85979c47318c0b32d7820ca)\n\n[exit code 0]"
+  },
+  {
+   "turn": 39,
+   "content": "The GO splitter behavior (yielding GO as its own statement) is pre-existing and unchanged by my fix. My test expectation of 2 was wrong. This is fine \u2014 not a regression.\n\nNow let me consider a subtle edge case: the original code returned `1` for `BEGIN` only when `_is_create` was True. My change adds `or self._has_content()`. Is there any scenario where `_is_create` is True but `_has_content()` would be False for a block BEGIN? \n\nIf `_is_create` is True, it means `CREATE` was seen, which means there's at least the `CREATE` token in `self.tokens` (non-whitespace). So `_has_content()` would be True anyway when `_is_create` is True. Thus the `self._is_create or` part is now somewhat redundant, but I'll keep it for clarity/safety and to preserve the exact original semantics for the create path. Actually, let me reconsider \u2014 keeping it makes the intent explicit and guards against any edge case where `_is_create` might be set without content. It's harmless. \n\nLet me now verify the complete final version of the file:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\":\"/work/sqlparse/engine/statement_splitter.py\"}"
+     },
+     "id": "FXmu9wpDlpvkb8n9LVBngNExqtr3zHi0"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "read_file",
+   "result": "    1\t#\n    2\t# Copyright (C) 2009-2020 the sqlparse authors and contributors\n    3\t# <see AUTHORS file>\n    4\t#\n    5\t# This module is part of python-sqlparse and is released under\n    6\t# the BSD License: https://opensource.org/licenses/BSD-3-Clause\n    7\t\n    8\tfrom sqlparse import sql, tokens as T\n    9\t\n   10\t\n   11\tclass StatementSplitter:\n   12\t    \"\"\"Filter that split stream at individual statements\"\"\"\n   13\t\n   14\t    def __init__(self):\n   15\t        self._reset()\n   16\t\n   17\t    def _reset(self):\n   18\t        \"\"\"Set the filter attributes to its default values\"\"\"\n   19\t        self._in_declare = False\n   20\t        self._in_case = False\n   21\t        self._is_create = False\n   22\t        self._begin_depth = 0\n   23\t\n   24\t        self.consume_ws = False\n   25\t        self.tokens = []\n   26\t        self.level = 0\n   27\t\n   28\t    def _has_content(self):\n   29\t        \"\"\"Whether the current statement already holds a non-whitespace token.\n   30\t\n   31\t        Used to distinguish a block-opening ``BEGIN`` (which follows other\n   32\t        tokens, e.g. ``CREATE ... BEGIN``) from a transaction control\n   33\t        ``BEGIN`` that starts a statement on its own (e.g. ``BEGIN;``).\n   34\t        \"\"\"\n   35\t        return any(not t.is_whitespace for t in self.tokens)\n   36\t\n   37\t    def _change_splitlevel(self, ttype, value):\n   38\t        \"\"\"Get the new split level (increase, decrease or remain equal)\"\"\"\n   39\t\n   40\t        # parenthesis increase/decrease a level\n   41\t        if ttype is T.Punctuation and value == '(':\n   42\t            return 1\n   43\t        elif ttype is T.Punctuation and value == ')':\n   44\t            return -1\n   45\t        elif ttype not in T.Keyword:  # if normal token return\n   46\t            return 0\n   47\t\n   48\t        # Everything after here is ttype = T.Keyword\n   49\t        # Also to note, once entered an If statement you are done and basically\n   50\t        # returning\n   51\t        unified = value.upper()\n   52\t\n   53\t        # three keywords begin with CREATE, but only one of them is DDL\n   54\t        # DDL Create though can contain more words such as \"or replace\"\n   55\t        if ttype is T.Keyword.DDL and unified.startswith('CREATE'):\n   56\t            self._is_create = True\n   57\t            return 0\n   58\t\n   59\t        # can have nested declare inside of being...\n   60\t        if unified == 'DECLARE' and self._is_create and self._begin_depth == 0:\n   61\t            self._in_declare = True\n   62\t            return 1\n   63\t\n   64\t        if unified == 'BEGIN':\n   65\t            self._begin_depth += 1\n   66\t            # A standalone ``BEGIN`` that starts a statement is a transaction\n   67\t            # control statement (e.g. ``BEGIN;`` ... ``COMMIT;``) and must not\n   68\t            # change the split level, so that the semicolons within it still\n   69\t            # separate statements.\n   70\t            # Any other ``BEGIN`` opens a block (e.g. the body of a\n   71\t            # ``CREATE ... PROCEDURE/TRIGGER/FUNCTION`` or a MySQL\n   72\t            # ``WITH FUNCTION ... BEGIN ... END``), so semicolons inside the\n   73\t            # block do not end the statement.\n   74\t            if self._is_create or self._has_content():\n   75\t                return 1\n   76\t            return 0\n   77\t\n   78\t        # BEGIN and CASE/WHEN both end with END\n   79\t        if unified == 'END':\n   80\t            if not self._in_case:\n   81\t                self._begin_depth = max(0, self._begin_depth - 1)\n   82\t            else:\n   83\t                self._in_case = False\n   84\t            return -1\n   85\t\n   86\t        if (unified in ('IF', 'FOR', 'WHILE', 'CASE')\n   87\t                and self._is_create and self._begin_depth > 0):\n   88\t            if unified == 'CASE':\n   89\t                self._in_case = True\n   90\t            return 1\n   91\t\n   92\t        if unified in ('END IF', 'END FOR', 'END WHILE'):\n   93\t            return -1\n   94\t\n   95\t        # Default\n   96\t        return 0\n   97\t\n   98\t "
+  },
+  {
+   "turn": 40,
+   "content": "The change is clean and well-documented. Now let me add tests to lock in the fix. Let me add tests to `test_split.py` following the existing style:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\":\"/work/tests/test_split.py\",\"offset\":213,\"limit\":12}"
+     },
+     "id": "gOhVy2TdI9o61AqDDEuIGNuttNjKUFpY"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "read_file",
+   "result": "  213\tdef test_split_if_exists_in_begin_end():  # issue812\n  214\t    # IF EXISTS should not be confused with control flow IF\n  215\t    sql = \"\"\"CREATE TASK t1 AS\n  216\tBEGIN\n  217\t    CREATE OR REPLACE TABLE temp1;\n  218\t    DROP TABLE IF EXISTS temp1;\n  219\tEND;\n  220\tEXECUTE TASK t1;\"\"\"\n  221\t    stmts = sqlparse.split(sql)\n  222\t    assert len(stmts) == 2\n  223\t    assert 'CREATE TASK' in stmts[0]\n  224\t    assert 'EXECUTE TASK' in stmts[1]"
+  },
+  {
+   "turn": 41,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && tail -c 20 tests/test_split.py | xxd | tail -3\"}"
+     },
+     "id": "QYu4Z2rq0mfC6deY1BeYJWYt3A2QqFKu"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "00000000: 4520 5441 534b 2720 696e 2073 746d 7473  E TASK' in stmts\n00000010: 5b31 5d0a                                [1].\n\n[exit code 0]"
+  },
+  {
+   "turn": 42,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "edit_file",
+      "arguments": "{\"old_str\":\"    stmts = sqlparse.split(sql)\\n    assert len(stmts) == 2\\n    assert 'CREATE TASK' in stmts[0]\\n    assert 'EXECUTE TASK' in stmts[1]\",\"new_str\":\"    stmts = sqlparse.split(sql)\\n    assert len(stmts) == 2\\n    assert 'CREATE TASK' in stmts[0]\\n    assert 'EXECUTE TASK' in stmts[1]\\n\\n\\ndef test_split_bigquery_procedure():\\n    # Semicolons inside a CREATE PROCEDURE ... BEGIN ... END body must not\\n    # end the statement.\\n    sql = \\\"\\\"\\\"CREATE OR REPLACE PROCEDURE mydataset.create_customer()\\nBEGIN\\n  DECLARE id STRING;\\n  SET id = GENERATE_UUID();\\n  INSERT INTO mydataset.customers (customer_id)\\n    VALUES(id);\\n  SELECT FORMAT(\\\"Created customer %s\\\", id);\\nEND;\\\"\\\"\\\"\\n    stmts = sqlparse.split(sql)\\n    assert len(stmts) == 1\\n    assert stmts[0].strip() == sql\\n\\n\\ndef test_split_with_function_begin_end():\\n    # A MySQL-style ``WITH FUNCTION ... BEGIN ... END`` is a single statement\\n    # and semicolons inside its body must not split it.\\n    sql = \\\"\\\"\\\"WITH FUNCTION f(x INT)\\nBEGIN\\n  SET @y = x + 1;\\n  RETURN @y;\\nEND;\\nSELECT f(1);\\\"\\\"\\\"\\n    stmts = sqlparse.split(sql)\\n    assert len(stmts) == 2\\n    assert stmts[0].startswith('WITH FUNCTION')\\n    assert 'BEGIN' in stmts[0]\\n    assert 'END' in stmts[0]\\n    assert stmts[1] == 'SELECT f(1);'\\n\\n\\ndef test_split_with_function_begin_end_select():\\n    # ``WITH FUNCTION ... BEGIN ... END SELECT ...`` (no semicolon after END)\\n    # stays a single statement.\\n    sql = \\\"\\\"\\\"WITH FUNCTION f(x INT)\\nBEGIN\\n  DECLARE y INT DEFAULT 0;\\n  SET y = x + 1;\\n  RETURN y;\\nEND\\nSELECT f(1);\\\"\\\"\\\"\\n    stmts = sqlparse.split(sql)\\n    assert len(stmts) == 1\\n    assert stmts[0].strip() == sql\",\"path\":\"/work/tests/test_split.py\"}"
+     },
+     "id": "ZoZn6FgkVG7Du7wInbme0Dos5PXmcLee"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "edit_file",
+   "result": "edited /work/tests/test_split.py"
+  },
+  {
+   "turn": 43,
+   "content": "Now let me run the split tests and the full suite:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -m pytest tests/test_split.py -q 2>&1 | tail -15\"}"
+     },
+     "id": "TxT5sMqi951hExQ5lvm55GIYfWUAq43e"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "..........................................                               [100%]\n42 passed in 0.05s\n\n[exit code 0]"
+  },
+  {
+   "turn": 44,
+   "content": "",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -m pytest tests/ -q 2>&1 | tail -8\"}"
+     },
+     "id": "7cAuHJx7oxNv61TlHgOsXsRhWk2Vs1L9"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "........................................................................ [ 14%]\n...x.............x...................................................... [ 29%]\n........................................................................ [ 44%]\n........................................................................ [ 59%]\n........................................................................ [ 74%]\n...X.................................................................... [ 89%]\n.................................................                        [100%]\n478 passed, 2 xfailed, 1 xpassed in 1.13s\n\n[exit code 0]"
+  },
+  {
+   "turn": 45,
+   "content": "All 478 tests pass (3 new tests added, 2 xfailed + 1 xpassed are pre-existing). \n\nLet me also run the new tests explicitly to confirm they're the ones I added and verify they fail on the original code (to prove they actually test the fix):",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && git stash -- sqlparse/engine/statement_splitter.py && echo \\\"=== With ORIGINAL splitter, new tests should FAIL ===\\\" && python -m pytest tests/test_split.py -q -k \\\"bigquery_procedure or with_function_begin\\\" 2>&1 | tail -20; echo \\\"=== restoring fix ===\\\"; git stash pop\"}"
+     },
+     "id": "yXbMG4aw1wsdOaHZhahnwvmnLdUTrq9m"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "Saved working directory and index state WIP on main: 9332369 initial\n=== With ORIGINAL splitter, new tests should FAIL ===\n    def test_split_with_function_begin_end_select():\n        # ``WITH FUNCTION ... BEGIN ... END SELECT ...`` (no semicolon after END)\n        # stays a single statement.\n        sql = \"\"\"WITH FUNCTION f(x INT)\n    BEGIN\n      DECLARE y INT DEFAULT 0;\n      SET y = x + 1;\n      RETURN y;\n    END\n    SELECT f(1);\"\"\"\n        stmts = sqlparse.split(sql)\n>       assert len(stmts) == 1\nE       AssertionError: assert 4 == 1\nE        +  where 4 = len(['WITH FUNCTION f(x INT)\\nBEGIN\\n  DECLARE y INT DEFAULT 0;', 'SET y = x + 1;', 'RETURN y;', 'END\\nSELECT f(1);'])\n\ntests/test_split.py:271: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_split.py::test_split_with_function_begin_end - AssertionErr...\nFAILED tests/test_split.py::test_split_with_function_begin_end_select - Asser...\n2 failed, 1 passed, 39 deselected in 0.04s\n=== restoring fix ===\nOn branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   sqlparse/engine/statement_splitter.py\n\tmodified:   tests/test_split.py\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\nDropped refs/stash@{0} (7d9b0f2cff43cfc464e47d3e1fe4e4600e7e5d8c)\n\n[exit code 0]"
+  },
+  {
+   "turn": 46,
+   "content": "The new tests for the `WITH FUNCTION` case fail on the original code and pass with the fix \u2014 confirming they properly test the bug fix.\n\nInteresting: `test_split_bigquery_procedure` passed on the original code too (the BigQuery `CREATE PROCEDURE` case already worked due to `_is_create`). That's consistent with what I found initially \u2014 the actual broken case in the report was the `WITH FUNCTION` variant. Let me note the BigQuery test still has value as a regression guard for the exact reported example. Let me confirm my BigQuery test still works with the fix:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -m pytest tests/test_split.py -q -k \\\"bigquery_procedure or with_function_begin\\\" -v 2>&1 | tail -10\"}"
+     },
+     "id": "zXlovyhIMORdds4k82kZm0i21wlL718F"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "============================= test session starts ==============================\nplatform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nconfigfile: pyproject.toml\ncollected 42 items / 39 deselected / 3 selected\n\ntests/test_split.py ...                                                  [100%]\n\n======================= 3 passed, 39 deselected in 0.04s =======================\n\n[exit code 0]"
+  },
+  {
+   "turn": 47,
+   "content": "All 3 new tests pass with the fix. Let me do a final review of my complete diff:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && git diff\"}"
+     },
+     "id": "BvTsVW0m9fXnlXG1MujJikMi0nDK9gSP"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "diff --git a/sqlparse/engine/statement_splitter.py b/sqlparse/engine/statement_splitter.py\nindex 6c69d30..43e19c4 100644\n--- a/sqlparse/engine/statement_splitter.py\n+++ b/sqlparse/engine/statement_splitter.py\n@@ -25,6 +25,15 @@ class StatementSplitter:\n         self.tokens = []\n         self.level = 0\n \n+    def _has_content(self):\n+        \"\"\"Whether the current statement already holds a non-whitespace token.\n+\n+        Used to distinguish a block-opening ``BEGIN`` (which follows other\n+        tokens, e.g. ``CREATE ... BEGIN``) from a transaction control\n+        ``BEGIN`` that starts a statement on its own (e.g. ``BEGIN;``).\n+        \"\"\"\n+        return any(not t.is_whitespace for t in self.tokens)\n+\n     def _change_splitlevel(self, ttype, value):\n         \"\"\"Get the new split level (increase, decrease or remain equal)\"\"\"\n \n@@ -54,8 +63,15 @@ class StatementSplitter:\n \n         if unified == 'BEGIN':\n             self._begin_depth += 1\n-            if self._is_create:\n-                # FIXME(andi): This makes no sense.  ## this comment neither\n+            # A standalone ``BEGIN`` that starts a statement is a transaction\n+            # control statement (e.g. ``BEGIN;`` ... ``COMMIT;``) and must not\n+            # change the split level, so that the semicolons within it still\n+            # separate statements.\n+            # Any other ``BEGIN`` opens a block (e.g. the body of a\n+            # ``CREATE ... PROCEDURE/TRIGGER/FUNCTION`` or a MySQL\n+            # ``WITH FUNCTION ... BEGIN ... END``), so semicolons inside the\n+            # block do not end the statement.\n+            if self._is_create or self._has_content():\n                 return 1\n             return 0\n \ndiff --git a/tests/test_split.py b/tests/test_split.py\nindex 557f313..aed21f7 100644\n--- a/tests/test_split.py\n+++ b/tests/test_split.py\n@@ -222,3 +222,51 @@ EXECUTE TASK t1;\"\"\"\n     assert len(stmts) == 2\n     assert 'CREATE TASK' in stmts[0]\n     assert 'EXECUTE TASK' in stmts[1]\n+\n+\n+def test_split_bigquery_procedure():\n+    # Semicolons inside a CREATE PROCEDURE ... BEGIN ... END body must not\n+    # end the statement.\n+    sql = \"\"\"CREATE OR REPLACE PROCEDURE mydataset.create_customer()\n+BEGIN\n+  DECLARE id STRING;\n+  SET id = GENERATE_UUID();\n+  INSERT INTO mydataset.customers (customer_id)\n+    VALUES(id);\n+  SELECT FORMAT(\"Created customer %s\", id);\n+END;\"\"\"\n+    stmts = sqlparse.split(sql)\n+    assert len(stmts) == 1\n+    assert stmts[0].strip() == sql\n+\n+\n+def test_split_with_function_begin_end():\n+    # A MySQL-style ``WITH FUNCTION ... BEGIN ... END`` is a single statement\n+    # and semicolons inside its body must not split it.\n+    sql = \"\"\"WITH FUNCTION f(x INT)\n+BEGIN\n+  SET @y = x + 1;\n+  RETURN @y;\n+END;\n+SELECT f(1);\"\"\"\n+    stmts = sqlparse.split(sql)\n+    assert len(stmts) == 2\n+    assert stmts[0].startswith('WITH FUNCTION')\n+    assert 'BEGIN' in stmts[0]\n+    assert 'END' in stmts[0]\n+    assert stmts[1] == 'SELECT f(1);'\n+\n+\n+def test_split_with_function_begin_end_select():\n+    # ``WITH FUNCTION ... BEGIN ... END SELECT ...`` (no semicolon after END)\n+    # stays a single statement.\n+    sql = \"\"\"WITH FUNCTION f(x INT)\n+BEGIN\n+  DECLARE y INT DEFAULT 0;\n+  SET y = x + 1;\n+  RETURN y;\n+END\n+SELECT f(1);\"\"\"\n+    stmts = sqlparse.split(sql)\n+    assert len(stmts) == 1\n+    assert stmts[0].strip() == sql\n\n[exit code 0]"
+  },
+  {
+   "turn": 48,
+   "content": "The diff is focused and clean. Let me run the complete test suite one final time to confirm everything is green:",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && python -m pytest tests/ 2>&1 | tail -5\"}"
+     },
+     "id": "iUoKfdJcgNZIliY9v5a2wfPEeK8f46QO"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "tests/test_tokenize.py ................................................. [ 96%]\n............                                                             [ 99%]\ntests/test_utils.py ....                                                 [100%]\n\n================== 478 passed, 2 xfailed, 1 xpassed in 1.16s ===================\n\n[exit code 0]"
+  },
+  {
+   "turn": 49,
+   "content": "All tests pass. Let me provide a summary of the fix.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "type": "function",
+     "function": {
+      "name": "finish",
+      "arguments": "{\"status\":\"done\",\"summary\":\"## Problem\\n\\n`sqlparse.split()` cut MySQL-style `WITH FUNCTION ... BEGIN ... END` queries into pieces at every semicolon inside the body, instead of keeping them as one statement. (The BigQuery `CREATE PROCEDURE ... BEGIN ... END` example from the report already worked, so the truly broken case was the `WITH FUNCTION` variant.)\\n\\n## Root cause\\n\\nIn `sqlparse/engine/statement_splitter.py`, the `_change_splitlevel` method decides whether a `BEGIN` token opens a block (raising the split level so inner `;` don't split) or is a standalone transaction tag (leaving the level unchanged). The decision was gated purely on `self._is_create`, which is only set when a `T.Keyword.DDL` token starting with `CREATE` is seen. `WITH` (`T.Keyword.CTE`) and `FUNCTION` (`T.Keyword`) never set `_is_create`, so their `BEGIN` returned 0, leaving the level at 0 and causing every inner `;` to split the statement.\\n\\n## Fix\\n\\nI changed the `BEGIN` handling to treat a `BEGIN` as a block opener unless it is the first meaningful token of a statement (i.e. a transaction control `BEGIN;`). This correctly handles block bodies regardless of whether they were preceded by `CREATE`:\\n\\n- `BEGIN` opens a block (return +1) when `self._is_create` is True **or** the current statement already holds a non-whitespace token (added helper `_has_content()`).\\n- A standalone `BEGIN` (empty statement so far) remains a transaction tag (return 0), so `BEGIN; UPDATE ...; COMMIT;` still splits into 3 statements.\\n\\nThe `END` handler already always returns \u22121, so it balances the block cleanly, and all the other `_is_create`-based logic (DECLARE, IF/FOR/WHILE/CASE control flow) is untouched.\\n\\n## Verification\\n\\n- Reproduced the bug and confirmed both reported cases (BigQuery procedure and `WITH FUNCTION ... BEGIN ... END`) now behave correctly.\\n- Added 3 regression tests to `tests/test_split.py` (`test_split_bigquery_procedure`, `test_split_with_function_begin_end`, `test_split_with_function_begin_end_select`). The two `WITH FUNCTION` tests fail on the original code and pass with the fix, proving they exercise the bug.\\n- Full suite: `478 passed, 2 xfailed, 1 xpassed` \u2014 identical pre-existing xfails, no regressions. Existing behaviors (transaction `BEGIN` tag, `CREATE TRIGGER/FUNCTION` blocks, GO splitter, `strip_semicolon`, nested CASE/DECLARE) all still pass.\\n\\nFiles changed: `sqlparse/engine/statement_splitter.py` (fix) and `tests/test_split.py` (new tests).\"}"
+     },
+     "id": "butfUkDgYYUGCklSHxrqx2Zw4N7dAEk2"
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "finish",
+   "result": "ok"
+  }
+ ]
+}
