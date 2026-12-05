@@ -142,6 +142,11 @@ context, `-ub 1024`, MTP; empty n=2, 123,903 tokens of depth n=1
   and is not bandwidth-bound: without MTP, 59.8 tok/s is ~150 GB/s of the cards' ~640 GB/s each. The per-layer
   exchange between the cards costs about what it saves, and prefill loses 10%.
 - **Longer drafts with a confidence cutoff are slower**: depth 2 stays best.
+- **Vulkan (RADV) is no faster** (2026-12-05, build 13038, same tree and preset flags, `vulkan-screen/`): 90.7 tok/s
+  empty against ROCm's 106.1 (-14%), 73.2 at 124K against 71.1 (+3%, one run), prefill at depth 2,304 against
+  2,262. The router stays on ROCm. RADV moved ~0.9 GB of the 9070 XT's allocations into GTT; free RAM never fell
+  below 25.8 GB. The `lsfg-vk` frame-generation layer installed for games prints config errors into every Vulkan
+  process; `DISABLE_LSFGVK=1` silences it.
 - Not tried: lenient draft acceptance (+10-17% on the 27B) changes 1-6% of output tokens, so it fails the "no
   quality loss" bar; the drafter vocabulary shortlist needs upstream PR #31031, not in this build; the RDNA fork
   predates Qwen4.
