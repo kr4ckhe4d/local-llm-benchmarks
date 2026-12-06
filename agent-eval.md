@@ -173,6 +173,12 @@ so the first run was greedy. It was repeated with the baseline's settings sent i
 * **Time:** 90.8 min for 63 runs sampled, 101 for llama.cpp. YASAKANI's drafter runs only greedy, so sampled it
   generates at ~126 tok/s, not 187.
 
+**Qwen3.8-27B on YASAKANI** (max-quality, 14.6 GiB, shipped HIP build, same sampling as the llama.cpp run, its drafter
+working while sampling): **37/63 (59%)**, 9/21 tasks every run, 5 false claims, real repos 12/33, synthetic 25/30, 27
+turn limits, 60 s a run (63 min for all, against 139 for llama.cpp Qwen3.8 Q6 at 42/63). Five fewer passes is inside
+the noise but all on the real repos; [yasakani.md](yasakani.md) has the table.
+[`results/yasakani-qwen3.8-27B-maxq-hip/`](benchmarks/agent-eval/results/yasakani-qwen3.8-27B-maxq-hip/summary.txt).
+
 Results: [`results/yasakani-qwen4-maxq-hip-t1/`](benchmarks/agent-eval/results/yasakani-qwen4-maxq-hip-t1/summary.txt),
 greedy: [`results/yasakani-qwen4-maxq-hip/`](benchmarks/agent-eval/results/yasakani-qwen4-maxq-hip/summary.txt).
 

@@ -64,8 +64,26 @@ Same 4 prompts (`explain`, `code`, `story`, `proof`), 512 tokens, greedy, thinki
 3.2-3.7 times llama.cpp's speed on the same card, at lower precision than Q8_0. The edit tasks of `yasakani bench
 --edit`, where the drafter copies long unchanged spans, run at 363-450 tok/s (15.4-15.8 tokens a pass). The bench's
 `--no-draft` did not switch the drafter off in 0.6.5 (identical tokens per pass), so there is no YASAKANI number
-without a drafter for Qwen3.8. The agent-eval of YASAKANI Qwen3.8 was prepared
-([`run-agent-eval.sh`](benchmarks/yasakani/run-agent-eval.sh)) but not run.
+without a drafter for Qwen3.8.
+
+**The speed costs some quality.** The max-quality file is 14.6 GiB against 28.6 GB for Q8_0: YASAKANI's own KL
+against BF16 (RTX 5090, 20 windows of thinking text) is 0.0040 for max-quality and 0.0122 for the quality tier, the level of
+Unsloth UD-Q4_K_XL (0.0041) and of a 3-bit GGUF; Q8_0 is far closer. Against a Q4 GGUF of the same fidelity
+llama.cpp would be faster than the Q8_0 above, so the fair lead is smaller than 3.2x.
+
+[agent-eval](agent-eval.md) of max-quality, 2026-12-06, sampled as the llama.cpp run (temperature 1.0, top-p 0.95,
+top-k 20, also YASAKANI's default; SHEAD drafts while sampling), thinking off, 128K, shipped HIP build
+([script](benchmarks/yasakani/run-agent-eval-qwen38.sh)):
+
+| | runs pass | tasks 3/3 | false claims | correct when "done" | synthetic / real | turn limit | wall / run | all 63 runs |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| llama.cpp Qwen3.8 UD-Q6_K, layer split | 42/63 (67%) | 11/21 | 4 | 37/41 | 26/30 / 16/33 | 22 | 132 s | 139 min |
+| llama.cpp Huihui-Qwen3.8 UD-Q6_K_XL | 42/63 (67%) | 10/21 | 6 | 39/45 | 24/30 / 18/33 | 17 | 135 s | 142 min |
+| **YASAKANI Qwen3.8 max-quality** | **37/63 (59%)** | 9/21 | 5 | 31/36 | 25/30 / **12/33** | 27 | **60 s** | **63 min** |
+
+Five passes fewer, inside this eval's noise (about 6 of 63) but all of it on the real repositories (12/33 against
+16-18), with more runs out of turns (27 against 17-22). It finished in under half the time. Read it as "probably a
+little worse than Q6, as the KL suggests", not as proven; the Qwen4 file, by contrast, was level with llama.cpp's Q6.
 
 ## The Qwen4 port
 
@@ -214,6 +232,6 @@ Traced with an `LD_PRELOAD` roctracer tool ([`ktrace-m1.txt`](benchmarks/yasakan
 * One card: YASAKANI runs one GPU per model, so the RX 9070 XT sits idle (llama.cpp's Q6 uses both).
 * With the drafter on, output is not bit-reproducible: the M=8 verify path sums with float atomics, and the model
   turns 1e-7 differences into different tokens within 30-80 tokens. Without the drafter, decode is deterministic.
-* Vision, the Qwen3.8 agent-eval, and KL divergence against BF16 were not measured. The ports are not upstream.
+* Vision and KL divergence against BF16 were not measured here (the KL figures above are YASAKANI's). The ports are not upstream.
 * Where the remaining speed is: [`docs/hip-roadmap.md`](https://github.com/kr4ckhe4d/yasakani/blob/hip-qwen4/docs/hip-roadmap.md) (decode is at 61-65% of the 3.03 GB-per-token bandwidth ceiling; a drafted verify pass costs 2.4x a
   single-token step, about 4 ms of it in four kernel groups).
