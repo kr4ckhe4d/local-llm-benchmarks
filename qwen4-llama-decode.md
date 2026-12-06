@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 81.1 tok/s (+21.0%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups). Router preset with MTP 93.4 -> 104.2 tok/s (+11.6%). Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 82.4 tok/s (+23.0%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%). Router preset with MTP 93.4 -> 105.9 tok/s (+13.4%). Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Why
 
@@ -298,6 +298,26 @@ The gain holds at every depth, about 1 ms a step. The spread from +4.7% to +12.5
 two builds' greedy texts differ, so the drafter's hit rate differs per prompt (73.8% against 81.8% empty, and the
 branch still wins). Prefill is unchanged (the fusions only take passes of 1-3 tokens). Against the 2026-12-04 sweep
 in [qwen4-35B-A3B.md](qwen4-35B-A3B.md) (q8_0 KV), f16 KV alone gave 101.7 -> 106.0 empty and 61.4 -> 71.2 at 124K.
+
+### 2026-12-06: step 5, reuse the q8_1 copy of a matmul input: +1.8%
+
+The trace showed each `mul_mat_vec_q` quantizing its own input even when the previous matmul read the same tensor:
+every layer quantizes its FFN input twice (routed experts, then the shared expert), and attention layers quantize the
+same input for k and v. Commit `b2082ae38` keeps the q8_1 copies in a small per-device cache (8 slots of 256 KB,
+allocated before any HIP graph capture) for one graph compute. The key is data pointer, type, shape, strides and
+stream. A slot is dropped when any node writes memory overlapping its input, and the cache is cleared at the start of
+each graph evaluation. `GGML_CUDA_Q8_1_CACHE=0` turns it off.
+
+* 293 -> 203 quantize launches a token ([`seq-q8cache.log`](benchmarks/qwen4-decode/seq-q8cache.log)); 1,763 -> 1,673 launches.
+* Bit-identical output: KLD 0.000000 and the same top token 100% against the cache off, at `-ub 1` and `-ub 3`
+  ([`kld-q8cache.log`](benchmarks/qwen4-decode/kld-q8cache.log)); the same 303/415 drafts on the proof prompt.
+* llama-bench ([`ab-q8cache.log`](benchmarks/qwen4-decode/ab-q8cache.log)): tg256 81.0 / 81.0 -> **82.5 / 82.4**,
+  pp3 175.7 / 175.4 -> **178.4 / 177.9**.
+* Router preset with MTP ([`mtp-q8cache.log`](benchmarks/qwen4-decode/mtp-q8cache.log)): 104.5 / 104.6 -> **105.9 / 105.9 tok/s**.
+* test-backend-ops: MUL_MAT_ID 1099/1099; MUL_MAT 2844/2845, the one failure (f16 x f32, n = 2,105,344) is the same
+  with the cache off and on the router build.
+
+Next: the up kernel's bandwidth, and the ~150 `k_bin_bcast` launches a token (0.9 ms with their gaps).
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
