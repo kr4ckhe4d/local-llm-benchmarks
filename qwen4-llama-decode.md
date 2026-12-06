@@ -1,14 +1,14 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 98.2 tok/s (+46.6%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%). Router preset with MTP 93.4 -> 121.3 tok/s (+29.9%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 99.3 tok/s (+48.2%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP). Router preset with MTP 93.4 -> 121.9 tok/s (+30.5%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
 Every speed is tok/s, from an A/B on the same build (old path against new path, alternating runs).
 **Plain** = `llama-bench` tg256 on the R9700 alone, no drafter. **MTP** = the daily 128K router preset (both cards,
 MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 98.2
-(+46.6%)**, MTP **93.4 -> 121.3 (+29.9%)**. Launches a decode token: **2,403 -> 1,123 (-53%)**; a 3-token
-verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,234**.
+(+48.2%)**, MTP **93.4 -> 121.9 (+30.5%)**. Launches a decode token: **2,403 -> 1,043 (-57%)**; a 3-token
+verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,154**.
 
 | step | problem | solution | plain | MTP | launches a token | output |
 |---|---|---|---:|---:|---:|---|
@@ -25,6 +25,7 @@ verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,234**.
 | 11 | step 1's `small_k` also caught rows that take a warp 2-4 passes: expert gate+up 25.1 -> 31.6 µs, shared-expert down 5.2 -> 12.1 µs | `small_k` only where one warp covers the row in one pass | 90.3 -> 95.5 **+5.8%** | 117.1 -> 117.0 (0) | 1,233 | bit-identical |
 | 12 | each attention layer's indexer-key cache update (write the raw key, average the 4 pool members, scale, norm, rope, write the pooled key) was 12 launches of 1-2 µs | one 128-thread kernel for the whole chain, rotation rounded as `rope_multi` + `set_rows` round it | 95.5 -> 98.2 **+2.8%** | 116.9 -> 119.4 **+2.1%** | 1,123 | bit-identical |
 | 13 | in 3-token verify passes the shared expert ran gate, up and GLU as 3 kernels (the fused path allowed 1 column), and quantized its input again because the q8_1 cache key compared shapes (`[2048, 3]` vs the routed experts' `[2048, 1, 3]`) | fused gate+up+GLU at 2-4 columns; cache slots match by first byte, row length, row count and row stride | 98.4 -> 98.3 (0; pp3 201.7 -> 205.2, **+1.7%**) | 119.5 -> 121.3 **+1.5%** | 1,123 (3-token pass: -78 fusion, -39 cache, to 1,234) | bit-identical |
+| 14 | every MoE layer quantized the GLU output of both expert kinds in its own `quantize_q8_1` before the down matmul: 80 launches a token and 80 a 3-token pass | the gate+up kernel writes that q8_1 copy: each stored row is counted into its 32-row group, the warp that completes a group quantizes it | 98.2 -> 99.3 **+1.1%** (pp3 205.3 -> 206.5, +0.6%) | 121.3 -> 121.9 **+0.5%** | 1,043 (3-token pass 1,154) | bit-identical |
 
 What was done in each step, in short (details in the log below):
 
@@ -73,6 +74,12 @@ What was done in each step, in short (details in the log below):
     still ran gate matmul, up matmul, GLU and a second quantize of its input. *Solution:* the existing fused
     gate+up+GLU `mul_mat_vec_q` already loops over columns; only the host limited it to one. The q8_1 cache now treats
     two views as the same input when their rows sit at the same addresses. *Done:* -117 launches a 3-token pass.
+14. **Down-matmul input.** *Problem:* 80 `quantize_q8_1` launches a token between the gate+up and down matmuls. A
+    q8_1 group is 32 output rows, which many blocks compute, so no block can quantize alone. *Solution:* completion
+    counters: after storing, each lane fences and adds 1 to its group's counter; the warp that sees 31 reads the group
+    back and quantizes it into the down matmul's q8_1 cache slot. *Done:* the launches go, but the chain (store,
+    fence, atomic, fence, reload) adds 0.6-2.3 µs to each gate+up kernel, so the net is smaller than the launch count
+    suggests.
 
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
 `-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
@@ -676,6 +683,41 @@ so a slot now also matches a view with the same first byte, row length, row coun
 
 Next: the routed experts' down input (`quantize_q8_1` after the gate+up `mul_mat_vec_q_moe`, 40 a pass), the
 attention output gate, and the GDN state copies of the server's verify graph.
+
+### 2026-12-06: step 14, the gate+up kernel writes the down matmul's q8_1 input: +1.1%, +0.5% with MTP
+
+After step 13, 93 of a token's launches were still `quantize_q8_1`, 80 of them on the GLU output of the routed and
+the shared expert, right before their down matmuls. Steps 9 and 10 wrote such copies from kernels where one block
+holds a whole 32-value group. Here a group is 32 output rows of the gate+up `mul_mat_vec_q` (1-2 rows a block, or 2
+rows a warp in `mul_mat_vec_q_moe`), so the group is complete only when 16-32 blocks are done.
+
+Commit `de2d3e5ae`: each lane that stored a row runs `__threadfence()` and `atomicAdd(counter[group], 1)`; the lane
+that gets 31 back marks the group, and its warp reads the 32 values with device-scope loads, rounds them as
+`quantize_q8_1` does (warp max, `roundf(x/d)`, warp sum) into a q8_1 cache slot reserved for the down matmul, and puts
+the counter back to 0. The 16K counters sit with the q8_1 cache and every kernel leaves them at 0. The slot is found
+with step 10's consumer scan (now up to 64 rows: 8 experts x up to 8 tokens). `GGML_CUDA_MMVQ_Q8_OUT=0` turns it off.
+
+* Launches: a token 1,123 -> **1,043**, a 3-token pass 1,234 -> **1,154**; 13 `quantize_q8_1` left a token
+  ([`seq-q8out.log`](benchmarks/qwen4-decode/seq-q8out.log), [`seq-pp3-q8out.log`](benchmarks/qwen4-decode/seq-pp3-q8out.log)).
+* The cost: per call, routed gate+up 24.7 -> 25.6 µs at 1 token and 63.4 -> 64.7 µs at 3; shared gate+up 5.7 -> 6.3
+  µs at 1 column and 7.9 -> 10.2 µs at 3. Over a 3-token pass the kernel time is unchanged (12.32 ms both) and the
+  launch gaps drop by ~225 µs. Issuing all columns' atomics after one fence did not shorten the 3-column kernel: the
+  chain store -> fence -> atomic -> fence -> reload -> store is the cost.
+* llama-bench against the step 13 build ([`abbin-q8out.log`](benchmarks/qwen4-decode/abbin-q8out.log)): tg256 98.3 /
+  98.2 -> **99.3 / 99.3**; pp3 205.6 / 205.1 -> 206.6 / 206.4. The switch alone ([`ab-q8out.log`](benchmarks/qwen4-decode/ab-q8out.log))
+  showed more (97.8 -> 99.2), but its off arm ran below the step 13 build; the build-to-build number is the one to use.
+* Router preset with MTP ([`mtp-q8out.log`](benchmarks/qwen4-decode/mtp-q8out.log)): 121.3 / 121.3 -> **121.9 / 121.9**,
+  drafts 303/415 in both.
+* Bit-identical: KLD 0.000000 at `-ub 1` and `-ub 3`, 512 x 8 chunks ([`kld-q8out.log`](benchmarks/qwen4-decode/kld-q8out.log))
+  and 4096 x 1 ([`kld-q8out-4k.log`](benchmarks/qwen4-decode/kld-q8out-4k.log)); server greedy text identical
+  ([`text-q8out.log`](benchmarks/qwen4-decode/text-q8out.log)); test-backend-ops `FFN_Q8_HANDOFF` 30/30 (gate, up,
+  GLU and a down matmul; MUL_MAT and MUL_MAT_ID; Q8_0, Q6_K, Q4_K; 1-5 columns), MUL_MAT_FUSION 1618/1618, MUL_MAT_ID
+  1099/1099.
+* The live router serves it: 122.1 tok/s through :8090, `thinking-check.py` all rows as expected.
+
+Next: the attention output gate, and the GDN state handling of the server's verify graph (traced from llama-server,
+not llama-bench, whose `-p 3` starts from an empty state).
+
 
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
