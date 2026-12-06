@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 102.1 tok/s (+52.4%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP), the mix's down kernel on all CUs at 1 token (+1.1%; MTP unchanged). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 102.1 tok/s (+52.4%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP), the mix's down kernel on all CUs at 1 token (+1.1%; MTP unchanged). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%) from this branch, 125.9 after the 2026-12-06 rebase onto upstream's MTP fixes. The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
@@ -988,6 +988,23 @@ uses 65 blocks of 512 threads (4 rows, still 4 warps a row, so every sum is the 
 
 Next: the shared expert's small matmuls (gate+up 2.2 MB in 6.3 µs, down 1.1 MB in 5.4 µs), the 3-token down kernel
 (10.9 µs, 1024 / 8), the attention output gate.
+
+### 2026-12-06: rebased onto upstream 527b67126: MTP preset 123.0 -> 125.9 from upstream's MTP fixes
+
+The fork's master was synced to upstream 527b67126 (29 commits after e339c7d31, among them `0a069810e` "qwen4exp:
+normalize the MTP hidden input over the full hc*n_embd width" and `a105b1924` "MTP eh_proj as one matmul over all
+streams and tokens"). `inkling2-strata-ideas`, the LOCAL thinking commit and the Qwen4 decode commits rebased onto it
+without conflicts (router and qwen4-decode now `7badf0e06`, build 13085).
+
+* Every fusion still fires: a token 965 launches, a 3-token pass 1,076, the same kernel list as before the rebase
+  ([`seq-rebase.log`](benchmarks/qwen4-decode/seq-rebase.log), [`seq-pp3-rebase.log`](benchmarks/qwen4-decode/seq-pp3-rebase.log)).
+  test-backend-ops: every Qwen4/DSV4 fusion case and MUL_MAT_FUSION 1618/1618 pass.
+* Main-model output unchanged: KLD 0.000000 and 100% same top token, old build against new, at `-ub 1` and `-ub 512`
+  ([`kld-rebase.log`](benchmarks/qwen4-decode/kld-rebase.log)). llama-bench ([`abbin-rebase.log`](benchmarks/qwen4-decode/abbin-rebase.log)):
+  tg256 102.2 / 102.2, pp3 209.0 / 208.9, both unchanged.
+* Router preset with MTP ([`mtp-rebase.log`](benchmarks/qwen4-decode/mtp-rebase.log)): 122.1 / 123.0 -> **124.2 / 125.9**;
+  drafts accepted 303/415 (73.0%) -> **313/395 (79.2%)**: upstream's MTP head fixes, not this branch.
+* The live router serves it: 125.9 tok/s through :8090, `thinking-check.py` all rows as expected.
 
 
 
