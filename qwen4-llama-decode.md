@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 80.2 tok/s (+19.7%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+7.6%). Router preset with MTP 93.4 -> 101.8 tok/s (+9.0%).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 81.1 tok/s (+21.0%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups). Router preset with MTP 93.4 -> 104.2 tok/s (+11.6%). Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Why
 
@@ -209,7 +209,76 @@ the weights arrive while the norm is computed.
   the unquantized model. It also clears steps 1 and 3: step 1 is bit-identical at one token, and step 3's verify
   path is no worse than the router build's own (7.055 against 7.065).
 
-Next: the 3-token down kernel, and the up kernel's bandwidth (2.2 MB in 6.7 µs, ~330 GB/s).
+### 2026-12-06: the 3-token down kernel: 33 blocks of 1024 threads
+
+At 3 tokens a pass (the MTP verify) the down kernel took 14.6 µs cache-warm against 7.1 at one token. Each of its
+130 blocks read all of x and gamma (3 x 32 KB + 32 KB) to normalize before its 2 rows, so L2 traffic grew with
+the token count. Commit `c7d15a3e0` runs 33 blocks of 1024 threads, 8 rows each: 4x less L2 traffic, the same
+registers per thread.
+
+* Cache-warm: down 7.1 -> 5.2 µs at one token, 14.6 -> 8.0 µs at three.
+* llama-bench ([`ab-hc-mix-1024.log`](benchmarks/qwen4-decode/ab-hc-mix-1024.log)): pp3 **171.8 / 171.6 -> 176.2 / 176.2**,
+  tg256 80.1 -> 80.7.
+* Router preset with MTP ([`mtp-hc-mix-1024.log`](benchmarks/qwen4-decode/mtp-hc-mix-1024.log)): **102.4 / 102.9 tok/s**.
+
+### 2026-12-06: is the fused path's output worse? Against a Q8_0 reference: only by the q8_1 rounding
+
+Step 4's table could not say which path is closer to the real model, so the reference here is Qwen4-35B-A3B Q8_0
+on both GPUs (downloaded, used, deleted). Same text, `-c 512`, 16 chunks; every Q6 run is on the R9700
+([`kld-q8ref.log`](benchmarks/qwen4-decode/kld-q8ref.log)):
+
+| Q6 path | PPL | mean KLD vs Q8_0 | same top token |
+|---|---:|---:|---:|
+| Q8_0 itself | 7.816 | | |
+| unfused, 512 tokens a pass | 7.806 | 0.0258 | 93.7% |
+| unfused, 1 token a pass | 7.767 | 0.0253 | 94.1% |
+| unfused, 3 tokens a pass | 7.832 | 0.0252 | 93.8% |
+| fused f32 activations, 1 token | 7.823 | 0.0279 | 93.5% |
+| fused f32 activations, 3 tokens | 7.812 | 0.0280 | 92.9% |
+| fused, q8_1 rounding emulated, 1 token ([log](benchmarks/qwen4-decode/kld-q8ref-q8emu.log)) | 7.852 | 0.0248 | 94.0% |
+| **fused int8 (commit `5f98bb9b2`), 1 token** | **7.831** | **0.0249** | **94.0%** |
+| **fused int8, 3 tokens** | **7.803** | **0.0253** | **94.1%** |
+
+The f32 path was further from Q8_0 (+0.0026 KLD), and rounding its activations as `quantize_q8_1` does closed the
+gap exactly. Keeping more precision made it worse, not better: the Q6 weights were quantized and tested against a
+graph that rounds these activations, and this model amplifies any change of rounding (the ~0.025 floor above).
+Matching the unfused arithmetic is the target, not f32.
+
+### 2026-12-06: the mix kernels with q8_1-rounded activations and int8 dot products
+
+Commit `5f98bb9b2` keeps the activations as q8_1 does (int8 and an f16-rounded scale per 32 values) and uses dp4a in
+both kernels. gamma*x is rounded, which gives the same int8 as rounding the normalized stream because 1/rms is one
+factor per stream, so the normalization still happens per block in the dot product.
+
+The first int8 version was slower (3-token down 8.0 -> 14.1 µs). Three causes, found from the disassembly and by
+switching parts off:
+
+* **Branches around loads.** With `if (row < nrows) wp = load(...)` the compiler waited for each weight load inside
+  its branch (`s_wait_loadcnt` after each of the 8). The padding rows now load a valid row and drop the result: the
+  8 loads go out together. The up kernel had the same problem; making `n_lo` a template parameter and the loads
+  unconditional took it 4.2 -> 3.5 µs at one token.
+* **Rounding spread across lanes.** The 32 values of a q8 group sat in the 32 lanes of a warp, so each group needed a
+  5-step shuffle reduction for its max: 24 of them per thread at 3 tokens. Batching them so their latencies
+  overlapped made it worse (18 µs, register pressure). One group per thread instead: 32 consecutive values as
+  float4, the max in registers, 32 int8 stored as two 16-byte writes.
+* Per-stream sums of squares now go through a small shared array in a fixed order, not warp shuffles.
+
+| cache-warm | down, 1 token | down, 3 tokens | up, 1 token | up, 3 tokens |
+|---|---:|---:|---:|---:|
+| f32 activations (`c7d15a3e0`) | 5.3 µs | 7.8 µs | 4.4 µs | 5.6 µs |
+| int8, first version | 6.4 µs | 14.1 µs | 4.1 µs | 5.9 µs |
+| **int8 (`5f98bb9b2`)** | **5.1 µs** | **8.4 µs** | **3.3 µs** | **5.4 µs** |
+
+* Correctness: `test_qwen4_hc_mix` error vs the CPU 1e-7 .. 5e-6 (was up to 1e-4); 26/26 hc_pre and 19/19 hc_post
+  tests pass.
+* llama-bench ([`ab-hc-mix-int8.log`](benchmarks/qwen4-decode/ab-hc-mix-int8.log), unfused -> fused): tg256 74.0 / 74.4
+  -> **81.1 / 81.0**, pp3 163.3 / 164.6 -> **176.0 / 176.1**.
+* Router preset with MTP ([`mtp-hc-mix-int8.log`](benchmarks/qwen4-decode/mtp-hc-mix-int8.log)): **103.9 / 104.5 tok/s**;
+  drafts accepted 303 of 415 on the proof prompt (router build: 302 of 418).
+* Quality: the int8 rows in the table above.
+
+Next: the up kernel's bandwidth (2.2 MB in 3.3 µs is ~670 GB/s cache-warm; from VRAM in the real run it is
+slower), and the 453 `quantize_q8_1` launches a token left in the rest of the graph.
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list

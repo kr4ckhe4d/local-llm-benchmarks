@@ -10,7 +10,7 @@ export HIP_VISIBLE_DEVICES=1
 trap 'kill $MW 2>/dev/null; curl -sf -m3 http://127.0.0.1:8090/health >/dev/null || $REPO/switch-model.sh router nothink >/dev/null 2>&1; echo "== done $(date -u +%T)"' EXIT
 $REPO/switch-model.sh stop >/dev/null; sleep 3
 (cd $BIN/../.. && git log -1 --format='llama.cpp %h %s' | cut -c1-90; git diff --stat | tail -1)
-for v in 0 1 0 1; do
+for v in ${VALS:-0 1 0 1}; do
   echo "== $SW=$v"
-  env $SW=$v $BIN/llama-bench -m $M -lm dio -lzm on -ngl 99 -ot per_layer_token_embd=CPU -fa 1 -ctk f16 -ctv f16 -p 0 -n 256 -r 3 -o md 2>&1 | grep -E "tg256"
+  env $SW=$v $BIN/llama-bench -m $M -lm dio -lzm on -ngl 99 -ot per_layer_token_embd=CPU -fa 1 -ctk f16 -ctv f16 ${BENCH:--p 0 -n 256} -r 3 -o md 2>&1 | grep -E "tg256|pp3"
 done
