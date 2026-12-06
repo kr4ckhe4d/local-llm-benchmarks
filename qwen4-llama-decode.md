@@ -1,13 +1,13 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 87.9 tok/s (+31.2%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP). Router preset with MTP 93.4 -> 114.4 tok/s (+22.5%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 89.3 tok/s (+33.2%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP). Router preset with MTP 93.4 -> 116.0 tok/s (+24.2%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
 Every speed is tok/s, from an A/B on the same build (old path against new path, alternating runs).
 **Plain** = `llama-bench` tg256 on the R9700 alone, no drafter. **MTP** = the daily 128K router preset (both cards,
-MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 87.9
-(+31.2%)**, MTP **93.4 -> 114.4 (+22.5%)**. Launches a decode token: **2,403 -> 1,373 (-43%)**.
+MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 89.3
+(+33.2%)**, MTP **93.4 -> 116.0 (+24.2%)**. Launches a decode token: **2,403 -> 1,313 (-45%)**.
 
 | step | problem | solution | plain | MTP | launches a token | output |
 |---|---|---|---:|---:|---:|---|
@@ -19,6 +19,7 @@ MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to 
 | 6 | the shared expert's gate (matmul, sigmoid, mul, add) was 4 small kernels a layer | one kernel repeating each op's arithmetic | 82.2 -> 84.4 **+2.6%** | 105.7 -> 107.7 **+1.9%** | 1,553 | bit-identical |
 | 7 | the GDN layer inputs (q norm, k norm, alpha/beta gate) were 5 small kernels a layer | two kernels: the q/k norms, then add + softplus*A + sigmoid | 84.3 -> 86.0 **+2.0%** | 107.5 -> 109.8 **+2.1%** | 1,463 | bit-identical |
 | 8 | the GDN convolution step was 4 launches in plain decode and 5 in the MTP server's rollback graph | one kernel: window in registers, conv + silu, state update, q/k norms; both graph forms | 85.9 -> 87.9 **+2.3%** | 109.8 -> 114.4 **+4.1%** | 1,373 | bit-identical |
+| 9 | the GDN layer end (norm*w, sigmoid gate, then ssm_out's own quantize) was 3 launches a layer | one kernel that also writes ssm_out's q8_1 input into the step 5 cache | 87.8 -> 89.3 **+1.6%** | 113.8 -> 116.1 **+2.0%** | 1,313 | bit-identical |
 
 What was done in each step, in short (details in the log below):
 
@@ -46,6 +47,10 @@ What was done in each step, in short (details in the log below):
    *Solution:* one kernel for both forms, launched after the in-between state copies have run, reading the history
    from the persistent cache. *Done:* found with server-side logging; checked with KLD and a greedy-text compare of
    the server preset.
+9. **GDN output.** *Problem:* `rms_norm`*w, the sigmoid gate and the `quantize_q8_1` before `ssm_out`, 3 launches in
+   each of 30 layers. *Solution:* one warp per 128-wide row does all three; the q8_1 copy goes into a q8_1 cache slot
+   that the matmul then finds. *Done:* the cache got a reserve/commit pair, because the graph loop drops any slot
+   whose input a fused kernel writes, and that would include the slot this kernel just filled.
 
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
 `-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
@@ -464,8 +469,40 @@ Two things only showed up once it was measured:
 The MTP preset gains more than plain decode: the rollback form saves 4 launches a layer, not 3, and every verify
 pass carries 3 tokens.
 
-Next: the GDN layer's end (`rms_norm`*w and the sigmoid gate after `gated_delta_net`, 2 launches), the small kernels
-before the attention layers' indexer, and the up kernel's bandwidth.
+### 2026-12-06: step 9, the GDN layer's gated norm with ssm_out's q8_1 input: +1.6%, +2.0% with MTP
+
+After `gated_delta_net` each GDN layer runs `build_norm_gated`, `MUL(MUL(RMS_NORM(x), w), SIGMOID(z))`, as two
+kernels (`rms_norm_f32` with the multiply, `unary_gated_op_kernel<op_sigmoid>`), and then `ssm_out`'s
+`mul_mat_vec_q` quantizes the result with its own `quantize_q8_1`: three launches. Commit `0aac55150` runs one
+kernel, a warp per 128-wide row: the one-warp sum of squares and `scale*x*w` of `rms_norm_f32`, `sigmoid(z)*n` of
+the gated kernel, and the q8_1 rounding (max, `roundf(x/d)`, integer sum per 32 values; neither the max nor the
+integer sum depends on the order).
+
+The q8_1 copy is written straight into a slot of step 5's cache, keyed by the matmul's input (a reshape of the
+fused output), so the matmul finds it and skips its quantize. The graph loop drops every slot whose input a fused
+node writes, and the fused output is this slot's own key. So the cache now has `reserve` (the slot is pending) and
+`commit` (called after that invalidation pass). `GGML_CUDA_FUSE_GDN_OUT=0` turns it off.
+
+| | fusion off | on | |
+|---|---:|---:|---:|
+| llama-bench tg256, R9700 alone | 87.5 / 88.1 | **89.3 / 89.2** | +1.6% |
+| llama-bench pp3 | 187.3 / 189.6 | **193.3 / 193.0** | +2.5% |
+| router preset with MTP (both cards, n-max 2) | 113.4 / 114.2 | **116.0 / 116.1** | +2.0% |
+
+([`ab-gdn-out.log`](benchmarks/qwen4-decode/ab-gdn-out.log), [`mtp-gdn-out.log`](benchmarks/qwen4-decode/mtp-gdn-out.log);
+the "off" runs sit above step 8's "on" numbers: run-to-run drift of the card, so each row is its own A/B.)
+
+* Bit-identical: KLD 0.000000 and the same top token 100% at `-ub 1` and `-ub 3`
+  ([`kld-gdn-out.log`](benchmarks/qwen4-decode/kld-gdn-out.log)); the server preset's greedy text byte-identical
+  ([`text-gdn-out.log`](benchmarks/qwen4-decode/text-gdn-out.log)); the same 303/415 drafts.
+* 1,373 -> 1,313 launches a decode token ([`seq-gdn-out.log`](benchmarks/qwen4-decode/seq-gdn-out.log)): the fused
+  kernel is followed directly by `ssm_out`'s matmul, without a quantize.
+* test-backend-ops: new `test_qwen4_gdn_out` (1, 2, 3, 8 tokens and 9, not fused; with and without the matmul),
+  10/10; MUL_MAT_ID 1099/1099, MUL_MAT 2844/2845 (the known f16 x f32 case).
+* The live router serves it: 116.0 tok/s on the 4-prompt bench through :8090, `thinking-check.py` all rows as expected.
+
+Next: the attention layers' output gate (`cpy`, sigmoid gate, quantize before `wo`, the same q8_1 trick), the small
+kernels before the indexer, and the up kernel's bandwidth.
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
