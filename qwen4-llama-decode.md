@@ -1,13 +1,13 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 95.5 tok/s (+42.5%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged). Router preset with MTP 93.4 -> 117.1 tok/s (+25.4%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 98.2 tok/s (+46.6%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP). Router preset with MTP 93.4 -> 119.4 tok/s (+27.8%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
 Every speed is tok/s, from an A/B on the same build (old path against new path, alternating runs).
 **Plain** = `llama-bench` tg256 on the R9700 alone, no drafter. **MTP** = the daily 128K router preset (both cards,
-MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 95.5
-(+42.5%)**, MTP **93.4 -> 117.1 (+25.4%)**. Launches a decode token: **2,403 -> 1,233 (-49%)**.
+MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 98.2
+(+46.6%)**, MTP **93.4 -> 119.4 (+27.8%)**. Launches a decode token: **2,403 -> 1,123 (-53%)**.
 
 | step | problem | solution | plain | MTP | launches a token | output |
 |---|---|---|---:|---:|---:|---|
@@ -22,6 +22,7 @@ MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to 
 | 9 | the GDN layer end (norm*w, sigmoid gate, then ssm_out's own quantize) was 3 launches a layer | one kernel that also writes ssm_out's q8_1 input into the step 5 cache | 87.8 -> 89.3 **+1.6%** | 113.8 -> 116.1 **+2.0%** | 1,313 | bit-identical |
 | 10 | every layer's first quantized matmul (GDN qkv, routed experts, attention q) quantized the hyper-connection output again: 80 launches a token | the HC up kernel (now 32 columns a block, one q8_1 group) writes that q8_1 copy itself | 89.0 -> 90.5 **+1.6%** | 115.8 -> 117.2 **+1.2%** | 1,233 | bit-identical |
 | 11 | step 1's `small_k` also caught rows that take a warp 2-4 passes: expert gate+up 25.1 -> 31.6 µs, shared-expert down 5.2 -> 12.1 µs | `small_k` only where one warp covers the row in one pass | 90.3 -> 95.5 **+5.8%** | 117.1 -> 117.0 (0) | 1,233 | bit-identical |
+| 12 | each attention layer's indexer-key cache update (write the raw key, average the 4 pool members, scale, norm, rope, write the pooled key) was 12 launches of 1-2 µs | one 128-thread kernel for the whole chain, rotation rounded as `rope_multi` + `set_rows` round it | 95.5 -> 98.2 **+2.8%** | 116.9 -> 119.4 **+2.1%** | 1,123 | bit-identical |
 
 What was done in each step, in short (details in the log below):
 
@@ -60,6 +61,12 @@ What was done in each step, in short (details in the log below):
 11. **small_k too wide.** *Problem:* comparing traces showed step 1 had made two shapes slower, hidden behind its
     net gain. *Solution and done:* a one-line condition (`blocks_per_row_x <= blocks_per_iter_1warp`). Plain decode
     only: the MTP preset spends its time in 3-token passes, which take another path.
+12. **Pooled indexer key.** *Problem:* the 10 attention layers keep a cache of indexer keys and, every 4 tokens, a
+    pooled key (mean of 4 rows, rms_norm * w, rope). Even when no pool completes, the graph runs the whole chain: fill,
+    concat, set_rows, get_rows, a copy, 3 adds, scale, rms_norm, rope, set_rows. *Solution:* one kernel writes the raw
+    rows, then one warp per new pool does the rest. *Done:* a first version differed in 1 of ~2,500 pooled keys by one
+    f16 ulp, found by running both paths on a shadow copy of the cache; hipcc had folded the f16 store into the
+    rope's fma (`v_fma_mixlo_f16`, one rounding instead of two). An empty asm barrier keeps the f32 rounding.
 
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
 `-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
@@ -586,6 +593,47 @@ is the launch count, as in steps 6-10.
 
 Next for the MTP preset: the pooled indexer-key chain of the attention layers (get_rows, copy, 3 adds, scale,
 rms_norm, rope, set_rows: ~9 launches a layer), the 80 down-input quantizes, the attention output gate.
+
+### 2026-12-06: step 12, the pooled indexer-key update in one kernel: +2.8%, +2.1% with MTP
+
+The 10 attention layers (QSA, compress ratio 4) keep an f16 cache row per token: 128 raw indexer-key values, then 128
+for a pooled key. Every 4th token's row gets the pool's key: the mean of the 4 raw rows, `rms_norm` * `k_norm`,
+multi-rope at the pool's position. The graph builds this for every ubatch (with dummy indices when no pool completes),
+so each attention layer ran 12 small kernels a token:
+
+`fill` 0.9 µs, `concat` 1.4, `set_rows` 1.4, `get_rows` 1.5, a copy 1.2, 3 x `add` 1.7, `scale` 1.2, `rms_norm` (with
+the mul) 1.6, `rope_multi` 1.8, `set_rows` 1.3: ~17 µs of kernels and ~36 µs of launch gaps.
+
+`qwen4_kpool_update` (commit `eb85074cb`, in `rope.cu`) is one block of 128 threads: it writes `[k_raw | fill]` as f16
+into the token rows, syncs, then one warp per new pool sums the member rows in member order, applies scale and bias,
+the norm (one warp reduction, as `rms_norm_f32<32>` does), the weight and the rope pairs, and stores f16. It
+matches 1-8 tokens; the matcher walks the compute nodes from the `fill`, skipping views, and checks the whole node
+range with `ggml_can_fuse_subgraph_ext` (the views of the cache are outputs). `GGML_CUDA_FUSE_KPOOL=0` turns it off.
+
+* Trace ([`seq-kpool.log`](benchmarks/qwen4-decode/seq-kpool.log)): 1,233 -> **1,123 launches a token**; the fused
+  kernel takes 3.5 µs.
+* llama-bench ([`ab-kpool.log`](benchmarks/qwen4-decode/ab-kpool.log)): tg256 95.5 / 95.5 -> **98.2 / 98.2**; pp3
+  195.8 / 195.7 -> **199.2 / 200.0**.
+* Router preset with MTP ([`mtp-kpool.log`](benchmarks/qwen4-decode/mtp-kpool.log)): 116.9 / 116.9 -> **119.4 / 119.4**,
+  drafts 303/415 in both.
+* Bit-identical: KLD 0.000000 at `-ub 1` and `-ub 3`, at 512 x 8 chunks ([`kld-kpool.log`](benchmarks/qwen4-decode/kld-kpool.log))
+  and at 4096 x 1 chunk ([`kld-kpool-4k.log`](benchmarks/qwen4-decode/kld-kpool-4k.log)); server greedy text identical
+  ([`text-kpool.log`](benchmarks/qwen4-decode/text-kpool.log)); test-backend-ops `QWEN4_KPOOL` 16/16 (1, 3, 8, 9 tokens,
+  1-2 pools, mrope and imrope).
+* The live router serves it: 119.5 tok/s through :8090, `thinking-check.py` all rows as expected.
+
+**The 512-token KLD did not catch the first version.** At 512 tokens it gave 0.000000, but at 4096 tokens and `-ub 1`
+it gave 0.000889 (98.4% same top), while `-ub 3` stayed at 0. Running the fused kernel and then letting the unfused
+nodes overwrite its output gave 0 again, so the fused kernel's own output differed. A shadow-cache comparison (the
+fused kernel on a copy of the cache, compared with the unfused result after each layer) found 17 differences in
+40,960 calls, each a single value one f16 ulp off, always the first element of a rope pair. The ISA explained it:
+`rope_multi` computes `fma(x0, cos, -(x1*sin))` into an f32 register and `set_rows` converts that to f16; in the fused
+kernel hipcc combined the fma and the conversion into `v_fma_mixlo_f16`, which rounds the exact result straight to
+f16. The fused kernel now spells out the fma order and puts an empty `asm volatile` on the f32 values; 0 differences
+in 40,960 calls after that. `kld.sh` now takes `CTX`: a 4096-token run is part of the gate for changes that touch
+the attention caches, since 512 tokens did not show this one.
+
+Next: the 80 down-input quantizes (after the expert and shared-expert gate+up), the attention output gate.
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
