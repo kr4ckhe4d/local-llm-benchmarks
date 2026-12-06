@@ -1,13 +1,13 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 101.1 tok/s (+50.9%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 102.1 tok/s (+52.4%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP), the mix's down kernel on all CUs at 1 token (+1.1%; MTP unchanged). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
 Every speed is tok/s, from an A/B on the same build (old path against new path, alternating runs).
 **Plain** = `llama-bench` tg256 on the R9700 alone, no drafter. **MTP** = the daily 128K router preset (both cards,
-MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 101.1
-(+50.9%)**, MTP **93.4 -> 123.0 (+31.7%)**. Launches a decode token: **2,403 -> 965 (-60%)**; a 3-token
+MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 102.1
+(+52.4%)**, MTP **93.4 -> 123.0 (+31.7%)**. Launches a decode token: **2,403 -> 965 (-60%)**; a 3-token
 verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,076**.
 
 | step | problem | solution | plain | MTP | launches a token | output |
@@ -27,6 +27,7 @@ verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,076**.
 | 13 | in 3-token verify passes the shared expert ran gate, up and GLU as 3 kernels (the fused path allowed 1 column), and quantized its input again because the q8_1 cache key compared shapes (`[2048, 3]` vs the routed experts' `[2048, 1, 3]`) | fused gate+up+GLU at 2-4 columns; cache slots match by first byte, row length, row count and row stride | 98.4 -> 98.3 (0; pp3 201.7 -> 205.2, **+1.7%**) | 119.5 -> 121.3 **+1.5%** | 1,123 (3-token pass: -78 fusion, -39 cache, to 1,234) | bit-identical |
 | 14 | every MoE layer quantized the GLU output of both expert kinds in its own `quantize_q8_1` before the down matmul: 80 launches a token and 80 a 3-token pass | the gate+up kernel writes that q8_1 copy: each stored row is counted into its 32-row group, the warp that completes a group quantizes it | 98.2 -> 99.3 **+1.1%** (pp3 205.3 -> 206.5, +0.6%) | 121.3 -> 121.9 **+0.5%** | 1,043 (3-token pass 1,154) | bit-identical |
 | 15 | the hyper-connection combine (`sigmoid -> scale -> hc_post`, step 2) was still its own launch before each of the 80 mixes a token, and the mix's down kernel then read its output back | the down kernel computes the combine itself; it writes only scratch memory and the up kernel copies the new streams and the down+inject rows to the graph (the graph often puts them in the post weights' memory) | 99.3 -> 101.1 **+1.8%** (pp3 206.9 -> 208.6, +0.9%) | 121.9 -> 123.0 **+0.9%** | 965 (3-token pass 1,076) | bit-identical |
+| 16 | at 1 token the mix's down kernel ran 33 blocks of 1024 threads on a 64-CU card: 2.26 MB in 7.9 µs (~290 GB/s) | 65 blocks of 512 threads (4 rows each, the same 4 warps a row) at 1 token | 101.0 -> 102.1 **+1.1%** (pp3 unchanged) | 122.9 -> 122.9 (0) | 965 | bit-identical |
 
 What was done in each step, in short (details in the log below):
 
@@ -87,6 +88,9 @@ What was done in each step, in short (details in the log below):
     graph puts the combine's output, or the mix's down+inject rows, in the memory of the post weights that every
     block reads. The down kernel now writes only scratch memory and the up kernel, which runs after it, copies to the
     graph tensors.
+16. **Down kernel on all CUs.** *Problem:* at 1 token the down kernel's 33 blocks used half the card. *Solution and
+    done:* 65 blocks of 512 threads at 1 token: 7.9 -> 6.7 µs a call (2 rows a block was slower: 6.9-7.2 µs). The MTP
+    preset runs 3-token passes, which keep the old shape, so it is unchanged.
 
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
 `-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
@@ -101,20 +105,20 @@ Each bar is the new arm of that step's A/B run (the numbers in the table above).
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2563eb, #1e3a8a"}}}}%%
 xychart-beta
     title "Plain decode: tok/s after each step (R9700 alone, no drafter)"
-    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
+    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
     y-axis "tok/s" 60 --> 105
-    bar [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3, 101.1]
-    line [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3, 101.1]
+    bar [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3, 101.1, 102.1]
+    line [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3, 101.1, 102.1]
 ```
 
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#16a34a, #14532d"}}}}%%
 xychart-beta
     title "Daily router preset with MTP: tok/s after each step (both cards, 128K)"
-    x-axis ["start", "1+2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
+    x-axis ["start", "1+2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
     y-axis "tok/s" 85 --> 125
-    bar [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9, 123.0]
-    line [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9, 123.0]
+    bar [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9, 123.0, 123.0]
+    line [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9, 123.0, 123.0]
 ```
 
 Step 11 is flat with MTP and step 13 is flat without it: the MTP preset spends its time in 3-token verify passes,
@@ -128,13 +132,13 @@ A decode token is launch-bound: each launch costs ~3 µs of gap on top of its ke
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#ea580c"}}}}%%
 xychart-beta
     title "Kernel launches a decode token, after each step"
-    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
+    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
     y-axis "launches" 0 --> 2500
-    bar [2403, 2403, 2243, 2243, 1763, 1673, 1553, 1463, 1373, 1313, 1233, 1233, 1123, 1123, 1043, 965]
+    bar [2403, 2403, 2243, 2243, 1763, 1673, 1553, 1463, 1373, 1313, 1233, 1233, 1123, 1123, 1043, 965, 965]
 ```
 
-Where a token's time goes, from the dispatch traces (`seq-base.log` at the start, `seq-post-mix.log` now; the tracer
-serializes kernels, so both totals are above the real 14.9 ms and 9.9 ms). Light bars: start; dark bars: now.
+Where a token's time goes, from the dispatch traces (`seq-base.log` at the start, `seq-narrow.log` now; the tracer
+serializes kernels, so both totals are above the real 14.9 ms and 9.8 ms). Light bars: start; dark bars: now.
 
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#cbd5e1, #334155"}}}}%%
@@ -143,10 +147,10 @@ xychart-beta
     x-axis ["time in kernels", "gaps between launches"]
     y-axis "ms" 0 --> 12
     bar [11.3, 7.4]
-    bar [8.3, 3.2]
+    bar [8.2, 3.2]
 ```
 
-Kernel time fell by 3.0 ms (small-K matmuls, fused hyper-connection mixes) and launch gaps by 4.3 ms (1,438 fewer
+Kernel time fell by 3.1 ms (small-K matmuls, fused hyper-connection mixes) and launch gaps by 4.3 ms (1,438 fewer
 launches).
 
 ### One GDN layer and its MoE block, before and now
@@ -962,6 +966,28 @@ fusion is matched at the sigmoid: `SIGMOID SCALE DSV4_HC_POST` followed by the 1
 
 Next: the mix's down kernel uses 33 of the 64 CUs (2.26 MB at 290 GB/s); the shared expert's small matmuls (gate+up
 2.2 MB in 6.3 µs, down 1.1 MB in 5.4 µs); the attention output gate.
+
+### 2026-12-06: step 16, the mix's down kernel on all CUs at 1 token: +1.1%, MTP unchanged
+
+Step 4 chose 33 blocks of 1024 threads (8 rows of 4 warps) because every block reads all of x and at 3 tokens fewer
+blocks meant less L2 traffic. At 1 token that leaves 31 of the 64 CUs idle during a 2.26 MB read. Commit `6a89c81c5`
+uses 65 blocks of 512 threads (4 rows, still 4 warps a row, so every sum is the same) at 1 token;
+`GGML_CUDA_HC_MIX_DOWN_NARROW=0` turns it off.
+
+* Traced per call ([`seq-narrow.log`](benchmarks/qwen4-decode/seq-narrow.log)): 1024 / 8 rows 7.89 µs, **512 / 4 rows
+  6.66 µs**, 512 / 2 rows 7.23 µs, 256 / 2 rows 6.94 µs.
+* llama-bench against the step 15 build ([`abbin-narrow.log`](benchmarks/qwen4-decode/abbin-narrow.log)): tg256 101.0 /
+  101.1 -> **102.1 / 102.2**; pp3 209.1 / 208.6 -> 208.7 / 208.8 (unchanged, 3 tokens keep 1024 / 8).
+* Router preset with MTP ([`mtp-narrow.log`](benchmarks/qwen4-decode/mtp-narrow.log)): 122.9 / 123.0 -> 122.8 / 123.0,
+  drafts 303/415: its time is in the 3-token verify passes.
+* Bit-identical: KLD 0.000000 and 100% same top token at `-ub 1`, 512 x 8 ([`kld-narrow.log`](benchmarks/qwen4-decode/kld-narrow.log))
+  and 4096 x 1 ([`kld-narrow-4k.log`](benchmarks/qwen4-decode/kld-narrow-4k.log)); test-backend-ops QWEN4_HC_POST_MIX
+  8/8, DSV4_HC_POST 19/19, DSV4_HC_PRE 34/34. DSV4_HC_PRE's `n_embd=2560, mm=1` case fails now and then on random
+  inputs (NMSE 1.3e-4 against a 1e-4 limit): 1 of 8 runs with the old shape, 0 of 8 with the new one.
+* The live router serves it: 123.0 tok/s through :8090, `thinking-check.py` all rows as expected.
+
+Next: the shared expert's small matmuls (gate+up 2.2 MB in 6.3 µs, down 1.1 MB in 5.4 µs), the 3-token down kernel
+(10.9 µs, 1024 / 8), the attention output gate.
 
 
 
