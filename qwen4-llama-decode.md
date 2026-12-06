@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. Step 1 done: 67.0 -> 72.1 tok/s (+7.6%) with small-K matmuls on RDNA4.** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 74.1 tok/s (+10.6%) so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%).** Results are added as each step lands.
 
 ## Why
 
@@ -113,6 +113,23 @@ K = 256, Q6_K K = 512 here); the large matrices keep the old launch.
 
 Next: the ~2,000 small launches (each matmul's own `quantize_q8_1`, ~25 element-wise kernels a layer, HC pre/post),
 then expert down (406 GB/s) and HC down (372 GB/s).
+
+### 2026-12-06: step 2, hyper-connection combine fusion: +2.7%
+
+One token by kind of launch (after step 1): 453 quantize + 453 matmuls, 184 RMS norms, 173 scales, 151 sigmoids,
+105 adds, 80 + 80 HC pre/post, ... Each of Qwen4's 80 hyper-connection steps a token is `rms_norm -> quantize ->
+matmul (down+inject) -> scale(1/4) -> silu -> quantize -> matmul (up) -> hc_pre` (8 launches, ~640 a token), and each
+combine is `sigmoid -> scale(2) -> hc_post`.
+
+`fusion.cu` already fuses `scale -> sigmoid -> scale -> hc_post` (labelled "qwen4exp hc_combine"), but the graph now
+scales the combined down+inject output before taking the inject view, so the chain starts at the sigmoid and nothing
+matched. Registering the three-node form (`GGML_CUDA_FUSE_HC_POST_SIGMOID=0` turns it off,
+[`ab-hc-post.log`](benchmarks/qwen4-decode/ab-hc-post.log)): **72.17 / 72.09 -> 74.15 / 74.07 tok/s**, 2,403 -> 2,243
+dispatches a token (exactly the 160 expected), all 80 combines on the fused kernel.
+
+Not done: folding the `scale(1/4)` (80 launches, ~1.4%). Into the Q8_0 block scales is exact only while they stay
+normal fp16; small hyper-connection weights may go subnormal. Into the matmul it would take mmvq's general fusion path.
+The larger step is the whole 8-launch hyper-connection mix as one or two kernels, as YASAKANI does (~480 launches).
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
