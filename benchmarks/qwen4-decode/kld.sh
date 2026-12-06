@@ -9,7 +9,8 @@ M=$HOME/llama.cpp/models/Qwen4-35B-A3B/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001
 F=$HOME/llama.cpp/kld/wikitext-2-raw/wiki.test.raw
 B=/tmp/claude-1000/s/815955257559/scratchpad/q4-hcmix-base.kld
 PID=""
-( while sleep 0.5; do a=$(awk '/MemAvailable/{print $2}' /proc/meminfo); (( a < 6291456 )) && { echo "MemAvailable ${a}kB, killing"; [[ -n $PID ]] && kill -9 $PID; }; done ) & MW=$!
+( while sleep 0.5; do a=$(awk '/MemAvailable/{print $2}' /proc/meminfo); (( a < 6291456 )) && { echo "MemAvailable ${a}kB, killing"; pkill -9 -f "$BIN/llama-perplexity"; }; done ) & MW=$!
+# (the subshell cannot see PID, which is set after it forks)
 trap 'kill $MW 2>/dev/null; [[ -n $PID ]] && kill $PID 2>/dev/null; curl -sf -m3 http://127.0.0.1:8090/health >/dev/null || $REPO/switch-model.sh router nothink >/dev/null 2>&1; echo "== done $(date -u +%T)"' EXIT
 $REPO/switch-model.sh stop >/dev/null; sleep 3
 run() {  # fuse ub extra...

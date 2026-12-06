@@ -1,6 +1,7 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 102.1 tok/s (+52.4%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP), the mix's down kernel on all CUs at 1 token (+1.1%; MTP unchanged). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%) from this branch, 125.9 after the 2026-12-06 rebase onto upstream's MTP fixes. The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 102.1 tok/s (+52.4%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP), the mix's down kernel on all CUs at 1 token (+1.1%; MTP unchanged), sparse flash attention on RDNA4 for long chats
+(+13.0% at 64K; +11.6% at 64K and +14.0% at 124K with MTP; prefill at 124K +47%). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%) from this branch, 125.9 after the 2026-12-06 rebase onto upstream's MTP fixes. The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
@@ -8,7 +9,9 @@ Every speed is tok/s, from an A/B on the same build (old path against new path, 
 **Plain** = `llama-bench` tg256 on the R9700 alone, no drafter. **MTP** = the daily 128K router preset (both cards,
 MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 102.1
 (+52.4%)**, MTP **93.4 -> 123.0 (+31.7%)**. Launches a decode token: **2,403 -> 965 (-60%)**; a 3-token
-verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,076**.
+verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,076**. Step 17 is for long chats: at 64K tokens of
+context plain decode goes 76.4 -> **86.4**, the MTP preset 104.4 -> **116.5**, and at 124K 91.3 -> **104.0** (prefill
+there 2,278 -> 3,347).
 
 | step | problem | solution | plain | MTP | launches a token | output |
 |---|---|---|---:|---:|---:|---|
@@ -28,6 +31,7 @@ verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,076**.
 | 14 | every MoE layer quantized the GLU output of both expert kinds in its own `quantize_q8_1` before the down matmul: 80 launches a token and 80 a 3-token pass | the gate+up kernel writes that q8_1 copy: each stored row is counted into its 32-row group, the warp that completes a group quantizes it | 98.2 -> 99.3 **+1.1%** (pp3 205.3 -> 206.5, +0.6%) | 121.3 -> 121.9 **+0.5%** | 1,043 (3-token pass 1,154) | bit-identical |
 | 15 | the hyper-connection combine (`sigmoid -> scale -> hc_post`, step 2) was still its own launch before each of the 80 mixes a token, and the mix's down kernel then read its output back | the down kernel computes the combine itself; it writes only scratch memory and the up kernel copies the new streams and the down+inject rows to the graph (the graph often puts them in the post weights' memory) | 99.3 -> 101.1 **+1.8%** (pp3 206.9 -> 208.6, +0.9%) | 121.9 -> 123.0 **+0.9%** | 965 (3-token pass 1,076) | bit-identical |
 | 16 | at 1 token the mix's down kernel ran 33 blocks of 1024 threads on a 64-CU card: 2.26 MB in 7.9 µs (~290 GB/s) | 65 blocks of 512 threads (4 rows each, the same 4 warps a row) at 1 token | 101.0 -> 102.1 **+1.1%** (pp3 unchanged) | 122.9 -> 122.9 (0) | 965 | bit-identical |
+| 17 | at depth the 10 attention layers read the whole KV cache, though each token keeps 2,051 positions: 2.2 ms of a token at 64K | llama.cpp's sparse flash attention (gather only the kept positions) on RDNA4: the 1-token tile kernel from 8K cells, new 2- and 4-query WMMA tiles for verify passes and the 8-query tile for prefill from 16K-32K | 0 empty; 64K: 76.4 -> 86.4 **+13.0%** | 0 empty; 64K: 104.4 -> 116.5 **+11.6%**, 124K: 91.3 -> 104.0 **+14.0%** | 965 (+1 at depth) | same accuracy as dense against an f32 reference (rounding path changes) |
 
 What was done in each step, in short (details in the log below):
 
@@ -91,6 +95,13 @@ What was done in each step, in short (details in the log below):
 16. **Down kernel on all CUs.** *Problem:* at 1 token the down kernel's 33 blocks used half the card. *Solution and
     done:* 65 blocks of 512 threads at 1 token: 7.9 -> 6.7 µs a call (2 rows a block was slower: 6.9-7.2 µs). The MTP
     preset runs 3-token passes, which keep the old shape, so it is unchanged.
+17. **Sparse attention at depth.** *Problem:* decode slows from 101 tok/s empty to 76 at 64K; the trace puts 2.2 ms
+    of that in the 10 QSA attention layers, whose kernel scans the whole cache and skips the -inf cells. *Solution:*
+    llama.cpp already has a sparse path (compact the mask to a list of kept positions, then gather only those), but
+    on AMD it was enabled for GCN only. *Done:* enabled on RDNA4 for head size 256 in all three kernel shapes (the
+    1-token tile kernel; for 2-4 token verify passes new 2- and 4-query WMMA tiles, since WMMA needs 16+ columns; the
+    existing 8-query tile for prefill). Checked against an f32 non-flash reference 110K tokens deep: sparse is as close
+    to it as dense is.
 
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
 `-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
@@ -121,8 +132,49 @@ xychart-beta
     line [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9, 123.0, 123.0]
 ```
 
+Step 17 (sparse attention) changes nothing at an empty context; its gain is in long chats, below.
+
 Step 11 is flat with MTP and step 13 is flat without it: the MTP preset spends its time in 3-token verify passes,
 plain decode in 1-token passes, and those two steps each changed only one of them.
+
+### Long chats (step 17)
+
+Generation speed at each context size, the daily 128K preset with MTP (dense = `GGML_CUDA_FA_SPARSE_RDNA=0`, same
+build). Bars: sparse; red line: dense.
+
+```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#15803d, #dc2626"}}}}%%
+xychart-beta
+    title "MTP preset: tok/s by tokens in context (dense vs sparse attention)"
+    x-axis ["65", "16.9K", "34.5K", "69.7K", "123.9K"]
+    y-axis "tok/s" 80 --> 140
+    bar [134.9, 123.6, 120.0, 116.5, 104.0]
+    line [134.6, 123.8, 117.1, 104.4, 91.3]
+```
+
+```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#475569, #dc2626"}}}}%%
+xychart-beta
+    title "Prefill tok/s of the whole prompt (bars: sparse, red line: dense)"
+    x-axis ["16.9K", "34.5K", "69.7K", "123.9K"]
+    y-axis "tok/s" 0 --> 4000
+    bar [3781, 3524, 3495, 3347]
+    line [3834, 3474, 2874, 2278]
+```
+
+How a QSA attention layer reads the cache. The indexer already picks the top 512 blocks of 4 cells plus the
+incomplete tail; the dense kernel still walks every cell, masked or not.
+
+```mermaid
+flowchart TB
+    classDef old fill:#fee2e2,stroke:#b91c1c,color:#111
+    classDef new fill:#dcfce7,stroke:#15803d,color:#111
+    classDef same fill:#f1f5f9,stroke:#64748b,color:#111
+    i["indexer: top 512 blocks + tail<br/>= 2,051 cells a token"]:::same --> m["mask row: 0 at kept cells,<br/>-inf at the other n_kv - 2,051"]:::same
+    m --> d["dense flash attention:<br/>reads all n_kv K/V rows<br/>(65,536 at 64K: 2.2 ms a token)"]:::old
+    m --> c["compact: list of kept cells<br/>(per query, or the union of 2/4/8 queries)"]:::new
+    c --> g["sparse flash attention:<br/>gathers only those K/V rows"]:::new
+```
 
 ### Kernel launches a decode token
 
@@ -1029,3 +1081,102 @@ acceptance quoted above is the "proof" prompt alone; over all 4 prompts it is 65
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
 from the per-layer op sequence.
+
+### 2026-12-07: step 17, sparse flash attention on RDNA4: +13.0% at 64K, +11.6% / +14.0% with MTP at 64K / 124K
+
+**Where depth goes.** [`depthtg.sh`](benchmarks/qwen4-decode/depthtg.sh) (llama-bench tg128 after a prefilled
+context, R9700 alone, no drafter): 101.4 empty, 90.5 at 16K, 84.9 at 32K, 76.4 at 64K
+([`depthtg.log`](benchmarks/qwen4-decode/depthtg.log)). One token traced at 64K
+([`seq-d64k.log`](benchmarks/qwen4-decode/seq-d64k.log)) against the empty-context trace: the matmuls and fused
+kernels are unchanged; new are `flash_attn_tile<256,256,1,8>` at **2,231 µs** for the 10 attention layers (60 µs
+empty), `k_get_rows_float<half>` 329 µs, `top_k_radix_select` 255 µs and the indexer's
+`lightning_indexer_kernel_vec` 144 µs. So attention is the cost, and it reads the whole cache: QSA keeps 2,051 cells a
+token (the top 512 blocks of 4 plus the 3-cell tail) and passes `n_kv_max = 2051` to flash attention, but on AMD the
+kernels only use that hint on GCN (`ggml_cuda_flash_attn_ext_tile_shall_use_sparse`), and for RDNA the sparse kernel
+variant was not even compiled.
+
+**1 token: the tile kernel.** Compiled the sparse variant for RDNA4 and enabled it for head size 256 from 8K cells
+(`GGML_CUDA_FA_SPARSE_RDNA=0` off, `..._MIN_KV` threshold):
+
+| context | dense | sparse | |
+|---:|---:|---:|---:|
+| 0 | 101.4 | 101.7 | 0 |
+| 4K | 96.2 | 96.8 | +0.6% (not enabled) |
+| 8K | 94.4 | 95.1 | +0.7% |
+| 16K | 90.5 | 93.2 | +2.9% |
+| 32K | 84.9 | 90.6 | +6.7% |
+| 64K | 76.4 | **86.4** | **+13.0%** |
+
+([`depthtg-sparse.log`](benchmarks/qwen4-decode/depthtg-sparse.log), [`depthtg-thr-off.log`](benchmarks/qwen4-decode/depthtg-thr-off.log),
+[`depthtg-thr-on.log`](benchmarks/qwen4-decode/depthtg-thr-on.log)). But with the MTP preset this gave only +0.4% at
+16K, +1.6% at 32K, +1.2% at 64K and +2.8% at 124K: its time is in 3-token verify passes, and llama-bench pp3 at depth
+did not move ([`pp3-depth-sparse.log`](benchmarks/qwen4-decode/pp3-depth-sparse.log)). The trace of a 3-token pass at
+64K showed why: 2-8 tokens go to the WMMA kernel (`flash_attn_ext_f16<256,256,4,8>`, 3.63 ms of a 17.1 ms pass), whose
+sparse check allows NVIDIA and CDNA only, and whose only head-256 sparse tiles are 1x8 (WMMA compiles nothing under 16
+columns) and 8x8.
+
+**2-4 tokens: new WMMA tiles.** Sparse tiles of 2 and 4 queries x 8 heads (16 and 32 columns), each gathering the
+union of its queries' cells (the index list has room for `ncols1 x n_kv_max`); the mask compaction kernel takes groups
+of 2 and 4. On RDNA4 the existing 8x8 tile is allowed too, which prefill uses. Forced on from 8K
+([`pp3-depth-mma.log`](benchmarks/qwen4-decode/pp3-depth-mma.log), tok/s of one pass, the mean of two A/B rounds;
+dense pp2 from the second round only, the first was a cold outlier):
+
+| context | pp2 | pp3 | pp4 |
+|---:|---:|---:|---:|
+| 8K | 140.9 -> 140.6 (0) | 195.0 -> 192.1 (-1.5%) | 219.8 -> 218.4 (-0.6%) |
+| 16K | 133.6 -> 136.0 (+1.8%) | 182.0 -> 183.7 (+0.9%) | 207.7 -> 210.1 (+1.2%) |
+| 32K | 123.5 -> 129.7 (+5.0%) | 163.5 -> 170.0 (+3.9%) | 189.9 -> 199.6 (+5.1%) |
+| 64K | 105.3 -> 115.5 (+9.7%) | 135.2 -> 146.9 (+8.7%) | 159.7 -> 176.3 (+10.4%) |
+
+So the WMMA tiles start at `max(16K, 2 x ncols1 x 2,051)` cells: 16K for 2-4 tokens, 32K for the 8-query prefill
+tile. Prefill at 32K depth with only the 1-token change was unchanged (2,574 vs 2,566,
+[`pp-depth-sparse.log`](benchmarks/qwen4-decode/pp-depth-sparse.log)).
+
+**The daily 128K preset** ([`depth.sh`](benchmarks/qwen4-decode/depth.sh), both cards, MTP n-max 2, 700 greedy tokens,
+n=2, same build, `ARMS="dense:...:GGML_CUDA_FA_SPARSE_RDNA=0 sparse:..."`,
+[`depth-sparse.log`](benchmarks/qwen4-decode/depth-sparse.log)):
+
+| tokens in context | generation, dense | sparse | | drafts accepted | prefill, dense | sparse | |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 65 | 134.6 | 134.9 | 0 | 77.0% / 77.0% | 471 | 472 | 0 |
+| 16,863 | 123.8 | 123.6 | 0 | 78.7% / 78.2% | 3,834 | 3,781 | -1.4% |
+| 34,463 | 117.1 | **120.0** | +2.5% | 80.7% / 78.7% | 3,474 | 3,524 | +1.4% |
+| 69,663 | 104.4 | **116.5** | **+11.6%** | 80.1% / 82.3% | 2,874 | **3,495** | **+21.6%** |
+| 123,903 | 91.3 | **104.0** | **+14.0%** | 82.5% / 78.2% | 2,278 | **3,347** | **+46.9%** |
+
+Prefill gains because a 1024-token ubatch past 32K cells reads each 8-query group's union (about 5-7K cells, from a
+debug count) instead of the whole cache. The live router (this build) at 64K: 117.8 tok/s, prefill 3,506.
+
+**Is the output as good?** Not bit-identical: the online softmax sums the same cells in another order. KLD through
+llama-perplexity only fires the 1-token path below 16K (`-ub 1` at 16K: 0.0206 sparse, 0.0193 dense, both against a
+`-ub 512` base, [`kld-sparse-16k.log`](benchmarks/qwen4-decode/kld-sparse-16k.log)); at 32K perplexity holds the
+logits of 16K tokens x the 248K vocabulary in host memory and the watchdog killed it. So
+[`longkld.py`](benchmarks/qwen4-decode/longkld.py) / [`longkld.sh`](benchmarks/qwen4-decode/longkld.sh) check through
+llama-server: 110,000 wikitext tokens prefilled once, then 200 positions forced one token at a time and 200 three at
+a time (one 3-token pass each), top-20 log-probs at each, KL over the first arm's top 20. Against dense:
+
+| vs dense | 1-token steps: mean KL | top-1 same | 3-token steps: mean KL | top-1 same |
+|---|---:|---:|---:|---:|
+| dense again | 0 | 100% | 0 | 100% |
+| dense, `-ub 512` prefill | 0.00009 | 99.5% | 0.00030 | 99.0% |
+| sparse | 0.0058 | 97.0% | 0.0107 | 93.0% |
+| sparse, 1-token tile only | 0.0055 | 96.0% | 0.0086 | 94.5% |
+| sparse, WMMA tiles only | 0.0059 | 95.5% | 0.0091 | 95.5% |
+
+Much larger than `-ub 512` (which changes almost no summation order), and each path alone moves both step kinds: the
+cache entries one path writes feed the other, and the 30 GDN layers carry any change through all 110K tokens. A debug
+count of every mask row ruled out a dropped cell (the most a row keeps is 2,051, a union at most ~7,300 of its 16,408
+slots), and test-backend-ops puts dense and sparse at the same error against the CPU in every shape (1e-6 for 1-6
+tokens, 2e-5 for 77-1024). The question is whether sparse is further from the exact result, so the reference is
+attention without flash attention (`-fa off`, f32 softmax over the full row, [`longkld-nofa.log`](benchmarks/qwen4-decode/longkld-nofa.log)):
+
+| vs f32 `-fa off` | 1-token steps: mean KL | top-1 same | 3-token steps: mean KL | top-1 same |
+|---|---:|---:|---:|---:|
+| dense | 0.0087 | 94.0% | 0.0095 | 93.5% |
+| **sparse** | **0.0083** | **96.5%** | **0.0109** | **92.5%** |
+| dense, `-ub 512` | 0.0089 | 94.5% | 0.0097 | 94.0% |
+
+Dense and sparse are equally far from it: two rounding paths of the same size, neither worse. test-backend-ops: 21
+Qwen4-shape cases (1-6 tokens at 8K-40K cells, 77/512/1024-token batches at 40K/64K) and all 71 sparse cases pass on
+RDNA4. Other GPUs decide as before (the 2- and 4-query tiles are refused off RDNA4). The router runs it
+(`4b49b9509`), `thinking-check.py` all rows as expected, 125.1 tok/s empty through :8090.

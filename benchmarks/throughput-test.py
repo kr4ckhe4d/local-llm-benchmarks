@@ -46,7 +46,12 @@ def handler_{i}(request, context):
 """
 
 
+MODEL = None  # --model, for a router (llama-server --models-preset) that needs it in every request
+
+
 def post(host, path, obj, timeout=1800):
+    if MODEL:
+        obj = {**obj, "model": MODEL}
     req = urllib.request.Request(
         host + path, data=json.dumps(obj).encode(),
         headers={"Content-Type": "application/json"})
@@ -85,7 +90,10 @@ def main():
                     help="approximate tokens of filler before the prompt")
     ap.add_argument("--max-tokens", type=int, default=700)
     ap.add_argument("--json", help="append per-run timings as JSON lines here")
+    ap.add_argument("--model", help="model name, for a router")
     a = ap.parse_args()
+    global MODEL
+    MODEL = a.model
 
     content = haystack(a.host, a.depth) + PROMPT
     one(a.host, content, 32)  # warmup, discarded
