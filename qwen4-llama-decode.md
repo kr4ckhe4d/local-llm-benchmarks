@@ -1006,6 +1006,24 @@ without conflicts (router and qwen4-decode now `7badf0e06`, build 13085).
   drafts accepted 303/415 (73.0%) -> **313/395 (79.2%)**: upstream's MTP head fixes, not this branch.
 * The live router serves it: 125.9 tok/s through :8090, `thinking-check.py` all rows as expected.
 
+### 2026-12-06: MTP draft count re-screened after the rebase: 2 stays
+
+Upstream's MTP fixes raised acceptance, so 3 and 4 drafts were tried again on the router preset (same build, arms
+alternating; `mtp.sh` now takes the draft count as a 4th arm field, and `llama_bench_match.py --temp 1.0` samples like
+the preset, top-p 0.95, top-k 20, a fixed seed per request).
+
+| drafts | greedy tok/s | greedy accepted | temp 1.0 tok/s | temp 1.0 accepted |
+|---|---:|---:|---:|---:|
+| **2** | **125.9 / 125.8** | 2,304 / 3,562 (64.7%) | **120.7 / 121.9** | 3,390 / 5,464 (62.0%) |
+| 3 | 105.1 / 105.8 | 2,401 / 5,037 (47.7%) | 103.1 / 104.2 | 3,545 / 7,728 (45.9%) |
+| 4 | 97.9 / 98.6 | 2,428 / 6,604 (36.8%) | | |
+
+([`mtp-nmax-greedy.log`](benchmarks/qwen4-decode/mtp-nmax-greedy.log), [`mtp-nmax-temp1.log`](benchmarks/qwen4-decode/mtp-nmax-temp1.log))
+A verify pass yields 2.29 tokens with 2 drafts and 2.43 with 3 (+6%), which does not pay for a 4-token pass and a
+third MTP step. Part of the -16% is this branch: the hyper-connection mix fusion stops at 3 tokens, so 4-token passes
+take the 8-launch path again; extending it could not recover more than the 6%. The preset keeps n-max 2. The 79%
+acceptance quoted above is the "proof" prompt alone; over all 4 prompts it is 65% greedy, 62% sampled.
+
 
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
