@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 84.3 tok/s (+25.8%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%). Router preset with MTP 93.4 -> 107.7 tok/s (+15.3%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 86.0 tok/s (+28.4%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%). Router preset with MTP 93.4 -> 109.8 tok/s (+17.6%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Why
 
@@ -348,8 +348,34 @@ in UD-Q6_K_XL the routed experts are Q6_K and the shared expert Q8_0, so that on
 * test-backend-ops: new `test_qwen4_shexp_gate` (n_embd 2048 and 2560; 1, 2, 3, 8 tokens and 9, which is not
   fused), 6/6.
 
-Next: the start of each GDN layer (add, softplus, sigmoid and two norms before `gated_delta_net`, ~120 launches a
-token), the small kernels before the attention layers' indexer, and the up kernel's bandwidth.
+### 2026-12-06: step 7, the GDN layer inputs: +2.0%
+
+A node dump of one decode graph (a temporary env-guarded print in the CUDA graph loop) shows what each of the 30
+GDN layers runs between the convolution and `gated_delta_net`:
+
+```
+RMS_NORM q (+SCALE)   RMS_NORM k (+SCALE)   MUL_MAT beta_alpha [64]
+ADD alpha+dt   SOFTPLUS (*A fused)   SIGMOID beta   GATED_DELTA_NET
+```
+
+Commit `92b6044a3` runs the two norms as one launch (`qwen4_qk_l2norm`, rms_norm_f32's float4 arithmetic per
+128-wide row) and the add, softplus*A and sigmoid as another (`qwen4_gdn_gate_beta`). The matmul in between keeps them
+two groups. Both bit-identical; `GGML_CUDA_FUSE_GDN_PREP=0` turns them off.
+
+* Bit-identical: KLD 0.000000 and the same top token 100% at `-ub 1` and `-ub 3`
+  ([`kld-gdn-prep.log`](benchmarks/qwen4-decode/kld-gdn-prep.log)); the same 303/415 drafts.
+* 1,553 -> 1,463 launches a token ([`seq-gdn-prep.log`](benchmarks/qwen4-decode/seq-gdn-prep.log)).
+* llama-bench ([`ab-gdn-prep.log`](benchmarks/qwen4-decode/ab-gdn-prep.log)): tg256 84.3 / 84.2 -> **86.0 / 85.9**,
+  pp3 181.1 / 182.0 -> **185.4 / 186.0**.
+* Router preset with MTP ([`mtp-gdn-prep.log`](benchmarks/qwen4-decode/mtp-gdn-prep.log)): 107.4 / 107.5 ->
+  **109.8 / 109.8 tok/s**.
+* test-backend-ops: new `test_qwen4_gdn_prep` (1, 2, 3, 8 tokens and 9, not fused; both patterns), 10/10.
+
+`seq.sh` now skips 150,000 launches before tracing (was 240,000, which passed the end of the 160-token run once a
+token took fewer launches).
+
+Next: the GDN layer's end (`rms_norm`*w and the sigmoid gate after `gated_delta_net`), its start (concat, state copy
+and `ssm_conv`, 3 launches), the small kernels before the attention layers' indexer, and the up kernel's bandwidth.
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
