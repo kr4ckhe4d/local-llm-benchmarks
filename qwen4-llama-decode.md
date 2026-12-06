@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 74.1 tok/s (+10.6%) so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%); output identical; with MTP on the router preset +2.7% (93.4 -> 95.9).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 74.1 tok/s (+10.6%) so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%); output identical; with MTP on the router preset 93.4 -> 98.6 (+5.6%) after the verify-path change.** Results are added as each step lands.
 
 ## Why
 
@@ -142,6 +142,21 @@ The larger step is the whole 8-launch hyper-connection mix as one or two kernels
   steps), and most of the time with MTP is in 3-token verify passes, whose matmuls take the `ncols_dst = 3` path.
   So with MTP the next lever is the verify pass: the same small-K shapes at `ncols_dst` 2-3, and the launch count,
   which is the same per pass.
+
+### 2026-12-06: step 3, the verify path (2-8 columns) on RDNA4: +2.9% with MTP
+
+A 3-token pass (`llama-bench -p 3`, the same matmul path as an MTP verify; [`seq-pp3.log`](benchmarks/qwen4-decode/seq-pp3.log)):
+the big matrices are fine (GDN qkv+gate 484 GB/s, experts ~570-585), but the 260-row HC down-inject ran at ~200 GB/s
+(11.4 µs) and ssm_out at ~277. The RDNA4 table gives 2-8 columns **one warp and one row per block**; the generic
+table gives 4 warps (2 above 4 columns) and 2 rows. RDNA4 now uses the generic counts, and small_k at any column
+count. Compile-time, so the A/B is against a copy of the previous build (pinned with `LD_LIBRARY_PATH`: the copy's
+RUNPATH otherwise loads the live build's libraries, which made the first A/B compare the new build with itself).
+
+* `test-backend-ops` MUL_MAT / MUL_MAT_ID Q8_0, Q6_K: pass.
+* `llama-bench` ([`ab-multicol.log`](benchmarks/qwen4-decode/ab-multicol.log)): pp3 158.97 / 158.77 -> **165.13 / 165.29**; tg256 unchanged (74.2-74.3).
+* Router preset with MTP ([`mtp-multicol.log`](benchmarks/qwen4-decode/mtp-multicol.log)): 95.8 / 95.9 -> **98.2 / 99.0 tok/s**.
+  Draft counts on one prompt moved (302/418 -> 298/425): verify-pass sums are in a different order, so greedy output
+  with MTP is no longer bit-identical to the router build (float rounding; without MTP it still is).
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
