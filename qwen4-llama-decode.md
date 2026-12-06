@@ -6,7 +6,7 @@
 
 Every speed is tok/s, from an A/B on the same build (old path against new path, alternating runs).
 **Plain** = `llama-bench` tg256 on the R9700 alone, no drafter. **MTP** = the daily 128K router preset (both cards,
-MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 98.2
+MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 99.3
 (+48.2%)**, MTP **93.4 -> 121.9 (+30.5%)**. Launches a decode token: **2,403 -> 1,043 (-57%)**; a 3-token
 verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,154**.
 
