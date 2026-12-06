@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 74.1 tok/s (+10.6%) so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%); output identical; with MTP on the router preset 93.4 -> 98.6 (+5.6%) after the verify-path change.** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 80.2 tok/s (+19.7%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+7.6%). Router preset with MTP 93.4 -> 101.8 tok/s (+9.0%).** Results are added as each step lands.
 
 ## Why
 
@@ -157,6 +157,59 @@ RUNPATH otherwise loads the live build's libraries, which made the first A/B com
 * Router preset with MTP ([`mtp-multicol.log`](benchmarks/qwen4-decode/mtp-multicol.log)): 95.8 / 95.9 -> **98.2 / 99.0 tok/s**.
   Draft counts on one prompt moved (302/418 -> 298/425): verify-pass sums are in a different order, so greedy output
   with MTP is no longer bit-identical to the router build (float rounding; without MTP it still is).
+
+### 2026-12-06: step 4, the hyper-connection mix in two kernels: +7.6%
+
+The 80 mixes a token were 11 graph nodes and 8 launches each (`rms_norm`, `quantize`, down+inject matmul, `scale`,
+`silu`, `quantize`, up matmul, `hc_pre`): 19.5 µs of kernels plus ~1.5 µs of launch gap at each of 7 boundaries,
+about 30 µs per mix. Commit `4b4066db5` on `qwen4-decode` matches the 11 nodes and runs two kernels
+(`GGML_CUDA_FUSE_HC_MIX=0` turns it off):
+
+* **down**: gamma*x into shared memory and the per-stream sums of squares in one pass over x, the 260 down+inject
+  rows with each stream's 1/rms applied per Q8_0 block, the 1/4 scale. Writes the normalized streams for hc_pre and
+  the scaled rows (the 4 inject rows feed the combine later).
+* **up**: silu of the 256 down rows, the 8192 up rows (a warp per 2 embedding columns x 4 streams), hc_pre in the warp.
+
+Three versions, one token traced each:
+
+| version | down | up | tg256 |
+|---|---:|---:|---:|
+| separate path (8 launches) | 5.8 µs matmul + 13.7 µs of small kernels | | 74.4 |
+| fused, loops with runtime trip counts | 21.7 µs | 6.9 µs | 73.9 (slower) |
+| weights prefetched into registers first | 14.7 µs | 7.1 µs | |
+| **x loaded first, then the weights; one pass over x; 8-row warps in up** | **8.6 µs** | **6.7 µs** | **80.2** |
+
+The middle row is the lesson: on AMD, vector loads retire in order (`vmcnt`), so prefetching the weights before the
+norm made the first use of x wait for every weight load from VRAM. Issue the loads in the order they are used, and
+the weights arrive while the norm is computed.
+
+* Correctness: a new whole-graph `test_qwen4_hc_mix` in test-backend-ops (the exact qwen4exp mix + combine, Q8_0,
+  1-4 tokens, n_embd 2048 and 2560) passes. The separate path matches the CPU exactly (same q8 activations, integer
+  dot products); the fused path keeps activations in f32 (bf16 in shared memory at 2-3 tokens, as the raw streams
+  can exceed the f16 range) and differs by NMSE 3e-7 .. 1e-4, the size of the q8_1 rounding it removes.
+* Speed ([`ab-hc-mix.log`](benchmarks/qwen4-decode/ab-hc-mix.log), [`seq-hc-mix.log`](benchmarks/qwen4-decode/seq-hc-mix.log)):
+  tg256 **74.52 / 74.38 -> 80.19 / 80.13 tok/s**, 2,243 -> 1,763 launches a token, GPU 10.12 -> 9.73 ms.
+* Router preset with MTP ([`mtp-hc-mix.log`](benchmarks/qwen4-decode/mtp-hc-mix.log)): **98.9 / 99.0 -> 101.5 / 102.1 tok/s**.
+  Less than without a drafter because the 3-token down kernel is still slow (14.6 µs cache-warm against 7.1 at one token).
+* Quality ([`kld.sh`](benchmarks/qwen4-decode/kld.sh); wikitext-2, `-c 512`, 8 chunks; `-ub 1` / `-ub 3` so every pass takes
+  the decode or verify path). Against the usual `-ub 512` pass of the same build (PPL 7.009):
+
+  | path | PPL | mean KLD | same top token |
+  |---|---:|---:|---:|
+  | router build, 1 token a pass | 6.960 | 0.0257 | 94.0% |
+  | qwen4-decode unfused, 1 token a pass | 6.960 (bit-identical to router) | 0.0257 | 94.0% |
+  | **qwen4-decode fused, 1 token a pass** | **7.043** | **0.0316** | **92.9%** |
+  | qwen4-decode unfused, 3 tokens a pass | 7.055 | 0.0247 | 93.7% |
+  | router build, 3 tokens a pass | 7.065 | 0.0260 | 93.3% |
+
+  Run-to-run is deterministic (KLD 0.000000), yet any change of summation order (here only the batch size, in the
+  untouched router build) moves this model by KLD ~0.025 and ~0.8% PPL: it amplifies rounding differences. The fused
+  path's PPL is inside that spread; its KLD is ~0.006 above the others, as the only path without q8_1 activations
+  in these two matmuls (the reference has them too). Without a BF16 reference the table cannot say which is closer to
+  the unquantized model. It also clears steps 1 and 3: step 1 is bit-identical at one token, and step 3's verify
+  path is no worse than the router build's own (7.055 against 7.065).
+
+Next: the 3-token down kernel, and the up kernel's bandwidth (2.2 MB in 6.7 µs, ~330 GB/s).
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list

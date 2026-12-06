@@ -9,12 +9,13 @@ PORT=8099; SRV=""
 trap 'kill $MW 2>/dev/null; [[ -n $SRV ]] && kill $SRV 2>/dev/null; curl -sf -m3 http://127.0.0.1:8090/health >/dev/null || $REPO/switch-model.sh router nothink >/dev/null 2>&1; echo "== done $(date -u +%T)"' EXIT
 $REPO/switch-model.sh stop >/dev/null; sleep 3
 for arm in ${ARMS:-base:$HOME/llama.cpp/build/bin new:$HOME/llama.cpp-q4dec/build/bin base:$HOME/llama.cpp/build/bin new:$HOME/llama.cpp-q4dec/build/bin}; do
-  name=${arm%%:*}; bin=${arm#*:}
+  # arm = name:bindir[:ENV=VALUE]
+  IFS=: read -r name bin aenv <<< "$arm"
   for i in $(seq 60); do ss -ltn | grep -q ":$PORT " || break; sleep 1; done
-  LD_LIBRARY_PATH=$bin $bin/llama-server -m $M --load-mode dio --lazy-mode on -ot per_layer_token_embd=CPU -ngl 99 --fit off -c 131072 -fa on \
+  env ${aenv:-_X=0} LD_LIBRARY_PATH=$bin $bin/llama-server -m $M --load-mode dio --lazy-mode on -ot per_layer_token_embd=CPU -ngl 99 --fit off -c 131072 -fa on \
     -ctk f16 -ctv f16 -ub 1024 -b 2048 -np 1 --spec-type draft-mtp --spec-draft-n-max 2 --port $PORT > $D/mtp-server-$name.log 2>&1 & SRV=$!
   for i in $(seq 300); do curl -sf -m2 http://127.0.0.1:$PORT/health >/dev/null && break; sleep 1; done
-  echo "== $name"
+  echo "== $name ${aenv:-}"
   python3 $REPO/benchmarks/yasakani/llama_bench_match.py --host http://127.0.0.1:$PORT --model qwen4 --runs 2 2>&1 | tail -2
   kill $SRV; wait $SRV 2>/dev/null; SRV=""
 done
