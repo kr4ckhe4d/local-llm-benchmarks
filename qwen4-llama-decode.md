@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 86.0 tok/s (+28.4%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%). Router preset with MTP 93.4 -> 109.8 tok/s (+17.6%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 87.9 tok/s (+31.2%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP). Router preset with MTP 93.4 -> 114.4 tok/s (+22.5%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Why
 
@@ -374,8 +374,50 @@ two groups. Both bit-identical; `GGML_CUDA_FUSE_GDN_PREP=0` turns them off.
 `seq.sh` now skips 150,000 launches before tracing (was 240,000, which passed the end of the 160-token run once a
 token took fewer launches).
 
-Next: the GDN layer's end (`rms_norm`*w and the sigmoid gate after `gated_delta_net`), its start (concat, state copy
-and `ssm_conv`, 3 launches), the small kernels before the attention layers' indexer, and the up kernel's bandwidth.
+### 2026-12-06: step 8, the GDN convolution step and the q/k norms in one kernel: +2.3%, +4.1% with MTP
+
+Each GDN layer starts with a short convolution (width 4) over the window [3 columns of history, the new tokens]. Plain
+decode runs it as `CONCAT(state, x)`, a `CPY` of the window's last 3 columns into the state, `SSM_CONV` + silu, then
+step 7's q/k norm kernel: four launches. Commit `2ee89a9d2` makes it one: a block per 128-channel head, each thread
+holds its channel's window in registers, computes `ssm_conv_f32`'s sum and silu and writes the new state; then one
+warp per token normalizes q and k as `rms_norm_f32` does.
+
+Two things only showed up once it was measured:
+
+* **At 3 tokens it did not fire.** Between the state update and the convolution the graph copies the other
+  recurrent states. Those copies are empty in plain decode and real at `-ub 3`. The fused kernel now waits for them:
+  the concat and state update are skipped where they are, those nodes run, and the kernel launches at the
+  convolution. The matcher first checks that the copies touch none of its inputs.
+* **The daily preset uses another graph.** With MTP drafts the conv state keeps 6 columns, so a rejected draft can be
+  rolled back. A `GET_ROWS` picks the 3 history columns, the concat runs along the other dimension (`[C, 3 + T]`),
+  the whole window is stored, and a `TRANSPOSE` + `CONT` comes before `SSM_CONV`: five launches. The same kernel
+  handles this form through its strides. The `GET_ROWS` result is dead after the concat, and the allocator gave its
+  memory to the state copies that run in between. So the kernel reads the history from the cache through the same
+  column indices.
+
+| | fusion off | on | |
+|---|---:|---:|---:|
+| llama-bench tg256, R9700 alone | 85.9 / 85.9 | **87.9 / 87.9** | +2.3% |
+| llama-bench pp3 | 186.0 / 185.5 | **189.3 / 189.3** | +1.9% |
+| router preset with MTP (both cards, n-max 2) | 109.8 / 109.9 | **114.4 / 114.3** | +4.1% |
+
+([`ab-gdn-conv.log`](benchmarks/qwen4-decode/ab-gdn-conv.log), [`mtp-gdn-conv.log`](benchmarks/qwen4-decode/mtp-gdn-conv.log))
+
+* Bit-identical: KLD 0.000000 and the same top token 100% at `-ub 1` and `-ub 3`
+  ([`kld-gdn-conv.log`](benchmarks/qwen4-decode/kld-gdn-conv.log)). `perplexity` never takes the rollback form, so
+  the server preset's greedy answers to the 4 bench prompts were compared too: byte-identical
+  ([`text.sh`](benchmarks/qwen4-decode/text.sh), [`text-gdn-conv.log`](benchmarks/qwen4-decode/text-gdn-conv.log)),
+  and the same 303/415 drafts accepted.
+* 1,463 -> 1,373 launches a decode token ([`seq-gdn-conv.log`](benchmarks/qwen4-decode/seq-gdn-conv.log)).
+* test-backend-ops: new `test_qwen4_gdn_conv` (1, 2, 3, 8 tokens and 9, not fused; both forms; with and without a
+  computing node in between), 20/20.
+* `GGML_CUDA_FUSE_GDN_CONV=0` turns it off.
+
+The MTP preset gains more than plain decode: the rollback form saves 4 launches a layer, not 3, and every verify
+pass carries 3 tokens.
+
+Next: the GDN layer's end (`rms_norm`*w and the sigmoid gate after `gated_delta_net`, 2 launches), the small kernels
+before the attention layers' indexer, and the up kernel's bandwidth.
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
