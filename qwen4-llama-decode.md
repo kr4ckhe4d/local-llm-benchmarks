@@ -1,17 +1,17 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 90.5 tok/s (+35.1%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP). Router preset with MTP 93.4 -> 117.2 tok/s (+25.5%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 95.5 tok/s (+42.5%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged). Router preset with MTP 93.4 -> 117.1 tok/s (+25.4%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
 Every speed is tok/s, from an A/B on the same build (old path against new path, alternating runs).
 **Plain** = `llama-bench` tg256 on the R9700 alone, no drafter. **MTP** = the daily 128K router preset (both cards,
-MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 90.5
-(+35.1%)**, MTP **93.4 -> 117.2 (+25.5%)**. Launches a decode token: **2,403 -> 1,233 (-49%)**.
+MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 95.5
+(+42.5%)**, MTP **93.4 -> 117.1 (+25.4%)**. Launches a decode token: **2,403 -> 1,233 (-49%)**.
 
 | step | problem | solution | plain | MTP | launches a token | output |
 |---|---|---|---:|---:|---:|---|
-| 1 | small-K matmuls (K = 256/512) ran at 131-196 GB/s: a whole 8-warp block per row, mostly idle lanes | allow mmvq's one-row-per-warp `small_k` mode on RDNA4 | 67.0 -> 72.1 **+7.6%** | 93.4 -> 95.9 **+2.7%** (steps 1+2) | 2,403 | same greedy text |
+| 1 | small-K matmuls (K = 256/512) ran at 131-196 GB/s: a whole 8-warp block per row, mostly idle lanes | allow mmvq's one-row-per-warp `small_k` mode on RDNA4 (net of two shapes it slowed, fixed in step 11) | 67.0 -> 72.1 **+7.6%** | 93.4 -> 95.9 **+2.7%** (steps 1+2) | 2,403 | same greedy text |
 | 2 | the hyper-connection combine fusion never matched the current graph | register the 3-node form `sigmoid -> scale -> hc_post` | 72.1 -> 74.1 **+2.7%** | (with step 1) | 2,243 | bit-identical |
 | 3 | 2-8 column matmuls (MTP verify) got 1 warp and 1 row per block on RDNA4: 200-277 GB/s | the generic warp/row counts, small_k at any column count | 74.2 -> 74.3 (pp3 159.0 -> 165.2, **+3.9%**) | 95.9 -> 98.6 **+2.9%** | 2,243 | verify sums reordered (KLD inside the floor) |
 | 4 | each of 80 hyper-connection mixes a token took 8 launches and ~30 µs | two kernels (down: norm + down/inject matmul + scale; up: silu + up matmul + hc_pre), 1024-thread blocks at 3 tokens, int8 activations rounded like `quantize_q8_1` | 74.4 -> 81.1 **+9.0%** | 99.0 -> 104.2 **+5.3%** | 1,763 | KLD vs Q8_0 0.0249 (unfused 0.0253) |
@@ -21,6 +21,7 @@ MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to 
 | 8 | the GDN convolution step was 4 launches in plain decode and 5 in the MTP server's rollback graph | one kernel: window in registers, conv + silu, state update, q/k norms; both graph forms | 85.9 -> 87.9 **+2.3%** | 109.8 -> 114.4 **+4.1%** | 1,373 | bit-identical |
 | 9 | the GDN layer end (norm*w, sigmoid gate, then ssm_out's own quantize) was 3 launches a layer | one kernel that also writes ssm_out's q8_1 input into the step 5 cache | 87.8 -> 89.3 **+1.6%** | 113.8 -> 116.1 **+2.0%** | 1,313 | bit-identical |
 | 10 | every layer's first quantized matmul (GDN qkv, routed experts, attention q) quantized the hyper-connection output again: 80 launches a token | the HC up kernel (now 32 columns a block, one q8_1 group) writes that q8_1 copy itself | 89.0 -> 90.5 **+1.6%** | 115.8 -> 117.2 **+1.2%** | 1,233 | bit-identical |
+| 11 | step 1's `small_k` also caught rows that take a warp 2-4 passes: expert gate+up 25.1 -> 31.6 µs, shared-expert down 5.2 -> 12.1 µs | `small_k` only where one warp covers the row in one pass | 90.3 -> 95.5 **+5.8%** | 117.1 -> 117.0 (0) | 1,233 | bit-identical |
 
 What was done in each step, in short (details in the log below):
 
@@ -56,6 +57,9 @@ What was done in each step, in short (details in the log below):
     matmul, which ran its own `quantize_q8_1` (80 launches a token). *Solution:* the up kernel takes 32 columns a block
     instead of 16, so a block holds a whole q8_1 group, and one warp rounds them as `quantize_q8_1` does. *Done:* a
     scan ahead finds that matmul (past the f32 MoE router) and reserves its cache slot.
+11. **small_k too wide.** *Problem:* comparing traces showed step 1 had made two shapes slower, hidden behind its
+    net gain. *Solution and done:* a one-line condition (`blocks_per_row_x <= blocks_per_iter_1warp`). Plain decode
+    only: the MTP preset spends its time in 3-token passes, which take another path.
 
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
 `-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
@@ -544,6 +548,44 @@ MoE router) and stops at any node that writes the tensor. `GGML_CUDA_HC_PRE_Q8=0
 
 Next: the 93 quantizes left (the routed experts' down input after SwiGLU, 40; the shared expert's down input, 40; the
 attention output gate, 10), the small kernels before the attention indexer, the up kernel's bandwidth.
+
+### 2026-12-06: step 11, step 1's small_k only where one warp covers the row in one pass: +5.8%, MTP unchanged
+
+Looking for the slowest matmuls, the expert gate+up stood out at 31.8 µs for 13.8 MB (434 GB/s), against 25.1 µs in
+the first trace of the day. The saved traces date it to step 1. The template's fourth flag is `small_k`, and it was
+on for two shapes it was never meant for:
+
+| per call, one token | before step 1 (`seq-base.log`) | steps 1-10 | step 11 |
+|---|---:|---:|---:|
+| routed experts gate+up (Q6_K, K = 2048, 8 of 256) | 25.1 µs | 31.6 µs | 25.1 µs |
+| shared expert down (Q8_0, K = 512) | 5.2 µs | 12.1 µs | 5.2 µs |
+| routed experts down (Q6_K, K = 512) | 35.6 µs | 16.9 µs | 16.9 µs |
+
+`should_use_small_k` turns it on when the 8-warp block would leave warps idle. Q6_K's `vdr` is 2, so a warp covers 2
+super-blocks a pass. A K = 2048 row (8 super-blocks) then needed 4 passes of one warp in a row instead of one pass of
+4 warps, and Q8_0 K = 512 needed 2. Step 1's net +7.6% came from the K = 256/512 rows and hid this ~0.5 ms a
+token. Commit `78b7726f6` turns `small_k` on only when `blocks_per_row_x <= blocks_per_iter_1warp`;
+`GGML_CUDA_RDNA4_SMALL_K_MULTI=1` allows the old behaviour.
+
+* llama-bench ([`ab-small-k-1iter.log`](benchmarks/qwen4-decode/ab-small-k-1iter.log)): tg256 90.1 / 90.4 ->
+  **95.6 / 95.4**; pp3 195.3 / 195.3 -> 196.0 / 195.6.
+* Router preset with MTP ([`mtp-small-k-1iter.log`](benchmarks/qwen4-decode/mtp-small-k-1iter.log)): 117.1 / 117.1 ->
+  117.0 / 117.0, no change. Its time goes to 3-token verify passes (`ncols_dst = 3`), where the generic warp counts
+  do not trigger this.
+* Bit-identical. The block path and the `small_k` path add the same values in the same order (a warp of the block
+  path is an iteration of the one-warp loop): `perplexity` at `-ub 1` gives the same per-chunk values with
+  `small_k` off, multi-pass on and multi-pass off, and KLD against a `-ub 512` reference is the same to every digit
+  ([`kld-small-k-1iter.log`](benchmarks/qwen4-decode/kld-small-k-1iter.log)). The server preset's greedy text is
+  identical ([`text-small-k-1iter.log`](benchmarks/qwen4-decode/text-small-k-1iter.log)).
+* The live router serves it (117.1 tok/s, `thinking-check.py` all rows as expected).
+
+A 3-token pass, which sets the MTP preset's speed ([`seq-pp3-now.log`](benchmarks/qwen4-decode/seq-pp3-now.log)):
+1,451 launches; matmuls take most of the kernel time (routed experts gate+up 59 µs and down 28 µs a layer for up to
+24 expert-token pairs, Q8_0 matmuls 3.5 ms, LM head ~0.9 ms) and are near the bandwidth limit. The lever left there
+is the launch count, as in steps 6-10.
+
+Next for the MTP preset: the pooled indexer-key chain of the attention layers (get_rows, copy, 3 adds, scale,
+rms_norm, rope, set_rows: ~9 launches a layer), the 80 down-input quantizes, the attention output gate.
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
