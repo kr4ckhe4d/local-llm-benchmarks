@@ -1,14 +1,14 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 99.3 tok/s (+48.2%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP). Router preset with MTP 93.4 -> 121.9 tok/s (+30.5%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 101.1 tok/s (+50.9%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
 Every speed is tok/s, from an A/B on the same build (old path against new path, alternating runs).
 **Plain** = `llama-bench` tg256 on the R9700 alone, no drafter. **MTP** = the daily 128K router preset (both cards,
-MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 99.3
-(+48.2%)**, MTP **93.4 -> 121.9 (+30.5%)**. Launches a decode token: **2,403 -> 1,043 (-57%)**; a 3-token
-verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,154**.
+MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 101.1
+(+50.9%)**, MTP **93.4 -> 123.0 (+31.7%)**. Launches a decode token: **2,403 -> 965 (-60%)**; a 3-token
+verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,076**.
 
 | step | problem | solution | plain | MTP | launches a token | output |
 |---|---|---|---:|---:|---:|---|
@@ -26,6 +26,7 @@ verify pass (`llama-bench -p 3`): 1,451 after step 11 -> **1,154**.
 | 12 | each attention layer's indexer-key cache update (write the raw key, average the 4 pool members, scale, norm, rope, write the pooled key) was 12 launches of 1-2 µs | one 128-thread kernel for the whole chain, rotation rounded as `rope_multi` + `set_rows` round it | 95.5 -> 98.2 **+2.8%** | 116.9 -> 119.4 **+2.1%** | 1,123 | bit-identical |
 | 13 | in 3-token verify passes the shared expert ran gate, up and GLU as 3 kernels (the fused path allowed 1 column), and quantized its input again because the q8_1 cache key compared shapes (`[2048, 3]` vs the routed experts' `[2048, 1, 3]`) | fused gate+up+GLU at 2-4 columns; cache slots match by first byte, row length, row count and row stride | 98.4 -> 98.3 (0; pp3 201.7 -> 205.2, **+1.7%**) | 119.5 -> 121.3 **+1.5%** | 1,123 (3-token pass: -78 fusion, -39 cache, to 1,234) | bit-identical |
 | 14 | every MoE layer quantized the GLU output of both expert kinds in its own `quantize_q8_1` before the down matmul: 80 launches a token and 80 a 3-token pass | the gate+up kernel writes that q8_1 copy: each stored row is counted into its 32-row group, the warp that completes a group quantizes it | 98.2 -> 99.3 **+1.1%** (pp3 205.3 -> 206.5, +0.6%) | 121.3 -> 121.9 **+0.5%** | 1,043 (3-token pass 1,154) | bit-identical |
+| 15 | the hyper-connection combine (`sigmoid -> scale -> hc_post`, step 2) was still its own launch before each of the 80 mixes a token, and the mix's down kernel then read its output back | the down kernel computes the combine itself; it writes only scratch memory and the up kernel copies the new streams and the down+inject rows to the graph (the graph often puts them in the post weights' memory) | 99.3 -> 101.1 **+1.8%** (pp3 206.9 -> 208.6, +0.9%) | 121.9 -> 123.0 **+0.9%** | 965 (3-token pass 1,076) | bit-identical |
 
 What was done in each step, in short (details in the log below):
 
@@ -80,6 +81,12 @@ What was done in each step, in short (details in the log below):
     back and quantizes it into the down matmul's q8_1 cache slot. *Done:* the launches go, but the chain (store,
     fence, atomic, fence, reload) adds 0.6-2.3 µs to each gate+up kernel, so the net is smaller than the launch count
     suggests.
+15. **Combine inside the mix.** *Problem:* `hc_post` (new streams = sublayer output x post weight + old streams) ran
+    as its own 1.4 µs launch before each mix. *Solution:* every down block needs all 8,192 stream values anyway, so it
+    rebuilds them from the sublayer output and the old streams. *Done:* a first version fired in 9 of 377 mixes: the
+    graph puts the combine's output, or the mix's down+inject rows, in the memory of the post weights that every
+    block reads. The down kernel now writes only scratch memory and the up kernel, which runs after it, copies to the
+    graph tensors.
 
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
 `-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
@@ -94,20 +101,20 @@ Each bar is the new arm of that step's A/B run (the numbers in the table above).
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2563eb, #1e3a8a"}}}}%%
 xychart-beta
     title "Plain decode: tok/s after each step (R9700 alone, no drafter)"
-    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
+    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
     y-axis "tok/s" 60 --> 105
-    bar [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3]
-    line [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3]
+    bar [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3, 101.1]
+    line [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3, 101.1]
 ```
 
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#16a34a, #14532d"}}}}%%
 xychart-beta
     title "Daily router preset with MTP: tok/s after each step (both cards, 128K)"
-    x-axis ["start", "1+2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
+    x-axis ["start", "1+2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
     y-axis "tok/s" 85 --> 125
-    bar [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9]
-    line [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9]
+    bar [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9, 123.0]
+    line [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9, 123.0]
 ```
 
 Step 11 is flat with MTP and step 13 is flat without it: the MTP preset spends its time in 3-token verify passes,
@@ -121,13 +128,13 @@ A decode token is launch-bound: each launch costs ~3 µs of gap on top of its ke
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#ea580c"}}}}%%
 xychart-beta
     title "Kernel launches a decode token, after each step"
-    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
+    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
     y-axis "launches" 0 --> 2500
-    bar [2403, 2403, 2243, 2243, 1763, 1673, 1553, 1463, 1373, 1313, 1233, 1233, 1123, 1123, 1043]
+    bar [2403, 2403, 2243, 2243, 1763, 1673, 1553, 1463, 1373, 1313, 1233, 1233, 1123, 1123, 1043, 965]
 ```
 
-Where a token's time goes, from the dispatch traces (`seq-base.log` at the start, `seq-q8out.log` now; the tracer
-serializes kernels, so both totals are above the real 14.9 ms and 10.1 ms). Light bars: start; dark bars: now.
+Where a token's time goes, from the dispatch traces (`seq-base.log` at the start, `seq-post-mix.log` now; the tracer
+serializes kernels, so both totals are above the real 14.9 ms and 9.9 ms). Light bars: start; dark bars: now.
 
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#cbd5e1, #334155"}}}}%%
@@ -136,16 +143,16 @@ xychart-beta
     x-axis ["time in kernels", "gaps between launches"]
     y-axis "ms" 0 --> 12
     bar [11.3, 7.4]
-    bar [8.3, 3.4]
+    bar [8.3, 3.2]
 ```
 
-Kernel time fell by 3.0 ms (small-K matmuls, fused hyper-connection mixes) and launch gaps by 4.0 ms (1,360 fewer
+Kernel time fell by 3.0 ms (small-K matmuls, fused hyper-connection mixes) and launch gaps by 4.3 ms (1,438 fewer
 launches).
 
 ### One GDN layer and its MoE block, before and now
 
-30 of the 40 layers look like this. Left: the kernels at the start (54 launches); right: now (21 launches); the edge
-says which step changed it. Grey boxes are unchanged.
+30 of the 40 layers look like this. Left: the kernels at the start (54 launches); right: now (19 launches); the edge
+says which step changed it. Grey boxes are unchanged; a combine is now done inside the next mix's down kernel.
 
 ```mermaid
 flowchart LR
@@ -158,19 +165,19 @@ flowchart LR
     B3["<b>gates</b><br/>quantize_q8_1 · alpha/beta matmul ·<br/>add · softplus · sigmoid<br/>5 launches"]:::old -->|"step 5: cached q8_1<br/>step 7: one gate kernel"| A3["alpha/beta matmul ·<br/>qwen4_gdn_gate_beta<br/>2"]:::new
     B4["<b>recurrence</b><br/>gated_delta_net<br/>1 launch"]:::same --> A4["gated_delta_net<br/>1"]:::same
     B5["<b>output</b><br/>rms_norm · sigmoid gate ·<br/>quantize_q8_1 · ssm_out matmul<br/>4 launches"]:::old -->|"step 9"| A5["qwen4_gdn_out_gate ·<br/>ssm_out matmul<br/>2"]:::new
-    B6["<b>HC combine</b><br/>sigmoid · scale · hc_post<br/>3 launches"]:::old -->|"step 2"| A6["hc_post<br/>1"]:::new
+    B6["<b>HC combine</b><br/>sigmoid · scale · hc_post<br/>3 launches"]:::old -->|"step 2: 1 launch<br/>step 15: none"| A6["inside the next<br/>hc_mix_down<br/>0"]:::new
     B7["<b>HC mix</b><br/>rms_norm · quantize · down matmul · scale ·<br/>silu · quantize · up matmul · hc_pre<br/>8 launches"]:::old -->|"step 4"| A7["hc_mix_down ·<br/>hc_mix_up_pre<br/>2"]:::new
     B8["<b>router</b><br/>router matmul · top-k<br/>2 launches"]:::same --> A8["router matmul · top-k<br/>2"]:::same
     B9["<b>routed experts</b><br/>quantize · gate+up · quantize ·<br/>down · weighted sum<br/>5 launches"]:::old -->|"steps 10, 14"| A9["gate+up · down ·<br/>weighted sum<br/>3"]:::new
     B10["<b>shared expert</b><br/>quantize · gate+up · quantize · down ·<br/>gate matmul · sigmoid · mul · add<br/>8 launches"]:::old -->|"steps 5, 14, 6"| A10["gate+up · down ·<br/>qwen4_shexp_gate_add<br/>3"]:::new
-    B11["<b>HC combine</b><br/>3 launches"]:::old -->|"step 2"| A11["hc_post<br/>1"]:::new
+    B11["<b>HC combine</b><br/>3 launches"]:::old -->|"steps 2, 15"| A11["inside the next<br/>hc_mix_down<br/>0"]:::new
     B12["<b>HC mix</b><br/>8 launches"]:::old -->|"step 4"| A12["hc_mix_down ·<br/>hc_mix_up_pre<br/>2"]:::new
 ```
 
 The other 10 layers are attention layers (QSA with an indexer); step 12 replaced their 12-launch indexer-key cache
 update with one kernel (below).
 
-### The hyper-connection mix (step 4)
+### The hyper-connection mix (steps 4 and 15)
 
 Qwen4 keeps 4 copies of the hidden state (hyper-connections). Before every sublayer they are mixed through a small
 down/up projection: 80 mixes a token, ~30 µs and 8 launches each.
@@ -185,7 +192,7 @@ flowchart LR
     end
     subgraph after["now: 2 launches"]
         direction TB
-        d["qwen4_hc_mix_down<br/>norm + down/inject matmul + scale<br/>int8 dot products<br/>activations rounded<br/>as quantize_q8_1 does"]:::f --> u["qwen4_hc_mix_up_pre<br/>silu + up matmul + hc_pre<br/>+ the next matmul's<br/>q8_1 input (step 10)"]:::f
+        d["qwen4_hc_mix_down<br/>the previous combine (step 15)<br/>norm + down/inject matmul + scale<br/>int8 dot products<br/>activations rounded<br/>as quantize_q8_1 does"]:::f --> u["qwen4_hc_mix_up_pre<br/>silu + up matmul + hc_pre<br/>+ the next matmul's<br/>q8_1 input (step 10)"]:::f
     end
     before ==> after
 ```
@@ -915,6 +922,46 @@ with step 10's consumer scan (now up to 64 rows: 8 experts x up to 8 tokens). `G
 
 Next: the attention output gate, and the GDN state handling of the server's verify graph (traced from llama-server,
 not llama-bench, whose `-p 3` starts from an empty state).
+
+### 2026-12-06: step 15, the hyper-connection combine inside the next mix's down kernel: +1.8%, +0.9% with MTP
+
+The LM head (540 MB of Q8_0 in 854 µs, ~630 GB/s) and the big projections (GDN qkv 601 GB/s, attention q 580 GB/s)
+are at the bandwidth limit, so launches are still the lever. Each sublayer ends with the combine
+`new streams = sublayer output * 2 sigmoid(inject) + old streams` (step 2's fused `hc_post`, 1.35 µs + a ~3 µs gap)
+and the next hyper-connection mix's down kernel starts by reading all 8,192 new stream values in every block (33 blocks
+of 1024 threads). The combine is per element, so each down block can compute it from the sublayer output, the old
+streams and the 4 post weights while loading.
+
+Commit `b070853e5`: `qwen4_hc_mix_down<..., POST>` loads the sublayer output, the old streams and the raw post weight
+of its group and applies `dsv4_hc_post_f32`'s expressions (`p = 2 * (1 / (1 + expf(-x)))`, `s = x*p; s += r`). The
+fusion is matched at the sigmoid: `SIGMOID SCALE DSV4_HC_POST` followed by the 11-node mix that reads the
+`hc_post`. `GGML_CUDA_FUSE_HC_POST_MIX=0` turns it off.
+
+* The first version wrote the new streams from the down kernel (each block its share) and fired in 9 of 377 mixes:
+  the graph allocator frees the previous mix's down+inject rows at the sigmoid and gives their memory to the
+  `hc_post` output, and in most layers the current mix's down+inject rows land there too (same size). Every down block
+  reads the post weights from that memory, so no down block may write it. Now the down kernel writes only scratch
+  memory (normalized streams, new streams, down+inject rows) and the up kernel, which starts after every down block
+  is done, copies the new streams and the down+inject rows to the graph tensors. It fires in 78 of 80 mixes a token (not
+  the last layer's output mix or the MTP head's).
+* Launches: a token 1,043 -> **965**, a 3-token pass 1,154 -> **1,076**
+  ([`seq-post-mix.log`](benchmarks/qwen4-decode/seq-post-mix.log), [`seq-pp3-post-mix.log`](benchmarks/qwen4-decode/seq-pp3-post-mix.log)).
+  The down kernel takes 7.31 -> 7.89 µs (two more loads per group and the sigmoid), the up kernel 6.15 -> 6.20 µs.
+  Over a 3-token pass: kernels +0.10 ms, gaps -0.27 ms.
+* llama-bench against the step 14 build ([`abbin-post-mix.log`](benchmarks/qwen4-decode/abbin-post-mix.log)): tg256
+  99.3 / 99.2 -> **101.1 / 101.1**; pp3 207.1 / 206.6 -> 208.8 / 208.4.
+* Router preset with MTP ([`mtp-post-mix.log`](benchmarks/qwen4-decode/mtp-post-mix.log)): 121.9 / 121.9 ->
+  **122.9 / 123.0**, drafts 303/415 in both.
+* Bit-identical: KLD 0.000000 and 100% same top token at `-ub 1` and `-ub 3`, 512 x 8 chunks
+  ([`kld-post-mix.log`](benchmarks/qwen4-decode/kld-post-mix.log)) and 4096 x 1
+  ([`kld-post-mix-4k.log`](benchmarks/qwen4-decode/kld-post-mix-4k.log)); server greedy text identical
+  ([`text-post-mix.log`](benchmarks/qwen4-decode/text-post-mix.log)); test-backend-ops `QWEN4_HC_POST_MIX` 8/8 (mix,
+  sublayer, combine, mix, combine; 2048/2560 wide; 1-4 tokens, 4 unfused), DSV4_HC_PRE 34/34, DSV4_HC_POST 19/19,
+  DSV4_HC_COMB 11/11.
+* The live router serves it: 122.9 tok/s through :8090, `thinking-check.py` all rows as expected.
+
+Next: the mix's down kernel uses 33 of the 64 CUs (2.26 MB at 290 GB/s); the shared expert's small matmuls (gate+up
+2.2 MB in 6.3 µs, down 1.1 MB in 5.4 µs); the attention output gate.
 
 
 
