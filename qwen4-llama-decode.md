@@ -280,6 +280,25 @@ switching parts off:
 Next: the up kernel's bandwidth (2.2 MB in 3.3 µs is ~670 GB/s cache-warm; from VRAM in the real run it is
 slower), and the 453 `quantize_q8_1` launches a token left in the rest of the graph.
 
+### 2026-12-06: at depth, with the daily 128K preset
+
+[`depth.sh`](benchmarks/qwen4-decode/depth.sh): the 128K router preset's flags (both cards, MTP n-max 2, f16 KV,
+`-ub 1024`, mmproj loaded), `throughput-test.py` with code-shaped filler, n=2 per depth, 700 greedy tokens, the router
+build (`7afc06136`) then this branch (`5f98bb9b2`). Raw: [`depth.log`](benchmarks/qwen4-decode/depth.log).
+
+| tokens in context | generation, router | generation, qwen4-decode | | draft accepted (router / branch) | prefill, router / branch |
+|---:|---:|---:|---:|---:|---:|
+| 65 | 106.0 | **111.0** | +4.7% | 81.8% / 73.8% | 461 / 462 |
+| 16,863 | 92.6 | **104.1** | +12.5% | 74.1% / 76.4% | 3,774 / 3,734 |
+| 34,463 | 88.6 | **97.9** | +10.5% | 75.9% / 76.1% | 3,428 / 3,413 |
+| 69,663 | 84.4 | **89.9** | +6.5% | 81.0% / 77.0% | 2,843 / 2,839 |
+| 123,903 | 71.2 | **79.8** | +12.1% | 75.2% / 79.6% | 2,258 / 2,256 |
+
+The gain holds at every depth, about 1 ms a step. The spread from +4.7% to +12.5% is mostly draft acceptance: the
+two builds' greedy texts differ, so the drafter's hit rate differs per prompt (73.8% against 81.8% empty, and the
+branch still wins). Prefill is unchanged (the fusions only take passes of 1-3 tokens). Against the 2026-12-04 sweep
+in [qwen4-35B-A3B.md](qwen4-35B-A3B.md) (q8_0 KV), f16 KV alone gave 101.7 -> 106.0 empty and 61.4 -> 71.2 at 124K.
+
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
 from the per-layer op sequence.
