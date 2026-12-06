@@ -84,6 +84,204 @@ What was done in each step, in short (details in the log below):
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
 `-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
 
+## The improvements in pictures
+
+### Speed after each step
+
+Each bar is the new arm of that step's A/B run (the numbers in the table above).
+
+```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2563eb, #1e3a8a"}}}}%%
+xychart-beta
+    title "Plain decode: tok/s after each step (R9700 alone, no drafter)"
+    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
+    y-axis "tok/s" 60 --> 105
+    bar [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3]
+    line [67.0, 72.1, 74.1, 74.3, 81.1, 82.5, 84.4, 86.0, 87.9, 89.3, 90.5, 95.5, 98.2, 98.3, 99.3]
+```
+
+```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#16a34a, #14532d"}}}}%%
+xychart-beta
+    title "Daily router preset with MTP: tok/s after each step (both cards, 128K)"
+    x-axis ["start", "1+2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
+    y-axis "tok/s" 85 --> 125
+    bar [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9]
+    line [93.4, 95.9, 98.6, 104.2, 105.9, 107.7, 109.8, 114.4, 116.1, 117.2, 117.0, 119.4, 121.3, 121.9]
+```
+
+Step 11 is flat with MTP and step 13 is flat without it: the MTP preset spends its time in 3-token verify passes,
+plain decode in 1-token passes, and those two steps each changed only one of them.
+
+### Kernel launches a decode token
+
+A decode token is launch-bound: each launch costs ~3 µs of gap on top of its kernel, and most kernels here run 1-2 µs.
+
+```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#ea580c"}}}}%%
+xychart-beta
+    title "Kernel launches a decode token, after each step"
+    x-axis ["start", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
+    y-axis "launches" 0 --> 2500
+    bar [2403, 2403, 2243, 2243, 1763, 1673, 1553, 1463, 1373, 1313, 1233, 1233, 1123, 1123, 1043]
+```
+
+Where a token's time goes, from the dispatch traces (`seq-base.log` at the start, `seq-q8out.log` now; the tracer
+serializes kernels, so both totals are above the real 14.9 ms and 10.1 ms). Light bars: start; dark bars: now.
+
+```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#cbd5e1, #334155"}}}}%%
+xychart-beta
+    title "One decode token, traced: ms in kernels and in gaps between launches"
+    x-axis ["time in kernels", "gaps between launches"]
+    y-axis "ms" 0 --> 12
+    bar [11.3, 7.4]
+    bar [8.3, 3.4]
+```
+
+Kernel time fell by 3.0 ms (small-K matmuls, fused hyper-connection mixes) and launch gaps by 4.0 ms (1,360 fewer
+launches).
+
+### One GDN layer and its MoE block, before and now
+
+30 of the 40 layers look like this. Left: the kernels at the start (54 launches); right: now (21 launches); the edge
+says which step changed it. Grey boxes are unchanged.
+
+```mermaid
+flowchart LR
+    classDef old fill:#fee2e2,stroke:#b91c1c,color:#111
+    classDef new fill:#dcfce7,stroke:#15803d,color:#111
+    classDef same fill:#f1f5f9,stroke:#64748b,color:#111
+
+    B1["<b>projection</b><br/>quantize_q8_1 · qkv matmul<br/>2 launches"]:::old -->|"step 10: the HC kernel<br/>wrote the q8_1 input"| A1["qkv matmul<br/>1"]:::new
+    B2["<b>convolution</b><br/>concat · state copy · ssm_conv ·<br/>rms_norm q · rms_norm k<br/>5 launches"]:::old -->|"steps 7, 8"| A2["qwen4_gdn_conv_qk<br/>1"]:::new
+    B3["<b>gates</b><br/>quantize_q8_1 · alpha/beta matmul ·<br/>add · softplus · sigmoid<br/>5 launches"]:::old -->|"step 5: cached q8_1<br/>step 7: one gate kernel"| A3["alpha/beta matmul ·<br/>qwen4_gdn_gate_beta<br/>2"]:::new
+    B4["<b>recurrence</b><br/>gated_delta_net<br/>1 launch"]:::same --> A4["gated_delta_net<br/>1"]:::same
+    B5["<b>output</b><br/>rms_norm · sigmoid gate ·<br/>quantize_q8_1 · ssm_out matmul<br/>4 launches"]:::old -->|"step 9"| A5["qwen4_gdn_out_gate ·<br/>ssm_out matmul<br/>2"]:::new
+    B6["<b>HC combine</b><br/>sigmoid · scale · hc_post<br/>3 launches"]:::old -->|"step 2"| A6["hc_post<br/>1"]:::new
+    B7["<b>HC mix</b><br/>rms_norm · quantize · down matmul · scale ·<br/>silu · quantize · up matmul · hc_pre<br/>8 launches"]:::old -->|"step 4"| A7["hc_mix_down ·<br/>hc_mix_up_pre<br/>2"]:::new
+    B8["<b>router</b><br/>router matmul · top-k<br/>2 launches"]:::same --> A8["router matmul · top-k<br/>2"]:::same
+    B9["<b>routed experts</b><br/>quantize · gate+up · quantize ·<br/>down · weighted sum<br/>5 launches"]:::old -->|"steps 10, 14"| A9["gate+up · down ·<br/>weighted sum<br/>3"]:::new
+    B10["<b>shared expert</b><br/>quantize · gate+up · quantize · down ·<br/>gate matmul · sigmoid · mul · add<br/>8 launches"]:::old -->|"steps 5, 14, 6"| A10["gate+up · down ·<br/>qwen4_shexp_gate_add<br/>3"]:::new
+    B11["<b>HC combine</b><br/>3 launches"]:::old -->|"step 2"| A11["hc_post<br/>1"]:::new
+    B12["<b>HC mix</b><br/>8 launches"]:::old -->|"step 4"| A12["hc_mix_down ·<br/>hc_mix_up_pre<br/>2"]:::new
+```
+
+The other 10 layers are attention layers (QSA with an indexer); step 12 replaced their 12-launch indexer-key cache
+update with one kernel (below).
+
+### The hyper-connection mix (step 4)
+
+Qwen4 keeps 4 copies of the hidden state (hyper-connections). Before every sublayer they are mixed through a small
+down/up projection: 80 mixes a token, ~30 µs and 8 launches each.
+
+```mermaid
+flowchart LR
+    classDef k fill:#fee2e2,stroke:#b91c1c,color:#111
+    classDef f fill:#dcfce7,stroke:#15803d,color:#111
+    subgraph before["before: 8 launches"]
+        direction TB
+        k1["rms_norm"]:::k --> k2["quantize_q8_1"]:::k --> k3["down matmul<br/>Q8_0"]:::k --> k4["scale"]:::k --> k5["silu"]:::k --> k6["quantize_q8_1"]:::k --> k7["up matmul<br/>Q8_0, K = 256"]:::k --> k8["hc_pre"]:::k
+    end
+    subgraph after["now: 2 launches"]
+        direction TB
+        d["qwen4_hc_mix_down<br/>norm + down/inject matmul + scale<br/>int8 dot products<br/>activations rounded<br/>as quantize_q8_1 does"]:::f --> u["qwen4_hc_mix_up_pre<br/>silu + up matmul + hc_pre<br/>+ the next matmul's<br/>q8_1 input (step 10)"]:::f
+    end
+    before ==> after
+```
+
+### Handing the next matmul its q8_1 input (steps 5, 9, 10, 14)
+
+`mul_mat_vec_q` reads its input as q8_1 (int8 + scale per 32 values), so every quantized matmul used to start with a
+`quantize_q8_1` launch: 453 a token at the start. Step 4's mix kernels absorbed 160 of them; the handoff below
+(steps 5, 9, 10, 14) removed 280 more; 13 are left.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant F as fused kernel<br/>(GDN out gate, HC mix up,<br/>gate+up matmul)
+    participant C as q8_1 cache<br/>(8 slots of 256 KB)
+    participant M as next matmul
+    Note over F,C: host, while dispatching the fused node:<br/>scan ahead for the matmul that reads this output
+    F->>C: reserve a slot keyed by that matmul's input (pending)
+    Note over C: becomes valid after the fused nodes' own writes<br/>have dropped stale slots
+    F->>F: compute the f32 output
+    F->>C: write the q8_1 copy, rounded as quantize_q8_1 does
+    M->>C: look up its input: hit
+    Note over M: no quantize_q8_1 launch<br/>(step 5: a second matmul on the same input also hits)
+```
+
+In steps 9 and 10 one block of the fused kernel holds a whole 32-value group. In step 14 a group is 32 output rows
+of a matmul, computed by 16-32 different blocks, so the last block to finish a group does the rounding:
+
+```mermaid
+sequenceDiagram
+    participant A as block with rows 0-1
+    participant B as blocks with rows 2-29
+    participant L as block with rows 30-31
+    participant N as counter for rows 0-31
+    participant Q as q8_1 slot
+    A->>A: store rows 0, 1 · fence
+    A->>N: +1, +1
+    B->>N: +1 ×28 (any order)
+    L->>L: store rows 30, 31 · fence
+    L->>N: +1, +1 → saw 31: this lane completed the group
+    L->>L: fence · reload rows 0-31 (device-scope loads)
+    L->>Q: warp max, round, warp sum: the q8_1 block
+    L->>N: reset to 0 for the next kernel
+```
+
+### The pooled indexer key (step 12)
+
+Each attention layer keeps an f16 cache row per token: the raw indexer key and, every 4th token, a pooled key. The
+graph ran the whole chain every token:
+
+```mermaid
+flowchart LR
+    classDef k fill:#fee2e2,stroke:#b91c1c,color:#111
+    classDef f fill:#dcfce7,stroke:#15803d,color:#111
+    subgraph before["before: 12 launches, ~53 µs with gaps"]
+        direction TB
+        a1["fill"]:::k --> a2["concat"]:::k --> a3["set_rows<br/>raw key"]:::k --> a4["get_rows<br/>4 members"]:::k --> a5["copy"]:::k --> a6["add ×3"]:::k --> a7["scale<br/>÷4"]:::k --> a8["rms_norm<br/>× k_norm"]:::k --> a9["rope"]:::k --> a10["set_rows<br/>pooled key"]:::k
+    end
+    subgraph after["now: 1 launch, 3.5 µs"]
+        b1["qwen4_kpool_update<br/>128 threads: write raw rows, sync<br/>a warp per new pool:<br/>sum, scale, norm, rope, store<br/>rope fma rounded to f32 first,<br/>as the unfused path does"]:::f
+    end
+    before ==> after
+```
+
+### Small-K matmuls (steps 1 and 11)
+
+On RDNA4, `mul_mat_vec_q` gives each output row a block of 8 warps. A Q8_0 row with K = 256 is 8 q8 blocks, and the
+8 warps cover 64 per pass: 7 of 8 warps idle.
+
+```mermaid
+flowchart TB
+    classDef bad fill:#fee2e2,stroke:#b91c1c,color:#111
+    classDef good fill:#dcfce7,stroke:#15803d,color:#111
+    r["one output row, K = 256<br/>(8 Q8_0 blocks)"]
+    r --> x["<b>block path</b><br/>8 warps on 1 row: 1 busy, 7 idle<br/>HC up 17.1 µs, 131 GB/s"]:::bad
+    r --> y["<b>small_k (step 1)</b><br/>1 warp per row<br/>HC up 5.8 µs"]:::good
+    r2["one output row, K = 2048 Q6_K<br/>(8 super-blocks, a warp covers 2 a pass)"]
+    r2 --> z["<b>small_k, step 1</b><br/>1 warp, 4 passes in a row<br/>experts gate+up 31.6 µs"]:::bad
+    r2 --> w["<b>block path, step 11</b><br/>4 warps, 1 pass each<br/>25.1 µs"]:::good
+```
+
+Step 11's rule: `small_k` only when one warp covers the whole row in one pass.
+
+### How each step is checked
+
+```mermaid
+flowchart TB
+    classDef g fill:#e0f2fe,stroke:#0369a1,color:#111
+    t["trace one token<br/>(seq.sh, -p 3 for verify passes)"]:::g --> c["write the fused kernel<br/>with an env switch"]:::g
+    c --> k["KLD switch off vs on<br/>-ub 1 and -ub 3, 512 and 4096 tokens<br/>must be 0.000000"]:::g
+    k --> s["speed: llama-bench A/B,<br/>MTP preset A/B<br/>(same 303/415 drafts)"]:::g
+    s --> x["greedy text of the server preset<br/>must be identical"]:::g
+    x --> b["test-backend-ops case<br/>against the CPU"]:::g
+    b --> r["commit, push,<br/>fast-forward the live router"]:::g
+```
+
 ## Why
 
 Plain decode (no drafter, one token at a time) of Qwen4-35B-A3B on the R9700:
