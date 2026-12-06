@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 74.1 tok/s (+10.6%) so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 74.1 tok/s (+10.6%) so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%); output identical; with MTP on the router preset +2.7% (93.4 -> 95.9).** Results are added as each step lands.
 
 ## Why
 
@@ -130,6 +130,18 @@ dispatches a token (exactly the 160 expected), all 80 combines on the fused kern
 Not done: folding the `scale(1/4)` (80 launches, ~1.4%). Into the Q8_0 block scales is exact only while they stay
 normal fp16; small hyper-connection weights may go subnormal. Into the matmul it would take mmvq's general fusion path.
 The larger step is the whole 8-launch hyper-connection mix as one or two kernels, as YASAKANI does (~480 launches).
+
+### 2026-12-06: checks on steps 1 and 2
+
+* **Output** ([`gate.sh`](benchmarks/qwen4-decode/gate.sh), [`gate.log`](benchmarks/qwen4-decode/gate.log)): greedy
+  chat text of the router build and of `qwen4-decode`, 4 prompts x 300 tokens, R9700 alone: **identical** on all four.
+* **The router preset** (both cards, MTP n-max 2, f16 KV, 128K; [`mtp.sh`](benchmarks/qwen4-decode/mtp.sh),
+  [`mtp.log`](benchmarks/qwen4-decode/mtp.log), YASAKANI's 4 bench prompts x 512 tokens, alternating):
+  router build 93.1 / 93.6, **qwen4-decode 95.8 / 95.9 tok/s (+2.7%)**, same draft acceptance (302/418).
+  Smaller than the +10.6% without a drafter: the small-K change only touches single-token matmuls (MTP's draft
+  steps), and most of the time with MTP is in 3-token verify passes, whose matmuls take the `ncols_dst = 3` path.
+  So with MTP the next lever is the verify pass: the same small-K shapes at `ncols_dst` 2-3, and the launch count,
+  which is the same per pass.
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
