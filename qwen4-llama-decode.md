@@ -2,6 +2,54 @@
 
 **Status: started 2026-12-06. 67.0 -> 87.9 tok/s (+31.2%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP). Router preset with MTP 93.4 -> 114.4 tok/s (+22.5%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
+## Summary: problem, solution, what was done
+
+Every speed is tok/s, from an A/B on the same build (old path against new path, alternating runs).
+**Plain** = `llama-bench` tg256 on the R9700 alone, no drafter. **MTP** = the daily 128K router preset (both cards,
+MTP n-max 2, f16 KV, 4 prompts x 512 tokens). The per-step gains multiply up to the totals: plain **67.0 -> 87.9
+(+31.2%)**, MTP **93.4 -> 114.4 (+22.5%)**. Launches a decode token: **2,403 -> 1,373 (-43%)**.
+
+| step | problem | solution | plain | MTP | launches a token | output |
+|---|---|---|---:|---:|---:|---|
+| 1 | small-K matmuls (K = 256/512) ran at 131-196 GB/s: a whole 8-warp block per row, mostly idle lanes | allow mmvq's one-row-per-warp `small_k` mode on RDNA4 | 67.0 -> 72.1 **+7.6%** | 93.4 -> 95.9 **+2.7%** (steps 1+2) | 2,403 | same greedy text |
+| 2 | the hyper-connection combine fusion never matched the current graph | register the 3-node form `sigmoid -> scale -> hc_post` | 72.1 -> 74.1 **+2.7%** | (with step 1) | 2,243 | bit-identical |
+| 3 | 2-8 column matmuls (MTP verify) got 1 warp and 1 row per block on RDNA4: 200-277 GB/s | the generic warp/row counts, small_k at any column count | 74.2 -> 74.3 (pp3 159.0 -> 165.2, **+3.9%**) | 95.9 -> 98.6 **+2.9%** | 2,243 | verify sums reordered (KLD inside the floor) |
+| 4 | each of 80 hyper-connection mixes a token took 8 launches and ~30 µs | two kernels (down: norm + down/inject matmul + scale; up: silu + up matmul + hc_pre), 1024-thread blocks at 3 tokens, int8 activations rounded like `quantize_q8_1` | 74.4 -> 81.1 **+9.0%** | 99.0 -> 104.2 **+5.3%** | 1,763 | KLD vs Q8_0 0.0249 (unfused 0.0253) |
+| 5 | each matmul quantized its input again, even when the previous one read the same tensor | per-graph cache of q8_1 copies (8 slots, dropped on any overlapping write) | 81.0 -> 82.5 **+1.8%** | 104.5 -> 105.9 **+1.3%** | 1,673 | bit-identical |
+| 6 | the shared expert's gate (matmul, sigmoid, mul, add) was 4 small kernels a layer | one kernel repeating each op's arithmetic | 82.2 -> 84.4 **+2.6%** | 105.7 -> 107.7 **+1.9%** | 1,553 | bit-identical |
+| 7 | the GDN layer inputs (q norm, k norm, alpha/beta gate) were 5 small kernels a layer | two kernels: the q/k norms, then add + softplus*A + sigmoid | 84.3 -> 86.0 **+2.0%** | 107.5 -> 109.8 **+2.1%** | 1,463 | bit-identical |
+| 8 | the GDN convolution step was 4 launches in plain decode and 5 in the MTP server's rollback graph | one kernel: window in registers, conv + silu, state update, q/k norms; both graph forms | 85.9 -> 87.9 **+2.3%** | 109.8 -> 114.4 **+4.1%** | 1,373 | bit-identical |
+
+What was done in each step, in short (details in the log below):
+
+1. **Small-K matmuls.** *Problem:* the trace showed HC up (K = 256) at 131 GB/s and expert down (K = 512) at
+   196 GB/s, ~2.7 ms a token. *Solution:* `should_use_small_k` had RDNA switched off; it is now on for RDNA4 at one
+   token, one row per warp (`mmvq.cu`, 12 lines). *Done:* HC up 17.1 -> 5.8 µs, expert down 35.1 -> 17.0 µs a call.
+2. **HC combine fusion.** *Problem:* an existing fusion expected `scale -> sigmoid -> scale -> hc_post`, but the
+   graph now starts at the sigmoid, so 160 extra launches a token ran. *Solution and done:* the 3-node form is
+   matched; all 80 combines a token use the fused kernel.
+3. **Verify-pass matmuls.** *Problem:* MTP's 3-token passes ran HC down-inject at ~200 GB/s and ssm_out at ~277.
+   *Solution and done:* RDNA4 takes the generic table for 2-8 columns.
+4. **HC mix in two kernels.** *Problem:* 8 launches per mix, 80 mixes a token. *Solution:* a down kernel and an up
+   kernel. *Done in three rounds:* loads issued in the order they are used (RDNA4 retires loads in order); 33 blocks
+   of 1024 threads at 3 tokens (4x less L2 traffic); activations rounded as q8_1 does, with dp4a, which brought the
+   KLD against a Q8_0 reference back to the unfused level.
+5. **q8_1 reuse.** *Problem:* 90 redundant quantize launches a token. *Solution and done:* a small cache keyed on
+   pointer, type, shape, strides and stream, cleared at each graph evaluation.
+6. **Shared-expert gate.** *Problem:* 4 tiny kernels at the end of every MoE layer; llama.cpp's own shared-expert
+   fusion needs one weight type for both expert kinds (Q6_K and Q8_0 here). *Solution and done:* one block per
+   token that repeats `mul_mat_vec_f`'s reduction, the sigmoid, and the separately rounded mul and add.
+7. **GDN inputs.** *Problem:* 5 small kernels between the convolution and `gated_delta_net` in 30 layers.
+   *Solution and done:* `qwen4_qk_l2norm` (both norms) and `qwen4_gdn_gate_beta` (gate and beta).
+8. **GDN convolution.** *Problem:* concat, state copy, conv, silu and the norm kernel in every GDN layer; and the MTP
+   server builds a different graph, so a fusion that matched only in `llama-bench` gave nothing on the daily preset.
+   *Solution:* one kernel for both forms, launched after the in-between state copies have run, reading the history
+   from the persistent cache. *Done:* found with server-side logging; checked with KLD and a greedy-text compare of
+   the server preset.
+
+Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
+`-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
+
 ## Why
 
 Plain decode (no drafter, one token at a time) of Qwen4-35B-A3B on the R9700:
