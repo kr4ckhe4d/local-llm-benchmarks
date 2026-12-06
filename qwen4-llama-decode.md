@@ -1,6 +1,6 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
-**Status: started 2026-12-06. 67.0 -> 82.4 tok/s (+23.0%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%). Router preset with MTP 93.4 -> 105.9 tok/s (+13.4%). Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+**Status: started 2026-12-06. 67.0 -> 84.3 tok/s (+25.8%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%). Router preset with MTP 93.4 -> 107.7 tok/s (+15.3%). The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Why
 
@@ -317,7 +317,39 @@ each graph evaluation. `GGML_CUDA_Q8_1_CACHE=0` turns it off.
 * test-backend-ops: MUL_MAT_ID 1099/1099; MUL_MAT 2844/2845, the one failure (f16 x f32, n = 2,105,344) is the same
   with the cache off and on the router build.
 
-Next: the up kernel's bandwidth, and the ~150 `k_bin_bcast` launches a token (0.9 ms with their gaps).
+### 2026-12-06: the router serves this branch
+
+The `router` branch of the fork (what `~/llama.cpp` builds and the router on :8090 runs) was fast-forwarded to
+`qwen4-decode` and rebuilt; the old tip is kept as `router-pre-qwen4-decode-20261206`. `thinking-check.py`: 7/7.
+Through the router, the 128K preset: **105.7 tok/s** on the 4-prompt bench (the old build: ~99).
+
+### 2026-12-06: step 6, the shared-expert gate and the sum with the routed experts in one kernel: +2.6%
+
+Each MoE layer ends with four nodes, three of them tiny kernels with a launch each:
+
+```
+shared_gate = sigmoid(w_gate . x)          MUL_MAT (f32 [2048] -> 1), UNARY sigmoid
+out = moe_out + ffn_shexp * shared_gate    MUL, ADD
+```
+
+Commit `a869c7487` runs them as one kernel, a block per token. It repeats `mul_mat_vec_f`'s arithmetic for the dot
+product (256 threads, float2 steps, the same two-level reduction), the unary kernel's sigmoid, and rounds the
+multiply and the add separately, so the output is bit-identical. `GGML_CUDA_FUSE_SHEXP_GATE=0` turns it off.
+(llama.cpp already fuses a shared expert's gate+up with the routed experts' when both weights are the same type;
+in UD-Q6_K_XL the routed experts are Q6_K and the shared expert Q8_0, so that one never fires for this model.)
+
+* Bit-identical: KLD 0.000000 and the same top token 100% against the fusion off at `-ub 1` and `-ub 3`
+  ([`kld-shexp-gate.log`](benchmarks/qwen4-decode/kld-shexp-gate.log)); the same 303/415 drafts.
+* 1,673 -> 1,553 launches a token ([`seq-shexp-gate.log`](benchmarks/qwen4-decode/seq-shexp-gate.log)).
+* llama-bench ([`ab-shexp-gate.log`](benchmarks/qwen4-decode/ab-shexp-gate.log)): tg256 81.9 / 82.5 -> **84.4 / 84.3**,
+  pp3 177.0 / 178.4 -> **181.5 / 182.1**.
+* Router preset with MTP ([`mtp-shexp-gate.log`](benchmarks/qwen4-decode/mtp-shexp-gate.log)): 105.2 / 106.2 ->
+  **107.6 / 107.7 tok/s**.
+* test-backend-ops: new `test_qwen4_shexp_gate` (n_embd 2048 and 2560; 1, 2, 3, 8 tokens and 9, which is not
+  fused), 6/6.
+
+Next: the start of each GDN layer (add, softplus, sigmoid and two norms before `gated_delta_net`, ~120 launches a
+token), the small kernels before the attention layers' indexer, and the up kernel's bandwidth.
 
 **Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
 experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
