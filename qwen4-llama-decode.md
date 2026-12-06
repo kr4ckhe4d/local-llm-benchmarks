@@ -1,0 +1,119 @@
+# Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
+
+**Status: started 2026-12-06. Step 1 done: 67.0 -> 72.1 tok/s (+7.6%) with small-K matmuls on RDNA4.** Results are added as each step lands.
+
+## Why
+
+Plain decode (no drafter, one token at a time) of Qwen4-35B-A3B on the R9700:
+
+| | data read per token | tok/s | share of the R9700's ~640 GB/s |
+|---|---:|---:|---:|
+| llama.cpp UD-Q6_K_XL, both cards ([qwen4-35B-A3B.md](qwen4-35B-A3B.md)) | ~3.3 GB (measured below) | 59.8 | ~25% |
+| llama.cpp UD-Q6_K_XL, R9700 alone (`llama-bench` tg256, below) | ~3.3 GB | 66.9 | ~35% |
+| YASAKANI max-quality, HIP port ([yasakani.md](yasakani.md)) | 3.03 GB | 126 | 61-65% |
+
+llama.cpp reads about 10% more per token and runs at half the speed, so its decode is far from the memory limit. In
+the YASAKANI port the limit was the cost between kernels: a dependent launch costs ~2.3 µs on this card even inside
+a HIP graph, and a token took ~900 launches. llama.cpp's ROCm build already uses HIP graphs
+(`GGML_HIP_GRAPHS=ON`), so graphs alone do not remove it; only fewer, fuller kernels do.
+
+What made YASAKANI fast on this card, and whether it applies to llama.cpp:
+
+| YASAKANI | llama.cpp today | port? |
+|---|---|---|
+| activation quantisation inside the matrix-vector kernel | a separate quantize kernel before each quantised matmul | yes, if the profile shows it |
+| MoE W13 -> SwiGLU -> W2, router + top-8 as single launches | several ops; a top-k MoE fusion exists (check it fires for Qwen4) | yes |
+| hyper-connection down/inject/up/mix as one or two kernels | generic ops per layer | yes, Qwen4-specific |
+| matrix-vector kernels at 570-630 GB/s, incl. the 2048x4096 output projection | unknown on RDNA4 | check per shape |
+| DFlash2 drafter, 3.2-4.2 tokens a pass (greedy only in YASAKANI) | MTP depth 2, works sampled | later: needs a Qwen4 DFlash2 GGUF |
+| 4-bit RotG4 KV | f16 KV (10 attention layers: small either way) | no |
+| prefill | llama.cpp is 2.5-4x faster | no |
+
+## Plan
+
+1. **Profile** (`benchmarks/qwen4-decode/profile.sh`): `llama-bench` tg256 without a drafter on the R9700 alone
+   (`HIP_VISIBLE_DEVICES=1`, Engram table on the CPU as in the router preset), then the same under the roctracer
+   `LD_PRELOAD` tool used for YASAKANI. Output: kernels per token, GPU time per token against wall time per token
+   (the gap is launch and host overhead), and per-kernel time against bytes read.
+2. **Pick the fusions** from that table, biggest gap first. Each one goes in the ROCm/CUDA backend
+   (`ggml-cuda`), behind an env switch for A/B, on branch `qwen4-decode` of the fork (worktree `~/llama.cpp-q4dec`,
+   from `router`; the router's own checkout and build are not touched).
+3. **Gates for each change**: output identical to before on greedy (`llama-cli`/server text compare, 4 prompts),
+   KLD unchanged where bit-identity is impossible, tok/s A/B on tg256 and on the router preset with MTP
+   (`llama_bench_match.py`), and depth (16K / 64K / 124K).
+4. **Keep it upstreamable** where possible: generic fusions (quantize-into-matmul, MoE chain) are useful beyond
+   Qwen4; Qwen4-only ones (hyper-connections) stay on the fork unless they generalise.
+
+Target: no-draft decode from ~60 toward ~100 tok/s on one card; with MTP from 93-106 upward by a similar share.
+
+## Log
+
+### 2026-12-06: baseline profile
+
+`benchmarks/qwen4-decode/profile.sh` on build 13038 (`7afc06136`, the router build), R9700 alone, no drafter,
+f16 KV, `-lm dio -lzm on -ot per_layer_token_embd=CPU` (with mmap the 30 GB of weights thrash the page cache of this
+30 GiB machine: the first try ran 10 minutes at 3% GPU and was stopped). Raw: [`profile-base.log`](benchmarks/qwen4-decode/profile-base.log).
+
+* **66.85 tok/s**, 14.96 ms a token. Under the tracer 52.7 tok/s; the tracer's per-kernel times are used, its wall time is not.
+* **~2,400 kernel launches a token** (615,224 dispatches over 256 tokens), against ~900 in YASAKANI before its fusions.
+* **Bytes a token: ~3.3 GB** from the GGUF (8 of 256 Q6_K experts 0.83 GB, GDN qkv+gate 0.80 GB, LM head 0.54 GB,
+  ssm_out 0.27 GB, attention 0.3 GB, hyper-connections 0.37 GB, shared experts 0.14 GB, all Q8_0 except experts).
+  The earlier "~2.5 GB" estimate in qwen4-35B-A3B.md was low.
+
+| per token | time | note |
+|---|---:|---|
+| `mul_mat_vec_q` (453 calls) | 8.04 ms | ~3.2 GB at ~400 GB/s, 62% of peak; YASAKANI's matrix kernels run at 570-630 |
+| `quantize_q8_1` (453 calls, one per matmul) | 0.53 ms | YASAKANI quantises inside the GEMV |
+| ~1,500 other small kernels (unary 236, scale 173, bin_bcast 150, norms 184, HC pre/post 160, ...) | ~2.7 ms | ~1-1.7 µs each: launch-bound |
+| gaps between kernels (wall - GPU time) | ~3.7 ms | ~1.5 µs a launch |
+
+Ceiling at 600 GB/s: ~5.5 ms a token (~180 tok/s). Two levers of similar size: (1) the matrix-vector kernel from
+~400 to ~600 GB/s, ~2.7 ms; (2) fusing the small ops, roughly 1,950 launches costing ~6 ms with their gaps, of
+which half would be ~3 ms. Together ~15 -> ~9 ms, ~110 tok/s, near YASAKANI's 126.
+
+### 2026-12-06: which matmuls are slow
+
+`test-backend-ops perf` cannot answer it on this card: its Q8_0 and Q6_K cases (48-62 MB) run at ~1,250 GB/s, twice
+the DRAM peak, because the repeated matrix sits in the 64 MB Infinity Cache. So `seq.sh` records one real decode token
+dispatch by dispatch (after 100 tokens; [`seq-base.log`](benchmarks/qwen4-decode/seq-base.log), tracer now keeps
+template arguments: type 8 = Q8_0, 14 = Q6_K). One token: 2,403 dispatches, 11.3 ms of kernels. Per layer:
+
+| matmul | MB | µs | GB/s |
+|---|---:|---:|---:|
+| GDN qkv + gate (Q8_0, K = 2048) | 26.7 | 46.4 | **577** |
+| experts gate+up, 8 of 256 (Q6_K, fused) | 13.8 | 24.8 | **554** |
+| ssm_out (Q8_0) | 8.9 | 19.3 | 462 |
+| HC down + inject (Q8_0, K = 8192) | 2.26 | 6.1 | 372 |
+| **HC up (Q8_0, K = 256), twice a layer** | 2.23 | **17.0** | **131** |
+| **experts down, 8 (Q6_K, K = 512)** | 6.9 | **35.0** | **196** |
+| shared expert down (Q8_0, K = 512) | 1.1 | 5.2 | 212 |
+
+The large matrices are near the limit already. **The waste is the small-K shapes**: ~2.7 ms a token for HC up (80
+calls) and expert down (40), against ~0.7 ms at 550 GB/s. With K = 256 a row is 8 blocks of 32, so a wave that owns a
+row leaves most lanes idle; the YASAKANI HC kernels of the same day put a lane per block and several rows per wave.
+That is step 1. Then the small ops (every matmul is preceded by its own `quantize_q8_1`; each layer runs
+~25 one-microsecond element-wise kernels).
+
+### 2026-12-06: step 1, small-K matmuls on RDNA4: +7.6%
+
+`mul_mat_vec_q` has a `small_k` mode (one row per warp when one warp covers the whole row) that
+`should_use_small_k` switches off for every RDNA card (`GGML_CUDA_CC_IS_RDNA(cc)`), and the RDNA4 row table had no
+case for it, so on RDNA4 a single-token row of K = 256 got the whole 8-warp block. Change (branch `qwen4-decode`,
+`ggml-cuda/mmvq.cu`, 12 lines): allow it on RDNA4 for one token and give it one row per warp;
+`GGML_CUDA_RDNA4_SMALL_K=0` restores the old path. It triggers only where the block would not be filled (Q8_0
+K = 256, Q6_K K = 512 here); the large matrices keep the old launch.
+
+* `test-backend-ops` MUL_MAT (195 cases) and MUL_MAT_ID (93) for Q8_0 and Q6_K: all pass against the CPU.
+* `llama-bench` tg256, alternating ([`ab-small-k.log`](benchmarks/qwen4-decode/ab-small-k.log)): off 66.85 / 67.22,
+  **on 72.11 / 72.04 tok/s**.
+* One token ([`seq-small-k.log`](benchmarks/qwen4-decode/seq-small-k.log)): HC up 17.1 -> 5.8 µs a call, expert
+  down 35.1 -> 17.0 µs, all quantised matmuls 8.04 -> 6.94 ms, all kernels 11.29 -> 10.26 ms a token.
+* Not bit-identical to before (a warp sums a row instead of the block); text/KLD gate still to run. Only the
+  single-token path changes, so MTP verify batches are unaffected; MTP's draft step gains.
+
+Next: the ~2,000 small launches (each matmul's own `quantize_q8_1`, ~25 element-wise kernels a layer, HC pre/post),
+then expert down (406 GB/s) and HC down (372 GB/s).
+
+**Superseded plan line:** per-shape GB/s of `mul_mat_vec_q` (Q8_0 [2048 -> 12288], [4096 -> 2048], LM head [2048 -> 248K], Q6_K
+experts via MUL_MAT_ID) with `test-backend-ops perf`, to find the shapes far from bandwidth; then the fusion list
+from the per-layer op sequence.
