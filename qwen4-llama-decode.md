@@ -1632,3 +1632,42 @@ matmul's input as q8_K.
 All 26 test groups the branch adds, 10 runs each ([`flaky-10x.log`](benchmarks/qwen4-decode/tbo-full/flaky-10x.log)):
 the only other random failure is Inkling 2's CTRL_BATCH (2 in 10, 6.2e-4 against 5e-4), outside the Qwen4 work and left
 as it is. Router on `2cd5fabd6`: `thinking-check.py` all rows as expected, 138.5 tok/s through :8090.
+
+### 2026-12-07: rebased onto upstream f10ff3b6a; a quicker check for later rebases
+
+The fork was synced to upstream `f10ff3b6a`, 17 commits on. The branch rebased without conflicts: `qwen4-decode` and
+`router` are now `aeae5dd73`, and `inkling2-strata-ideas` is `ce9757638`. Checks against the build before the
+rebase (`2cd5fabd6`) and against the new upstream ([`rebase-f10ff3b/`](benchmarks/qwen4-decode/rebase-f10ff3b/)):
+
+* test-backend-ops, full suite on the R9700:
+  * the branch passes 23,656/23,658 and upstream 23,313/23,314;
+  * upstream's own MUL_MAT f16 `n=2105344` case fails in both, and Inkling 2's flaky CTRL_BATCH fails in the branch.
+    Nothing new.
+  * The rebased Inkling branch passes 23,454/23,456, failing the same two cases.
+* KLD against the build before the rebase: 0.000000 at `-ub 1` and at `-ub 3`, with the same PPL(Q). Upstream's new
+  commits change nothing on the R9700.
+* KLD against the new upstream: 0.0252 / 0.0258, the usual floor. With everything off (`GGML_CUDA_RDNA4_OFF=all`) it
+  is exactly upstream's PPL, 6.959756.
+* Speed on one R9700:
+  * tg256 108.6 before and after the rebase, against upstream's 67.5; pp3 216, against upstream's 163.
+  * MTP router preset on both cards: 129.4 / 129.5 before and 129.6 / 129.5 after, drafts identical (2304/3562).
+    Upstream gives 99.0 / 99.9.
+* Router on `aeae5dd73`: `thinking-check.py` all rows as expected, 139.2 tok/s through :8090.
+
+That full set took about an hour. Most of it only matters when something has moved, so later rebases run a quick set,
+[`rebase-check.sh`](benchmarks/qwen4-decode/rebase-check.sh) (about 15 minutes; the full one is kept as
+[`full-check.sh`](benchmarks/qwen4-decode/rebase-f10ff3b/full-check.sh)). The quick set:
+
+* the full suite on the branch, with failures checked against the known list;
+* kernel launches per 1-token and 3-token pass, before vs after (every speed step so far removed launches, so equal
+  counts mean every fusion still fires);
+* KLD identity against the build before the rebase at `-ub 1` and `-ub 3`;
+* then the router's thinking-check and throughput.
+
+Each of these triggers more checks only if it trips:
+
+| if | then also run |
+|---|---|
+| upstream touched `ggml-cuda/` or the ggml headers | the CUDA compile |
+| a new test fails | upstream's own suite |
+| launch counts or throughput move | the llama-bench A/B and the MTP preset |
