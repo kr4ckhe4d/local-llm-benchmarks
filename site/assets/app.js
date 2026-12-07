@@ -186,7 +186,7 @@
 
   // ------------------------------------------------------------------ router
   // Keep in sync with the route regex in deploy.sh: nginx serves the app only under these prefixes.
-  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'arc', 'pagoda', 'boids', 'coast-road', 'agent', 'files'];
+  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'arc', 'pagoda', 'boids', 'coast-road', 'lanka-village', 'agent', 'files'];
   const ROUTE_RE = new RegExp(`^/(?:$|(?:${ROUTE_KINDS.join('|')})(?:/|$))`);
   function go(p) {
     if (p !== location.pathname + location.search) history.pushState(null, '', p);
@@ -238,6 +238,7 @@
       if (kind === 'pagoda') return pagodaPage();
       if (kind === 'boids') return boidsPage();
       if (kind === 'coast-road') return coastRoadPage();
+      if (kind === 'lanka-village') return villagePage();
       if (kind === 'agent') return agentPage();
       if (kind === 'files') return filesPage(rest.join('/'), prevKind === 'files');
       app.innerHTML = `<div class="wrap"><div class="empty">Not found. <a href="/">Back to overview</a></div></div>`;
@@ -285,7 +286,8 @@
         <div class="tile"><div class="v">${fmtInt(D.files.length)}</div><div class="k">Raw evidence files</div><div class="s">logs, answers, scripts</div></div>
       </div>
 
-      ${(D.m.demos || []).some(d => d.id === 'coast-road') ? `<a class="feature" href="/coast-road"><img src="/raw/benchmarks/pi-coast-road/shots/night-lighthouse.jpg" alt="" loading="lazy"><div><div class="eyebrow">New · demo</div><h3>Qwen4-35B-A3B built a drive to a lighthouse, unattended, in 4.9 hours</h3><p>The Pi coding agent and the new Qwen4 MoE: procedural hills, 5,825 trees, a 3.5 km road the car drives by itself, a lighthouse beam at night. 16 tasks, 11 acceptance checks, no human review. Run it in your browser.</p></div></a>` : ''}
+      ${(D.m.demos || []).some(d => d.id === 'lanka-village') ? `<a class="feature" href="/lanka-village"><img src="/raw/benchmarks/pi-lanka-village/shots/temple.jpg" alt="" loading="lazy"><div><div class="eyebrow">New · demo</div><h3>Qwen4-35B-A3B built a Sri Lankan village, tank and dagoba, unattended, in 5.3 hours</h3><p>Wewai dagabai, gamai pansalai: the tank, the dagoba, the village and the temple. The Pi coding agent and Qwen4 built the whole dry-zone scene in Three.js from a written brief: 18 tasks, 11 acceptance checks, no human review. Run it in your browser.</p></div></a>` : ''}
+      ${(D.m.demos || []).some(d => d.id === 'coast-road') ? `<a class="feature" href="/coast-road"><img src="/raw/benchmarks/pi-coast-road/shots/night-lighthouse.jpg" alt="" loading="lazy"><div><div class="eyebrow">Demo</div><h3>Qwen4-35B-A3B built a drive to a lighthouse, unattended, in 4.9 hours</h3><p>The Pi coding agent and the new Qwen4 MoE: procedural hills, 5,825 trees, a 3.5 km road the car drives by itself, a lighthouse beam at night. 16 tasks, 11 acceptance checks, no human review. Run it in your browser.</p></div></a>` : ''}
       ${(D.m.demos || []).some(d => d.id === 'boids') ? `<a class="feature" href="/boids"><img src="/raw/benchmarks/pi-bonsai-boids/shots/obstacle.png" alt="" loading="lazy"><div><div class="eyebrow">Demo</div><h3>A 2-bit ternary 27B built a boids simulation, unattended, in 2.6 hours</h3><p>Ternary-Bonsai-2.5-27B and the Pi coding agent: a Web Worker flocking sim with a spatial grid, 10 tasks, no human review. Unlike the pagoda run it could see, and it reviewed its own screenshots.</p></div></a>` : ''}
       ${(D.m.demos || []).some(d => d.id === 'pagoda') ? `<a class="feature" href="/pagoda"><img src="/raw/benchmarks/pi-pagoda/shots/pagoda.jpg" alt="" loading="lazy"><div><div class="eyebrow">Demo</div><h3>Qwen3.8-27B built a 3D pagoda garden, unattended, in 12 hours</h3><p>The Pi coding agent on this machine's router, 16 tasks, 21 sessions, no human review. Run the scene in your browser, and see what a model that can't look at its own screenshots gets wrong.</p></div></a>` : ''}
       <div class="section-h"><h2>Research projects</h2><a href="/projects">All projects →</a></div>
@@ -1263,6 +1265,72 @@
       { labW: 90, rowH: 16, tickFmt: v => fmtInt(v / 1000) + 'K' });
     $('#demo-run').addEventListener('click', () => {
       $('#demo-frame').innerHTML = `<iframe src="${esc(demo.url)}" title="Coast Road, live" allow="fullscreen" loading="eager"></iframe>`;
+    });
+  }
+
+  // ------------------------------------------------------------------ lanka village demo (Pi + Qwen4-35B-A3B, unattended)
+  function villagePage() {
+    setTitle('Lanka Village demo');
+    const demo = (D.m.demos || []).find(d => d.id === 'lanka-village');
+    const R = demo?.stats;
+    if (!demo || !R) { app.innerHTML = `<div class="wrap"><div class="empty">The demo was not part of this build.</div></div>`; return; }
+    const E = 'benchmarks/pi-lanka-village';
+    const ORDER = ['bund-day', 'temple', 'village', 'paddy', 'drone', 'walk-path', 'morning-mist', 'bund-dusk', 'night', 'poya', 't10-cattle-shed', 'ui-panel'];
+    const CAP = { 'bund-day': 'Bund camera, 10:00: the tank, buffalo in the shallows, the dagoba on the far shore',
+      temple: 'Temple courtyard, 15:00: the dagoba, bo tree, image house and preaching hall',
+      village: 'Village, 09:00: swept-earth compound, clay pots, well sweep, bullock cart, kitchen smoke',
+      paddy: 'Paddy, 08:00: rice plots and the main channel (ela) from the sluice',
+      drone: 'Drone camera, noon: tank, paddy grid, village and the temple across the water',
+      'walk-path': 'Walk camera on the loop path, 16:00', 'morning-mist': 'Morning mist over the tank, 06:48',
+      'bund-dusk': 'Dusk, 18:30: oil lamps (pahana) lit round the dagoba', night: 'Night in the temple courtyard, 22:00',
+      poya: 'Poya: full moon over the tank, the dagoba lit white', 't10-cattle-shed': 'Village close-up: houses, compounds and fences',
+      'ui-panel': 'Controls panel: time, cameras, wind, toggles, Poya, quality, seed' };
+    const shots = D.files.filter(f => f.p.startsWith(E + '/shots/') && f.p.endsWith('.jpg')).map(f => f.p)
+      .sort((a, b) => ORDER.indexOf(a.split('/').pop().slice(0, -4)) - ORDER.indexOf(b.split('/').pop().slice(0, -4)));
+    const hrs = Math.floor(R.wall_hours), mins = Math.round((R.wall_hours - hrs) * 60);
+    const gh = demo.repo ? `https://github.com/${esc(demo.repo)}` : null;
+    const T = R.tasks.filter(t => t.minutes != null);
+    const parts = R.tasks.reduce((n, t) => n + (t.partials || 0), 0);
+    app.innerHTML = `<div class="wrap">
+      <div class="page-h"><div class="eyebrow">Demo · Pi coding agent · Qwen4-35B-A3B UD-Q6_K_XL</div><h1>Qwen4-35B-A3B built this Sri Lankan village, unattended, in ${hrs} h ${mins} min</h1>
+      <p><i>Wewai dagabai, gamai pansalai</i>: the tank, the dagoba, the village and the temple, the four parts of the old dry-zone village. The Pi coding agent ran <a href="/model/qwen4-35B-A3B-UD-Q6_K_XL">Qwen4-35B-A3B</a> from the llama.cpp router and built the whole scene in Three.js from a written brief: an irrigation tank (wewa) held by a bund, terraced paddy fed by a sluice and channels, a white bubble dagoba with a bo tree and temple buildings, a village of thatched mud houses, buffalo, egrets, kitchen smoke, oil lamps at dusk and a Poya full moon. ${R.tasks.length} tasks over ${R.sessions} Pi sessions, handing off through a file; nobody reviewed code or answered questions. The model accepts images and looked at its own screenshots. Everything is generated in code: no downloaded models or textures. Evidence: <a href="/files/${E}/">${E}/</a>${gh ? ` · source: <a href="${gh}" target="_blank" rel="noopener">${esc(demo.repo)}</a>` : ''}.</p></div>
+      <div class="demo-frame" id="demo-frame">
+        <img src="/raw/${E}/shots/temple.jpg" alt="The dagoba from the temple courtyard">
+        <div class="demo-cta"><button class="btn primary" id="demo-run">▶ Run the live scene here</button><a class="btn" href="${esc(demo.url)}" target="_blank" rel="noopener">Open full screen ↗</a>${gh ? `<a class="btn" href="${gh}" target="_blank" rel="noopener">${GH} Source</a>` : ''}<span>WebGL2 · ${(demo.bytes / 1e6).toFixed(1)} MB · keys 1-7 cameras, N day/night, P Poya, Space pauses</span></div>
+      </div>
+      <div class="tiles">
+        <div class="tile"><div class="v">${hrs}<small>h</small> ${mins}<small>min</small></div><div class="k">Wall clock, unattended</div><div class="s">${parts} partial hand-offs</div></div>
+        <div class="tile"><div class="v">${R.tasks.length}<small>/ ${R.tasks.length}</small></div><div class="k">Tasks done</div><div class="s">${R.sessions} Pi sessions</div></div>
+        <div class="tile"><div class="v">${fmtInt(R.tool_calls)}</div><div class="k">Tool calls</div><div class="s">${R.compactions} context compaction${R.compactions === 1 ? '' : 's'}</div></div>
+        <div class="tile"><div class="v">${fmt(R.tokens.output / 1e3, 0)}<small>K</small></div><div class="k">Tokens generated</div><div class="s">${fmt((R.tokens.prompt_cached + R.tokens.prompt_uncached) / 1e6, 1)}M prompt, ${Math.round(100 * R.tokens.prompt_cached / (R.tokens.prompt_cached + R.tokens.prompt_uncached))}% cached</div></div>
+        <div class="tile"><div class="v">60<small>fps</small></div><div class="k">Every review view, 1600x900</div><div class="s">at most 545 draw calls; 2,793 trees, 15 houses</div></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h3>Minutes per task</h3><p class="sub">From the previous task's end to this one's <span class="mono">task_complete</span>. Hover for what the session did.</p><div id="lv-tasks"></div><div class="foot">Source: <a href="/files/${E}/run-stats.json">run-stats.json</a> · <a href="/files/${E}/loop/loop-log.tsv">loop-log.tsv</a></div></div>
+        <div class="card"><h3>Tokens generated per Pi session</h3><p class="sub">Output tokens, thinking included, in time order. Hover for duration and tool calls.</p><div id="lv-sess"></div><div class="foot">Recomputed from Pi's session files by <a href="/files/benchmarks/pi-pagoda/collect.py">collect.py</a></div></div>
+      </div>
+      <div class="note" style="margin-top:18px"><b>What the checks prove.</b> The final session re-ran all 11 acceptance checks (<a href="/files/${E}/loop/goal-met.md">goal-met.md</a>): 11 review views with no console errors at 60 fps, and the scene's own counts met (a 325,000 m² tank behind a 9.7 m bund, 24 paddy plots, 15 houses, a 36 m dagoba, 6 buffalo, 10 egrets). Its <a href="/files/${E}/loop/check-scene.mjs">scene check</a> builds three seeds and finds no object more than 0.1 m off the ground and none standing in the water, the dagoba in view at 8 of 10 points on the walk path, and the walker, egrets and water all moving. A <a href="/files/${E}/loop/check-controls.mjs">controls check</a> drives all 16 panel controls through the page, 16/16.</div>
+      <div class="note" style="margin-top:12px"><b>What the screenshots show.</b> The model scored itself 4 of 5 on every rubric line. By eye, the tank, the dagoba and the night and Poya views earn it: the dagoba has the right bubble shape and spire, the water reflects the far shore and the moon, and the lamps light the courtyard at dusk. The landscape does not quite: the dry zone reads as open grassland with scattered trees, the paddy is a regular grid of rectangles where real terraces follow the contours, from the bund the dagoba is a speck on the far shore, and the walk view shows the bund's side as a flat tan slab. Compared with the <a href="/coast-road">coast road</a> (the same model, 4.9 h) this brief was more about place than motion.</div>
+      <div class="section-h"><h2>Final screenshots</h2><a href="/files/${E}/shots/">All files →</a></div>
+      <div class="figs">${shots.map(f => { const n = f.split('/').pop().slice(0, -4); return `<a class="card fig" href="/files/${esc(f)}"><img src="/raw/${esc(f)}" alt="${esc(CAP[n] || n)}" loading="lazy"><span class="figcap">${esc(CAP[n] || n)}</span></a>`; }).join('')}</div>
+      <div class="section-h"><h2>How the loop works</h2><a href="/doc/loop-templates-pi-goal-loop-readme">The pi goal loop template →</a></div>
+      <div class="doccards">
+        <a class="doccard" href="/files/${E}/loop/project.md"><b>project.md</b><span>The brief, 11 acceptance checks and the rubric</span></a>
+        <a class="doccard" href="/files/${E}/loop/tasks.md"><b>tasks.md</b><span>18 tasks with Done-when lines, final state</span></a>
+        <a class="doccard" href="/files/${E}/loop/AGENTS.md"><b>AGENTS.md</b><span>Working rules: one task per session, never ask</span></a>
+        <a class="doccard" href="/files/${E}/loop/decisions.md"><b>decisions.md</b><span>Every call the model made on its own, with a reason</span></a>
+        <a class="doccard" href="/files/${E}/loop/check-scene.mjs"><b>check-scene.mjs</b><span>The model's own check: ground, water, sight lines, motion</span></a>
+        <a class="doccard" href="/files/${E}/loop/goal-loop.ts"><b>goal-loop.ts</b><span>Pi extension: task_complete starts a fresh session</span></a>
+      </div>
+      <p class="sub" style="color:var(--ink-2);margin:14px 0 0">The live scene is the run's final commit ${gh ? `<a class="mono" href="${gh}/commit/${esc(demo.commit)}" target="_blank" rel="noopener">${esc(demo.commit)}</a> of <a href="${gh}" target="_blank" rel="noopener">${esc(demo.repo)}</a>` : `<span class="mono">${esc(demo.commit)}</span>`}, served unchanged (${demo.files} files, three.js r187 vendored).</p>
+      ${footer()}</div>`;
+    const tTip = t => tipRows(t.task, [['minutes', fmt(t.minutes, 1)], ['finished', (t.end || '').slice(11, 16) + ' UTC'], ['partial hand-offs', t.partials ? String(t.partials) : null], ['summary', (t.summary || '').slice(0, 260) + ((t.summary || '').length > 260 ? '…' : '')]]);
+    hbar($('#lv-tasks'), T.map(t => ({ label: t.task, value: t.minutes, text: fmt(t.minutes, 0) + ' min', tip: tTip(t) })), { labW: 60, rowH: 20, dec: 0 });
+    hbar($('#lv-sess'), R.per_session.map((s, i) => ({ label: `${i + 1} · ${s.start.slice(11, 16)}`, value: s.output_tokens, text: fmt(s.output_tokens / 1000, 0) + 'K',
+      tip: tipRows(`Session ${i + 1}`, [['started', s.start.slice(11, 16) + ' UTC'], ['minutes', fmt(s.minutes, 0)], ['tokens generated', fmtInt(s.output_tokens)], ['tool calls', String(s.tool_calls)], ['compactions', s.compactions ? String(s.compactions) : null]]) })),
+      { labW: 90, rowH: 16, tickFmt: v => fmtInt(v / 1000) + 'K' });
+    $('#demo-run').addEventListener('click', () => {
+      $('#demo-frame').innerHTML = `<iframe src="${esc(demo.url)}" title="Lanka Village, live" allow="fullscreen" loading="eager"></iframe>`;
     });
   }
 

@@ -125,6 +125,10 @@ DEMOS = [
      "entry": ["index.html", "src/main.js"],
      "imports": {"three": "vendor/three/build/three.module.js", "three/addons/": "vendor/three/jsm/"},
      "stats": "benchmarks/pi-coast-road/run-stats.json"},
+    {"id": "lanka-village", "root": HOME / "code/pi-lanka-village", "commit": "adaf3d4", "repo": "kr4ckhe4d/qwen4-35B-A3B-q6-lanka-village",
+     "entry": ["index.html", "src/main.js"],
+     "imports": {"three": "vendor/three/build/three.module.js", "three/addons/": "vendor/three/jsm/"},
+     "stats": "benchmarks/pi-lanka-village/run-stats.json"},
 ]
 IMPORT_RE = re.compile(r"""(?:\bimport|\bexport)\s[^'"]*?\sfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)""")
 
@@ -715,6 +719,8 @@ PAGES = [
      "simulation unattended in 2.6 hours, and reviewed its own screenshots. Run it in your browser."),
     ("/coast-road", "Coast Road demo", "Qwen4-35B-A3B and the Pi coding agent built a Three.js drive through "
      "procedural hills to a lighthouse, unattended in 4.9 hours, checking its own screenshots. Run it in your browser."),
+    ("/lanka-village", "Lanka Village demo", "Qwen4-35B-A3B and the Pi coding agent built a Sri Lankan dry-zone village, "
+     "tank, dagoba and temple in Three.js, unattended in 5.3 hours. Run it in your browser."),
     ("/projects", "Projects", "The research projects behind this site: local LLM benchmarks, dense-to-MoE "
      "conversion, Strata and strata-oss."),
 ]
