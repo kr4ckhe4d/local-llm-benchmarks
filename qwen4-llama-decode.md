@@ -1,7 +1,7 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
 **Status: started 2026-12-06. 67.0 -> 107.8 tok/s (+60.9%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP), the mix's down kernel on all CUs at 1 token (+1.1%; MTP unchanged), sparse flash attention on RDNA4 for long chats
-(+13.0% at 64K; +11.6% at 64K and +14.0% at 124K with MTP; prefill at 124K +47%), the shared expert run as a 9th expert in the routed experts' kernels (+5.5%; +2.4% with MTP), the attention output gate in one kernel (+0.6%; +0.3% with MTP); for Q8_0 models step 18's fusion in an all-Q8_0 form (Q8_0 on both cards +2.3%; +2.7% with MTP). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%) from this branch, 125.9 after the 2026-12-06 rebase onto upstream's MTP fixes, 129.4 with steps 18 and 19. The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+(+13.0% at 64K; +11.6% at 64K and +14.0% at 124K with MTP; prefill at 124K +47%), the shared expert run as a 9th expert in the routed experts' kernels (+5.5%; +2.4% with MTP), the attention output gate in one kernel (+0.6%; +0.3% with MTP); for Q8_0 models step 18's fusion in an all-Q8_0 form (Q8_0 on both cards +2.3%; +2.7% with MTP); for unsloth's smaller quants step 18 with mixed expert types and the hyper-connection mix with a Q6_K up (UD-Q4_K_XL +6.3%, UD-IQ4_XS +27%: on one R9700 upstream 70.2 -> 116.5). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%) from this branch, 125.9 after the 2026-12-06 rebase onto upstream's MTP fixes, 129.4 with steps 18 and 19. The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
@@ -36,6 +36,8 @@ there 2,278 -> 3,347).
 | 18 | each MoE layer still ran the routed and the shared expert as separate launches: gate+up and down twice, then the weighted sum and the shared expert's gate, 6 a layer | the shared expert (Q8_0) rides as a 9th channel in the routed experts' (Q6_K) gate+up and down kernels with its own unfused block layout, and one kernel does the weighted sum and the gated add; 1 to 3 tokens | 101.7 -> 107.3 **+5.5%** (pp3 210.1 -> 216.8, **+3.2%**) | 125.8 -> 128.9 **+2.4%** | 849 (3-token pass 959) | bit-identical |
 | 19 | each of the 10 attention layers ended in 3 launches before `attn_output`: a copy of the gate out of `Qcur_full`, the fused sigmoid*mul, and the matmul's own `quantize_q8_1` | one kernel gathers the gate, applies sigmoid and multiply, and writes the result and its q8_1 copy into the step 5 cache; 1 to 8 tokens | 107.1 -> 107.8 **+0.6%** (pp3 212.6 -> 214.0, +0.7%) | 129.0 -> 129.4 **+0.3%** | 829 (3-token pass 939) | bit-identical |
 | 20 (Q8_0 only) | with Q8_0 routed experts step 18 did not apply: upstream's same-type shared-expert fusion ran instead, 7 launches a MoE layer, and the step 14 q8_1 hand-offs missed | step 18's launches for all-Q8_0 blocks: the shared expert as a routed channel in gate+up (now with the q8_1 copy) and a mixed channel in down; the matcher also takes the graph order upstream's fusion leaves | Q8_0, both cards: 84.7 -> 86.6 **+2.3%** (pp3 184.1 -> 189.9, +3.2%) | Q8_0: 121.3 -> 124.5 **+2.7%** | Q8_0: 1,186 -> 1,030 (3-token pass 1,124 -> 968); Q6 unchanged | bit-identical |
+| 21 (Q3-Q5 quants) | unsloth's smaller quants pair Q4_K/Q5_K/IQ4_XS gate+up with a Q5_K/Q6_K/Q4_K down; step 18 took one routed type, so it never fired there | step 18 with gate/up and down each Q4_K, Q5_K, Q6_K or IQ4_XS (all 8 warps a row at one token on RDNA4, like Q8_0) | UD-Q4_K_XL: 104.6 -> 111.2 **+6.3%** (pp3 +3.3%) | UD-Q4_K_XL: 135.0 -> 137.9 **+2.1%** | UD-Q4_K_XL: 1,127 -> 1,010 | bit-identical |
+| 22 (IQ4_XS, IQ2_M) | those files store the hyper-connection up matmul as Q6_K; step 4's mix kernels took Q8_0 only, so the whole HC fusion was off | the up kernel also reads Q6_K rows of one block (each lane's 8 weights unpacked to int8, d*scale as the factor) | UD-IQ4_XS (with 21): 91.5 -> 116.5 **+27%** (pp3 204 -> 243) | UD-IQ4_XS: 119.6 -> 139.7 **+17%** | UD-IQ4_XS: 1,765 -> 1,010 | KLD vs upstream 0.025 (the rounding floor) |
 
 What was done in each step, in short (details in the log below):
 
@@ -133,6 +135,20 @@ What was done in each step, in short (details in the log below):
     upstream's fusion already runs it, now writing the q8_1 copy. In down it is the mixed channel step 18 uses, reading
     q8_1 channel 8. The matcher takes both graph orders. *Done:* 156 launches fewer a token and a 3-token pass (39
     layers x 4), `quantize_q8_1` 87 -> 9 a token; bit-identical. Q6 runs the same code as before.
+21. **Step 18 for mixed expert types.** *Problem:* a sweep over unsloth's smaller quants (log below) found step 18
+    idle on all of them: their routed gate+up and down have different types (UD-Q4_K_XL: Q4_K or Q5_K gate+up with
+    Q6_K or Q5_K down; UD-IQ4_XS: IQ4_XS with Q4_K). *Solution:* gate+up and down each take Q4_K, Q5_K, Q6_K or
+    IQ4_XS. At one token RDNA4 gives all four 8 warps a row, like the Q8_0 shared expert, and the same `small_k`
+    choices (no for gate+up at K = 2048, yes for the down at K = 512), so step 18's layout argument holds. The host
+    code is now one launcher per gate+up type and one per down type. IQ3_S and the IQ2 types (1 warp a row) stay out.
+    *Done:* UD-Q4_K_XL +6.3% plain, 117 launches fewer; bit-identical.
+22. **The hyper-connection mix with a Q6_K up.** *Problem:* UD-IQ4_XS and UD-IQ2_M store `hc_attn_up` /
+    `hc_ffn_up` (K = 256) as Q6_K, and step 4's matcher wanted Q8_0, so on those files the whole hyper-connection
+    fusion and everything built on it (steps 10, 15, 16) was off: 1,765 launches a token, upstream's arithmetic at one
+    token (KLD against upstream exactly the base floor). *Solution:* a K = 256 row is one Q6_K block and each lane of the
+    up kernel holds 8 consecutive weights, all in one 16-value scale group, so a loader unpacks them to int8
+    (q6 - 32) and folds `d * scale` into the factor of the existing int8 dot product. *Done:* with step 21, UD-IQ4_XS
+    91.5 -> 116.5 plain on one R9700 (upstream 70.2), 1,010 launches a token.
 
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
 `-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU. (llama-perplexity stores the
@@ -1451,3 +1467,64 @@ Q8_0 on both cards, `GGML_CUDA_FUSE_MOE9` off against on, alternating:
   at 1-3 tokens (fused, in the reordered graph) and 4 (not fused); FFN_Q8_HANDOFF 45/45; MUL_MAT_ID 1506/1506.
 * `ab.sh`, `abbin.sh` and `text.sh` take `MODEL=` (and `GPUS=` for the llama-bench ones) for the Q8_0 file.
 * Commit `4b0937dc7`; the router serves it (`thinking-check.py` all rows as expected, 139.3 tok/s through :8090 on Q6).
+
+### 2026-12-07: unsloth's smaller quants, and steps 21 and 22
+
+Asked to check the quants most people run. [`quants.sh`](benchmarks/qwen4-decode/quants.sh) downloads one quant at a
+time (the disk holds one), runs upstream `56354d960` against the branch (`4b0937dc7`, through step 20): llama-bench
+tg256 and pp3 on the R9700 alone, the MTP preset on both cards, a launch trace, KLD of the branch against upstream at
+`-ub 1` and `-ub 3`, 512 x 8. Logs in [`quants/`](benchmarks/qwen4-decode/quants/).
+
+| quant (file size) | tg256, R9700 | pp3, R9700 | MTP preset, both cards | launches a token | KLD vs upstream `-ub 1` / `-ub 3` |
+|---|---|---|---|---:|---|
+| UD-Q5_K_XL (40.2 GiB) | 67.9 -> 105.2 **+54.9%** | 161.7 -> 216.0 +33.6% | 100.3 -> 127.6 **+27.2%** | 2,424 -> 1,103 | 0.0211 / 0.0217 |
+| UD-Q4_K_XL (33.8 GiB) | 69.0 -> 105.0 **+52.2%** | 171.4 -> 223.0 +30.1% | 104.6 -> 134.6 **+28.7%** | 2,424 -> 1,126 | 0.0222 / 0.0246 |
+| UD-IQ4_XS (29.8 GiB) | 70.1 -> 91.9 +31.0% | 180.9 -> 204.2 +12.9% | 106.2 -> 119.5 +12.6% | 2,424 -> 1,765 | 0.0000 / 0.0226 |
+| UD-Q3_K_XL (28.8 GiB) | 68.4 -> 105.8 **+54.6%** | 175.0 -> 229.5 +31.2% | 103.3 -> 134.4 **+30.1%** | 2,424 -> 1,127 | 0.0139 / 0.0152 |
+| UD-IQ2_M (24.8 GiB) | 76.3 -> 94.2 +23.4% | 177.3 -> 199.9 +12.7% | 102.1 -> 116.3 +13.9% | 2,424 -> 1,764 | 0.0000 / 0.0110 |
+
+(The per-layer embedding table, IQ4_NL in all of these, stays in system RAM; each fits the R9700 alone. Q6_K_XL for
+comparison: 67.5 -> 108.4.) Upstream is launch-bound and runs every quant at 68-76; the branch takes all but two to
+~105. The KLD values are the usual rounding distance (~0.025 or less), no quant is worse off.
+
+What the traces showed:
+
+* **UD-IQ4_XS and UD-IQ2_M**: the hyper-connection fusion was off (`dsv4_hc_pre_f32` 80 times a token,
+  `quantize_q8_1` 243 against 3): their HC up weights are Q6_K. KLD 0.0000 at `-ub 1` was the tell: step 4 is the only
+  one-token step that rounds differently from upstream, so with it off the branch matched upstream exactly. Step 22.
+* **Every Q3-Q5 file**: step 18 never fired (6 launches a MoE layer instead of 3) because gate+up and down differ in
+  type. UD-Q5_K_XL fused only its 8 all-Q6_K layers. Step 21 covers Q4_K/Q5_K/Q6_K/IQ4_XS; UD-Q3_K_XL (IQ3_S gate+up)
+  and UD-IQ2_M (IQ2/IQ3) stay as they are.
+* Nothing else differs: q8_1 hand-offs, GDN and attention fusions fire on all of them.
+
+**Steps 21 and 22** (`bac8131eb`). UD-Q4_K_XL, step 21 off against on in the same build
+([`mix-check-q4.log`](benchmarks/qwen4-decode/quants/mix-check-q4.log)):
+
+| | off | on | |
+|---|---:|---:|---:|
+| tg256, R9700 | 104.38, 104.73 | 111.18, 111.14 | **+6.3%** |
+| pp3 | 219.8, 220.2 | 227.1, 227.2 | +3.3% |
+| MTP preset | 135.0, 135.0 | 137.8, 137.9 | +2.1% |
+| launches a token / 3-token pass | 1,127 / 1,056 | 1,010 / 939 | -117 |
+
+Bit-identical: same greedy text, same drafts (2338/3493), same KLD statistics at `-ub 1` and `-ub 3`. The new build
+gives Q6 and Q8_0 exactly the previous build's KLD statistics.
+
+UD-IQ4_XS, both steps ([`mix-check-iq4.log`](benchmarks/qwen4-decode/quants/mix-check-iq4.log)):
+
+| | upstream | branch `4b0937dc7` | with 21 + 22 |
+|---|---:|---:|---:|
+| tg256, R9700 | 70.2 | 91.5 | **116.5** (+66% on upstream) |
+| pp3 | 180.9 | 204 | 242.9 |
+| MTP preset | 106.3 | 119.6 | **139.7** (+31%), drafts 64.1% (61.8%) |
+| launches a token / 3-token pass | 2,424 / 2,601 | 1,765 / 1,724 | 1,010 / 969 |
+
+KLD against upstream 0.0246 / 0.0268 (`-ub 1` / `-ub 3`), the rounding floor of the other quants; step 21 off and on
+give the same statistics and the same text. UD-IQ4_XS is now the fastest file on one card (its weights are the
+smallest of the 4-bit ones). Not measured after the fixes: UD-Q5_K_XL (step 21 covers 32 of its 40 layers, expect
+~+4.5%) and UD-IQ2_M (step 22 applies, step 21 does not).
+
+test-backend-ops: QWEN4_MOE9 32/32 (the six mixed pairs at 1-3 tokens, IQ3_S not fused); DSV4_HC_PRE 42/42 with Q6_K
+up cases at 1-4 tokens. Their limit is 2e-3: the CPU rounds a Q6_K matmul's input as q8_K, and the unfused GPU path is
+1e-4 to 8e-4 from it as well. One Q8_0 case of that test failed once in eight runs at 1.37e-4 against 1e-4 (random
+data; the Q8_0 path's output is unchanged, above).
