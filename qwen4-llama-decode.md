@@ -1586,5 +1586,10 @@ above name the variables as they were then.
 * `test-backend-ops`, every op: 23,612 / 23,613 with the paths on and with `all` off, the one failure upstream's.
 * Router on `2d776ea57`: `thinking-check.py` all rows as expected, 139.0 tok/s through :8090.
 
-Not covered here: nothing has run on NVIDIA, RDNA3 or CDNA. With the gate they do not reach the new kernels, but
+A build for gfx942 (CDNA3, 64-wide waves) and gfx1100 (RDNA3) compiles. It flagged step 21's 2-3 token launchers,
+written as templated lambdas (`[&]<int NT>()`, C++20; ggml builds as C++17 and nvcc may refuse them): templated
+functions now (`732d85b50`), the same MTP drafts on Q6 (2304/3562) and Q8_0 (2281/3610), QWEN4_MOE9 32/32. The router
+serves `732d85b50` (139.2 tok/s through :8090). The other warnings of that build are upstream's.
+
+Not covered here: nothing has run on NVIDIA, RDNA3 or CDNA (the gfx942/gfx1100 build was compiled, not run). With the gate they do not reach the new kernels, but
 upstream's CI (an NVIDIA GB10, a Strix Halo gfx1151 and an R9700 run `test-backend-ops`) would check that per PR.
