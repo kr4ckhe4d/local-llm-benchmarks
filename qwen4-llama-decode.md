@@ -1477,14 +1477,18 @@ tg256 and pp3 on the R9700 alone, the MTP preset on both cards, a launch trace, 
 
 | quant (file size) | tg256, R9700 | pp3, R9700 | MTP preset, both cards | launches a token | KLD vs upstream `-ub 1` / `-ub 3` |
 |---|---|---|---|---:|---|
+| Q8_0 (55.9 GiB), **both cards**, `bac8131eb` | 61.5 -> 86.6 **+40.7%** | 150.1 -> 192.3 +28.1% | 99.6 -> 124.2 **+24.7%** | | |
+| UD-Q6_K_XL (48.6 GiB) | 67.5 -> 108.4 **+60.6%** | 158.6 -> 215.3 +35.7% | 99.5 -> 129.1 **+29.7%** | | |
 | UD-Q5_K_XL (40.2 GiB) | 67.9 -> 105.2 **+54.9%** | 161.7 -> 216.0 +33.6% | 100.3 -> 127.6 **+27.2%** | 2,424 -> 1,103 | 0.0211 / 0.0217 |
 | UD-Q4_K_XL (33.8 GiB) | 69.0 -> 105.0 **+52.2%** | 171.4 -> 223.0 +30.1% | 104.6 -> 134.6 **+28.7%** | 2,424 -> 1,126 | 0.0222 / 0.0246 |
 | UD-IQ4_XS (29.8 GiB) | 70.1 -> 91.9 +31.0% | 180.9 -> 204.2 +12.9% | 106.2 -> 119.5 +12.6% | 2,424 -> 1,765 | 0.0000 / 0.0226 |
 | UD-Q3_K_XL (28.8 GiB) | 68.4 -> 105.8 **+54.6%** | 175.0 -> 229.5 +31.2% | 103.3 -> 134.4 **+30.1%** | 2,424 -> 1,127 | 0.0139 / 0.0152 |
 | UD-IQ2_M (24.8 GiB) | 76.3 -> 94.2 +23.4% | 177.3 -> 199.9 +12.7% | 102.1 -> 116.3 +13.9% | 2,424 -> 1,764 | 0.0000 / 0.0110 |
 
-(The per-layer embedding table, IQ4_NL in all of these, stays in system RAM; each fits the R9700 alone. Q6_K_XL for
-comparison: 67.5 -> 108.4.) Upstream is launch-bound and runs every quant at 68-76; the branch takes all but two to
+(The per-layer embedding table stays in system RAM; every quant but Q8_0 fits the R9700 alone. The Q8_0 and Q6_K_XL
+rows were measured afterwards against the same upstream ([`ab-Q8_0.log`](benchmarks/qwen4-decode/quants/ab-Q8_0.log),
+[`mtp-Q8_0.log`](benchmarks/qwen4-decode/quants/mtp-Q8_0.log), [`mtp-UD-Q6_K_XL.log`](benchmarks/qwen4-decode/quants/mtp-UD-Q6_K_XL.log);
+Q6 tg256/pp3 from [`r9700-ab-56354d960.log`](benchmarks/qwen4-decode/r9700-ab-56354d960.log)); steps 20-22 leave Q6 unchanged.) Upstream is launch-bound and runs every quant at 68-76; the branch takes all but two to
 ~105. The KLD values are the usual rounding distance (~0.025 or less), no quant is worse off.
 
 What the traces showed:
