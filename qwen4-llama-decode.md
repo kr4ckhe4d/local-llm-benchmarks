@@ -1,7 +1,7 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
 **Status: started 2026-12-06. 67.0 -> 107.8 tok/s (+60.9%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP), the mix's down kernel on all CUs at 1 token (+1.1%; MTP unchanged), sparse flash attention on RDNA4 for long chats
-(+13.0% at 64K; +11.6% at 64K and +14.0% at 124K with MTP; prefill at 124K +47%), the shared expert run as a 9th expert in the routed experts' kernels (+5.5%; +2.4% with MTP), the attention output gate in one kernel (+0.6%; +0.3% with MTP). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%) from this branch, 125.9 after the 2026-12-06 rebase onto upstream's MTP fixes, 129.4 with steps 18 and 19. The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+(+13.0% at 64K; +11.6% at 64K and +14.0% at 124K with MTP; prefill at 124K +47%), the shared expert run as a 9th expert in the routed experts' kernels (+5.5%; +2.4% with MTP), the attention output gate in one kernel (+0.6%; +0.3% with MTP); for Q8_0 models step 18's fusion in an all-Q8_0 form (Q8_0 on both cards +2.3%; +2.7% with MTP). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%) from this branch, 125.9 after the 2026-12-06 rebase onto upstream's MTP fixes, 129.4 with steps 18 and 19. The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
@@ -35,6 +35,7 @@ there 2,278 -> 3,347).
 | 17 | at depth the 10 attention layers read the whole KV cache, though each token keeps 2,051 positions: 2.2 ms of a token at 64K | llama.cpp's sparse flash attention (gather only the kept positions) on RDNA4: the 1-token tile kernel from 8K cells, new 2- and 4-query WMMA tiles for verify passes and the 8-query tile for prefill from 16K-32K | 0 empty; 64K: 76.4 -> 86.4 **+13.0%** | 0 empty; 64K: 104.4 -> 116.5 **+11.6%**, 124K: 91.3 -> 104.0 **+14.0%** | 965 (+1 at depth) | same accuracy as dense against an f32 reference (rounding path changes) |
 | 18 | each MoE layer still ran the routed and the shared expert as separate launches: gate+up and down twice, then the weighted sum and the shared expert's gate, 6 a layer | the shared expert (Q8_0) rides as a 9th channel in the routed experts' (Q6_K) gate+up and down kernels with its own unfused block layout, and one kernel does the weighted sum and the gated add; 1 to 3 tokens | 101.7 -> 107.3 **+5.5%** (pp3 210.1 -> 216.8, **+3.2%**) | 125.8 -> 128.9 **+2.4%** | 849 (3-token pass 959) | bit-identical |
 | 19 | each of the 10 attention layers ended in 3 launches before `attn_output`: a copy of the gate out of `Qcur_full`, the fused sigmoid*mul, and the matmul's own `quantize_q8_1` | one kernel gathers the gate, applies sigmoid and multiply, and writes the result and its q8_1 copy into the step 5 cache; 1 to 8 tokens | 107.1 -> 107.8 **+0.6%** (pp3 212.6 -> 214.0, +0.7%) | 129.0 -> 129.4 **+0.3%** | 829 (3-token pass 939) | bit-identical |
+| 20 (Q8_0 only) | with Q8_0 routed experts step 18 did not apply: upstream's same-type shared-expert fusion ran instead, 7 launches a MoE layer, and the step 14 q8_1 hand-offs missed | step 18's launches for all-Q8_0 blocks: the shared expert as a routed channel in gate+up (now with the q8_1 copy) and a mixed channel in down; the matcher also takes the graph order upstream's fusion leaves | Q8_0, both cards: 84.7 -> 86.6 **+2.3%** (pp3 184.1 -> 189.9, +3.2%) | Q8_0: 121.3 -> 124.5 **+2.7%** | Q8_0: 1,186 -> 1,030 (3-token pass 1,124 -> 968); Q6 unchanged | bit-identical |
 
 What was done in each step, in short (details in the log below):
 
@@ -124,9 +125,20 @@ What was done in each step, in short (details in the log below):
     view, does the same sigmoid and multiply, writes the f32 result and the q8_1 copy the matmul then finds in the
     cache. *Done:* 20 launches fewer a token and a 3-token pass; bit-identical. Small, as expected: the three kernels
     were 4.4 µs a layer.
+20. **Step 18 for all-Q8_0 models.** *Problem:* on unsloth's Q8_0 (both cards) step 18 never fired: it was written
+    for Q6_K routed experts. With both expert kinds Q8_0, upstream's shared-expert fusion runs instead, and a MoE layer
+    is 7 launches: gate+up for both, two `quantize_q8_1`, routed down, weighted sum, shared down, gate. Upstream's
+    `graph_optimize` also moves the shared gate/up/GLU up behind the routed ones, so step 18's matcher did not see its
+    pattern. *Solution:* the same 3 launches with Q8_0 everywhere. In gate+up the shared expert is a routed channel, as
+    upstream's fusion already runs it, now writing the q8_1 copy. In down it is the mixed channel step 18 uses, reading
+    q8_1 channel 8. The matcher takes both graph orders. *Done:* 156 launches fewer a token and a 3-token pass (39
+    layers x 4), `quantize_q8_1` 87 -> 9 a token; bit-identical. Q6 runs the same code as before.
 
 Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked with KLD 0.000000 at `-ub 1` and
-`-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU.
+`-ub 3`, the same drafts accepted (303/415), and a test-backend-ops case against the CPU. (llama-perplexity stores the
+base run's log-probs as 16-bit values, so even an identical build reads 99.9% KLD ~0.00005 and PPL(Q)/PPL(base)
+~1.002 against its own base: 0.000051 / 0.000047 at `-ub 1` / `-ub 3` in every bit-identical Q6 log at 512 x 8. Identity shows
+as the same PPL(Q) and statistics as the switch-off build in `--kl-divergence` mode, with the same text and drafts.)
 
 ## The improvements in pictures
 
@@ -1354,9 +1366,10 @@ The fork was synced to upstream `56354d960`, 10 commits on. Two of them touch th
   `gate_scale_in = nullptr` where step 2 passed the sigmoid node, and no later step relies on the old convention.
   Step 15's fold into the mix's down kernel still matches first.
 * `d27064223` (#33618) lets a MUL_MAT_ID slot id of -1 skip the expert, with an early return in the mmvq kernels.
-  Merged with step 18's shared-expert channel. Open point for upstreaming: a skipped slot does not count its rows into
-  step 14's q8_1 completion counters, so a model that skips slots would leave the down matmul's input unquantized
-  under that fusion. Qwen4's router never skips.
+  Merged with step 18's shared-expert channel. A skipped slot does not count its rows into step 14's q8_1 completion
+  counters, which looked like a problem but is not: its rows are whole q8_1 groups that nothing counts (the counters
+  stay at their reset value) and the down matmul skips the same slot, so nothing reads them. `FFN_Q8_HANDOFF` now has
+  skipped-slot cases (15, all pass; commit `42f500159`).
 
 Branch tip `27c36d3ba` (router and qwen4-decode; the old tip is kept as `qwen4-decode-pre-rebase-20261207`). Checks
 against the pre-rebase build ([`rebase-56354d960.log`](benchmarks/qwen4-decode/rebase-56354d960.log)):
@@ -1389,10 +1402,52 @@ branch before the rebase, both cards, alternating ([`q8-ab.log`](benchmarks/qwen
 * Fewer fusions fire on Q8_0: 1,185 launches a traced token against 1,010 for Q6. Step 18 covers Q6_K routed experts
   with a Q8_0 shared expert, so with both Q8_0 upstream's same-type shared-expert fusion runs instead, and
   `quantize_q8_1` runs 87 times a token against 6 (the step 13/14 q8_1 hand-offs miss there). An all-Q8_0 form of
-  step 18 is the obvious follow-up for Q8 users.
+  step 18 is the obvious follow-up for Q8 users (done the same day, step 20 below: 1,186 -> 1,030).
 * Drafts accepted with MTP: 63.2% on the branch against 64.6% upstream (Q6: 64.7% against 64.8%). KLD of the branch
   against upstream on the same quant, 512 x 8 ([`kld-vs-upstream.log`](benchmarks/qwen4-decode/kld-vs-upstream.log), after
   the rebase): Q6 0.0252 / 0.0258 (`-ub 1` / `-ub 3`, 94.2% / 94.0% same top token), Q8_0 0.0247 / 0.0225 (93.8% /
   94.4%). Both are the ~0.025 that any change of rounding moves this model (the same upstream build at `-ub 1` against
   `-ub 512`: 0.0257, above), so the lower acceptance is rounding drift, not a Q8_0 fault.
 
+### 2026-12-07: step 20, step 18 for all-Q8_0 models: Q8_0 +2.3%, +2.7% with MTP
+
+The Q8_0 entry above found step 18 idle on that file. `ggml_cuda_qwen4_moe9_supported` now also accepts Q8_0 routed
+and shared experts when no matmul of the block would take step 1's `small_k` mode (K = 2048 and 512 are 64 and 16
+Q8_0 blocks, past the 8 one warp covers). The launches repeat the layouts of the unfused Q8_0 path. Gate+up is
+`mul_mat_vec_q` / `mul_mat_vec_q_moe` with the shared expert as the last routed channel (upstream's shared-expert
+fusion), now with step 14's q8_1 copy. Down is step 18's mixed channel reading q8_1 channel 8 (`mmvq_shared_channel`
+at 2-3 tokens). With both types equal, upstream's `graph_optimize` moves the shared gate/up/GLU behind the routed
+ones, and the matcher now takes that order too.
+
+A first version ran the 1-token down through the routed kernel's own K loop (a `has_fusion` instance without a gate)
+instead of the mixed channel. It was slower: tg256 85.8 against 86.4
+([`ab-q8-moe9-down.log`](benchmarks/qwen4-decode/ab-q8-moe9-down.log)), so the mixed channel stays.
+
+Q8_0 on both cards, `GGML_CUDA_FUSE_MOE9` off against on, alternating:
+
+| | off | on | |
+|---|---:|---:|---:|
+| tg256 ([`ab-q8-moe9.log`](benchmarks/qwen4-decode/ab-q8-moe9.log)) | 84.56, 84.85 | 86.61, 86.62 | **+2.3%** |
+| pp3 | 183.6, 184.6 | 189.7, 190.1 | +3.2% |
+| MTP preset ([`mtp-q8-moe9.log`](benchmarks/qwen4-decode/mtp-q8-moe9.log)) | 121.3, 121.2 | 124.4, 124.6 | **+2.7%** |
+| launches a token / a 3-token pass ([`trace-q8-moe9.log`](benchmarks/qwen4-decode/trace-q8-moe9.log)) | 1,186 / 1,124 | 1,030 / 968 | -156 each |
+
+* The gain is smaller than Q6's +5.5% for the same launch count. GPU time a token barely moves (9.65 -> 9.75 ms at 1
+  token; 12.95 -> 12.73 ms at 3). At 1 token the 9-channel down takes 47.9 µs a call and the Q8_0 matmuls together
+  go from 5.19 to 5.42 ms, about what the four removed kernels took; the gain is the launch gaps.
+* Against upstream `527b67126` (the Q8_0 entry above) the branch is now 59.9 -> 86.6 plain (+44.5%) and 97.8 -> 124.5
+  with MTP (+27.3%).
+
+**Checks:**
+
+* Bit-identical: the MTP preset's greedy text is identical
+  ([`text-q8-moe9.log`](benchmarks/qwen4-decode/text-q8-moe9.log)) and its drafts are the same, 2281/3610. KLD at
+  `-ub 1` and `-ub 3` ([`kld-q8-moe9.log`](benchmarks/qwen4-decode/kld-q8-moe9.log)): the fused build gives the same
+  PPL(Q) (7.095533 / 7.010202) and statistics as the unfused one against the same base (the 16-bit base floor, see
+  "How each step is checked").
+* Q6 unchanged: against bases written by the previous build (`27c36d3ba`) this build and that one give the same
+  numbers, 7.025409 / 6.973830 ([`kld-q6-moe9q8.log`](benchmarks/qwen4-decode/kld-q6-moe9q8.log)).
+* test-backend-ops ([`tbo-q8-moe9.log`](benchmarks/qwen4-decode/tbo-q8-moe9.log)): QWEN4_MOE9 13/13, new Q8_0 cases
+  at 1-3 tokens (fused, in the reordered graph) and 4 (not fused); FFN_Q8_HANDOFF 45/45; MUL_MAT_ID 1506/1506.
+* `ab.sh`, `abbin.sh` and `text.sh` take `MODEL=` (and `GPUS=` for the llama-bench ones) for the Q8_0 file.
+* Commit `4b0937dc7`; the router serves it (`thinking-check.py` all rows as expected, 139.3 tok/s through :8090 on Q6).

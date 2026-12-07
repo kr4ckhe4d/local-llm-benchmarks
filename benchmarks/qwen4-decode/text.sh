@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Greedy outputs of the MTP router preset (2 GPUs, draft-mtp n-max 2) with an env switch off and on, then compared.
+# MODEL=<gguf> replaces the Q6 file.
 #   SW=GGML_CUDA_FUSE_GDN_CONV setsid nohup benchmarks/qwen4-decode/text.sh > benchmarks/qwen4-decode/text-gdn-conv.log 2>&1 &
 set -u
 REPO=$HOME/code/local-llm-benchmarks; S=${OUT:-/tmp}; PORT=8097
 BIN=$HOME/llama.cpp-q4dec/build/bin
-M=$HOME/llama.cpp/models/Qwen4-35B-A3B/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf
+M=${MODEL:-$HOME/llama.cpp/models/Qwen4-35B-A3B/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf}
 ( while sleep 0.5; do a=$(awk '/MemAvailable/{print $2}' /proc/meminfo); (( a < 6291456 )) && { echo "MemAvailable ${a}kB, killing"; pkill -9 -x llama-server; }; done ) & MW=$!
 SRV=""
 trap 'kill $MW 2>/dev/null; [[ -n $SRV ]] && kill $SRV 2>/dev/null; curl -sf -m3 http://127.0.0.1:8090/health >/dev/null || $REPO/switch-model.sh router nothink >/dev/null 2>&1; echo "== done $(date -u +%T)"' EXIT
