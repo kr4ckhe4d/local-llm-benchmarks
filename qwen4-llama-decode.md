@@ -1,7 +1,7 @@
 # Qwen4 decode in llama.cpp: porting what YASAKANI showed (plan and log, from 2026-12-06)
 
 **Status: started 2026-12-06. 67.0 -> 107.8 tok/s (+60.9%) without a drafter so far: small-K matmuls on RDNA4 (+7.6%), hyper-connection combine fusion (+2.7%), hyper-connection mix in two kernels (+9.0% with its follow-ups), reused q8_1 inputs (+1.8%), shared-expert gate fusion (+2.6%), GDN input fusions (+2.0%), GDN convolution step with the norms (+2.3%; +4.1% with MTP), GDN gated norm with ssm_out's q8_1 input (+1.6%; +2.0% with MTP), the hyper-connection mix writing the next matmul's q8_1 input (+1.6%; +1.2% with MTP), step 1's small-K mode limited to rows one warp covers in one pass (+5.8%; MTP unchanged), the attention layers' pooled indexer-key update in one kernel (+2.8%; +2.1% with MTP), the shared expert's gate+up+GLU fused at 3 columns and a looser q8_1 cache key (MTP +1.5%), the down matmuls' q8_1 input written by the gate+up kernel (+1.1%; +0.5% with MTP), the hyper-connection combine folded into the next mix's down kernel (+1.8%; +0.9% with MTP), the mix's down kernel on all CUs at 1 token (+1.1%; MTP unchanged), sparse flash attention on RDNA4 for long chats
-(+13.0% at 64K; +11.6% at 64K and +14.0% at 124K with MTP; prefill at 124K +47%), the shared expert run as a 9th expert in the routed experts' kernels (+5.5%; +2.4% with MTP), the attention output gate in one kernel (+0.6%; +0.3% with MTP); for Q8_0 models step 18's fusion in an all-Q8_0 form (Q8_0 on both cards +2.3%; +2.7% with MTP); for unsloth's smaller quants step 18 with mixed expert types and the hyper-connection mix with a Q6_K up (UD-Q4_K_XL +6.3%, UD-IQ4_XS +27%: on one R9700 upstream 70.2 -> 116.5). Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%) from this branch, 125.9 after the 2026-12-06 rebase onto upstream's MTP fixes, 129.4 with steps 18 and 19. The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
+(+13.0% at 64K; +11.6% at 64K and +14.0% at 124K with MTP; prefill at 124K +47%), the shared expert run as a 9th expert in the routed experts' kernels (+5.5%; +2.4% with MTP), the attention output gate in one kernel (+0.6%; +0.3% with MTP); for Q8_0 models step 18's fusion in an all-Q8_0 form (Q8_0 on both cards +2.3%; +2.7% with MTP); for unsloth's smaller quants step 18 with mixed expert types and the hyper-connection mix with a Q6_K up (UD-Q4_K_XL +6.3%, UD-IQ4_XS +27%: on one R9700 upstream 70.2 -> 116.5). Since `2d776ea57` all of it runs on RDNA4 only (other GPUs keep upstream's code) and the env switches are one, `GGML_CUDA_RDNA4_OFF`. Router preset with MTP 93.4 -> 123.0 tok/s (+31.7%) from this branch, 125.9 after the 2026-12-06 rebase onto upstream's MTP fixes, 129.4 with steps 18 and 19. The live router serves this branch since 2026-12-06. Output as close to a Q8_0 reference as the unfused path (KLD 0.0249 vs 0.0253).** Results are added as each step lands.
 
 ## Summary: problem, solution, what was done
 
@@ -1532,3 +1532,59 @@ test-backend-ops: QWEN4_MOE9 32/32 (the six mixed pairs at 1-3 tokens, IQ3_S not
 up cases at 1-4 tokens. Their limit is 2e-3: the CPU rounds a Q6_K matmul's input as q8_K, and the unfused GPU path is
 1e-4 to 8e-4 from it as well. One Q8_0 case of that test failed once in eight runs at 1.37e-4 against 1e-4 (random
 data; the Q8_0 path's output is unchanged, above).
+
+### 2026-12-07: before any upstreaming: the full test suite, an RDNA4-only gate, one switch
+
+Asked what would break if the branch went upstream. Three things done.
+
+**The full `test-backend-ops` suite** (every op, not only the branch's cases) on the R9700, upstream `56354d960`
+against the branch `bac8131eb` ([`tbo-full/`](benchmarks/qwen4-decode/tbo-full/): per-op summaries, `up` / `br` / `gated` / `gated-off`):
+
+| | tests passed | failures |
+|---|---:|---|
+| upstream | 23,267 / 23,269 | `MUL_MAT(f16, m=16, n=2105344, k=32)` ERR 0.00426; `SOLVE_TRI` 1.09e-7 against 1e-7 |
+| branch | 23,612 / 23,613 | the same `MUL_MAT`, ERR 0.00426 |
+
+Every test the two run in common gives the same result (the `SOLVE_TRI` miss is random data: it passed on the branch's
+run). The branch adds 344 cases (its fusions and the Inkling 2 ops); all pass. The `MUL_MAT` failure is upstream's, on
+this card and ROCm 7.2.4.
+
+**RDNA4 only.** Small-K, step 18 and sparse flash attention already checked for RDNA4; the rest matched on any CUDA or
+HIP device: the hyper-connection mix, GDN, shared-expert gate, k-pool, attention gate fusions, the q8_1 cache, the
+2-4 column gate+up+GLU and its q8_1 output. None of that was ever run on NVIDIA, RDNA3 or wave64 CDNA. Now every path
+the branch adds runs only on RDNA4, and other devices keep the code they ran before (upstream's own combine fusion,
+which the branch had only put a switch on, stays on everywhere).
+
+**One switch.** The ~20 `GGML_CUDA_*` variables became `GGML_CUDA_RDNA4_OFF=<name>[,<name>...]` or `all`:
+
+| name | was | | name | was |
+|---|---|---|---|---|
+| `small_k` | `GGML_CUDA_RDNA4_SMALL_K=0` | | `kpool` | `GGML_CUDA_FUSE_KPOOL=0` |
+| `fa_sparse` | `GGML_CUDA_FA_SPARSE_RDNA=0` | | `shexp_gate` | `GGML_CUDA_FUSE_SHEXP_GATE=0` |
+| `q8_1_cache` | `GGML_CUDA_Q8_1_CACHE=0` | | `moe9` | `GGML_CUDA_FUSE_MOE9=0` |
+| `glu_multi` | `GGML_CUDA_MMVQ_GLU_MULTI=0` | | `gdn_prep` | `GGML_CUDA_FUSE_GDN_PREP=0` |
+| `q8_out` | `GGML_CUDA_MMVQ_Q8_OUT=0` | | `gdn_conv` | `GGML_CUDA_FUSE_GDN_CONV=0` |
+| `hc_mix` | `GGML_CUDA_FUSE_HC_MIX=0` | | `gdn_out` | `GGML_CUDA_FUSE_GDN_OUT=0` |
+| `hc_post_mix` | `GGML_CUDA_FUSE_HC_POST_MIX=0` | | `attn_gate` | `GGML_CUDA_FUSE_ATTN_GATE=0` |
+| `hc_pre_q8` | `GGML_CUDA_HC_PRE_Q8=0` | | `hc_mix_narrow` | `GGML_CUDA_HC_MIX_DOWN_NARROW=0` |
+
+Gone: `GGML_CUDA_FUSE_HC_POST_SIGMOID` (upstream's fusion), the debug prints `GGML_CUDA_HC_POST_MIX_DBG` and
+`GGML_CUDA_MOE9_DBG`, and three knobs never changed from their defaults, now constants: sparse FA from 8192 cached
+positions, its tile form where the cache holds twice the gathered positions, no small_k with more than one pass a row.
+The A/B scripts take a name (`SW=moe9 ab.sh`) and still accept the old variables for older builds. The log entries
+above name the variables as they were then.
+
+**Checks** of the gated build `2d776ea57` ([`gate-kld.log`](benchmarks/qwen4-decode/tbo-full/gate-kld.log),
+[`gate-ab.log`](benchmarks/qwen4-decode/tbo-full/gate-ab.log), [`gate-mtp.log`](benchmarks/qwen4-decode/tbo-full/gate-mtp.log)):
+
+* Bit-identical on the R9700 to `bac8131eb`: the same KLD statistics at `-ub 1` and `-ub 3` (PPL(Q) 7.025409 /
+  6.973830), the same MTP drafts (2304/3562). tg256 108.5 / 108.5, pp3 216.0 / 216.3, MTP preset 129.6 / 129.4 against
+  108.5, 215.9, 129.6.
+* `GGML_CUDA_RDNA4_OFF=all` gives upstream's output exactly at `-ub 1`: PPL(Q) 6.959756 against upstream's base, the
+  number upstream itself gets against its own base. That is what a non-RDNA4 card now runs. (At `-ub 3` the RDNA4 mmvq
+  row counts of step 3, compiled-in RDNA4 table data, still differ.)
+* `test-backend-ops`, every op: 23,612 / 23,613 with the paths on and with `all` off, the one failure upstream's.
+* Router on `2d776ea57`: `thinking-check.py` all rows as expected, 139.0 tok/s through :8090.
+
+Not covered here: nothing has run on NVIDIA, RDNA3 or CDNA. With the gate they do not reach the new kernels, but
+upstream's CI (an NVIDIA GB10, a Strix Halo gfx1151 and an R9700 run `test-backend-ops`) would check that per PR.
