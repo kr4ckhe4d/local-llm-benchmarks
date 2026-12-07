@@ -1593,3 +1593,42 @@ serves `732d85b50` (139.2 tok/s through :8090). The other warnings of that build
 
 Not covered here: nothing has run on NVIDIA, RDNA3 or CDNA (the gfx942/gfx1100 build was compiled, not run). With the gate they do not reach the new kernels, but
 upstream's CI (an NVIDIA GB10, a Strix Halo gfx1151 and an R9700 run `test-backend-ops`) would check that per PR.
+
+### 2026-12-07: an NVIDIA build, and a test limit set from measurements
+
+**CUDA.** The question was whether NVIDIA needs testing when only RDNA4 runs the new code: it does for compiling, since
+the CUDA and HIP backends are the same `.cu` files and a CUDA build compiles all of them. With CUDA 13.5 installed
+(`cuda` from the Arch repos; CUDA 13 has no Pascal or Volta, so `sm_75;86;89;120`) the branch did not build:
+
+* `dsv4-hc.cu`: the hc mix up kernel used `__builtin_amdgcn_rcpf`, the AMD hardware reciprocal, unguarded.
+* `rope.cu`: the k-pool kernel's asm barrier (`"+v"`, an AMD register constraint), there to stop hipcc folding the f16
+  conversion into the fma.
+* warnings: `#pragma clang fp contract(off)` in two kernels (nvcc ignores it), a match struct read before set in a
+  lambda capture, a `size_t` / `int64_t` comparison.
+
+All AMD-only code is now inside `GGML_USE_HIP` (`2cd5fabd6`); the HIP code is unchanged (the same KLD statistics at
+`-ub 1` and `-ub 3`, the same MTP drafts, [`port-check.log`](benchmarks/qwen4-decode/tbo-full/port-check.log)).
+The CUDA backend and `test-backend-ops` now build for the four architectures; the only warnings left in branch code
+are in Inkling 2's `wo-conv.cu` and `situ.cu`. Not run on NVIDIA (no card here), only compiled. Before that, a build
+for gfx942 (CDNA3) and gfx1100 (RDNA3) found step 21's C++20 templated lambdas (`732d85b50`, above).
+
+**A flaky test.** One Q8_0 case of `test_qwen4_hc_mix` (DSV4_HC_PRE) failed about 1 run in 8 at 1.0-1.6e-4 against
+1e-4, always with `mm=1` (pre feeds a Q8_0 matmul). Raising the limit is only right if the cause is shown, so each Q8_0
+case ran 20 times with the error printed every time, in three forms ([`hc-mix-errors.txt`](benchmarks/qwen4-decode/tbo-full/hc-mix-errors.txt)):
+
+| Q8_0 case | fused | fused, no q8_1 copy | unfused (upstream's kernels) |
+|---|---|---|---|
+| pre alone (`mm=0`), median / max | 2e-6 / 1.6e-5 | 3e-6 / 1.6e-5 | 0 / 3e-6 |
+| with the Q8_0 matmul (`mm=1`), median / max | 3-4e-5 / 1.5e-4 | 3e-5 / 1.1e-4 | 0 / 3e-5 |
+
+A first guess, the fused kernel's q8_1 copy of pre, was wrong: without the copy the errors are the same. The source is
+step 4's kernels summing in another order (int8 dot products): pre is a few 1e-6 from the CPU, and the matmul's int8
+rounding of pre takes that to 1e-4 now and then. That is the known trait of step 4 (not bit-identical; on the model as
+close to a Q8_0 reference as the unfused path, KLD 0.0249 against 0.0253). The `mm=1` cases now allow 5e-4, the limit
+upstream's `test_mul_mat` and its shared-expert fusion test give any quantized matmul; `mm=0` keeps 1e-4. The Q6_K-up
+cases keep 2e-3: there the unfused path itself is up to 2e-4 (8.9e-4 with `mm=1`) from the CPU, which rounds a Q6_K
+matmul's input as q8_K.
+
+All 26 test groups the branch adds, 10 runs each ([`flaky-10x.log`](benchmarks/qwen4-decode/tbo-full/flaky-10x.log)):
+the only other random failure is Inkling 2's CTRL_BATCH (2 in 10, 6.2e-4 against 5e-4), outside the Qwen4 work and left
+as it is. Router on `2cd5fabd6`: `thinking-check.py` all rows as expected, 138.5 tok/s through :8090.
