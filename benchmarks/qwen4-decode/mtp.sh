@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Router-preset speed (both cards, MTP n-max 2, f16 KV, 128K) of the router build vs the qwen4-decode build, alternating,
 # with llama_bench_match.py (4 prompts x 512 tokens, greedy unless BENCH_ARGS="--temp 1.0", thinking off, RUNS runs, default 2).
+# MODEL=<gguf> replaces the Q6 file.
 set -u
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/qwen4-decode
-M=$HOME/llama.cpp/models/Qwen4-35B-A3B/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf
+M=${MODEL:-$HOME/llama.cpp/models/Qwen4-35B-A3B/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf}
 PORT=8099; SRV=""
 ( while sleep 0.5; do a=$(awk '/MemAvailable/{print $2}' /proc/meminfo); (( a < 6291456 )) && { echo "MemAvailable ${a}kB, killing"; [[ -n $SRV ]] && kill -9 $SRV; }; done ) & MW=$!
 trap 'kill $MW 2>/dev/null; [[ -n $SRV ]] && kill $SRV 2>/dev/null; curl -sf -m3 http://127.0.0.1:8090/health >/dev/null || $REPO/switch-model.sh router nothink >/dev/null 2>&1; echo "== done $(date -u +%T)"' EXIT

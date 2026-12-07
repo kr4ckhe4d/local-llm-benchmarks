@@ -17,7 +17,7 @@ there 2,278 -> 3,347).
 | step | problem | solution | plain | MTP | launches a token | output |
 |---|---|---|---:|---:|---:|---|
 | 1 | small-K matmuls (K = 256/512) ran at 131-196 GB/s: a whole 8-warp block per row, mostly idle lanes | allow mmvq's one-row-per-warp `small_k` mode on RDNA4 (net of two shapes it slowed, fixed in step 11) | 67.0 -> 72.1 **+7.6%** | 93.4 -> 95.9 **+2.7%** (steps 1+2) | 2,403 | same greedy text |
-| 2 | the hyper-connection combine fusion never matched the current graph | register the 3-node form `sigmoid -> scale -> hc_post` | 72.1 -> 74.1 **+2.7%** | (with step 1) | 2,243 | bit-identical |
+| 2 | the hyper-connection combine fusion never matched the current graph | register the 3-node form `sigmoid -> scale -> hc_post` (in upstream since `a8fd0643e`) | 72.1 -> 74.1 **+2.7%** | (with step 1) | 2,243 | bit-identical |
 | 3 | 2-8 column matmuls (MTP verify) got 1 warp and 1 row per block on RDNA4: 200-277 GB/s | the generic warp/row counts, small_k at any column count | 74.2 -> 74.3 (pp3 159.0 -> 165.2, **+3.9%**) | 95.9 -> 98.6 **+2.9%** | 2,243 | verify sums reordered (KLD inside the floor) |
 | 4 | each of 80 hyper-connection mixes a token took 8 launches and ~30 µs | two kernels (down: norm + down/inject matmul + scale; up: silu + up matmul + hc_pre), 1024-thread blocks at 3 tokens, int8 activations rounded like `quantize_q8_1` | 74.4 -> 81.1 **+9.0%** | 99.0 -> 104.2 **+5.3%** | 1,763 | KLD vs Q8_0 0.0249 (unfused 0.0253) |
 | 5 | each matmul quantized its input again, even when the previous one read the same tensor | per-graph cache of q8_1 copies (8 slots, dropped on any overlapping write) | 81.0 -> 82.5 **+1.8%** | 104.5 -> 105.9 **+1.3%** | 1,673 | bit-identical |
@@ -43,7 +43,8 @@ What was done in each step, in short (details in the log below):
    token, one row per warp (`mmvq.cu`, 12 lines). *Done:* HC up 17.1 -> 5.8 µs, expert down 35.1 -> 17.0 µs a call.
 2. **HC combine fusion.** *Problem:* an existing fusion expected `scale -> sigmoid -> scale -> hc_post`, but the
    graph now starts at the sigmoid, so 160 extra launches a token ran. *Solution and done:* the 3-node form is
-   matched; all 80 combines a token use the fused kernel.
+   matched; all 80 combines a token use the fused kernel. Upstream merged the same fusion on 2026-12-07
+   (`a8fd0643e`, #33707); since the rebase that day this branch uses upstream's.
 3. **Verify-pass matmuls.** *Problem:* MTP's 3-token passes ran HC down-inject at ~200 GB/s and ssm_out at ~277.
    *Solution and done:* RDNA4 takes the generic table for 2-8 columns.
 4. **HC mix in two kernels.** *Problem:* 8 launches per mix, 80 mixes a token. *Solution:* a down kernel and an up
@@ -1343,4 +1344,55 @@ The router runs it (`2451ba14b`): `thinking-check.py` all rows as expected; thro
 drafts accepted (138.5 with step 18).
 
 That ends item 4 of the list: the 3-token down kernel (above) gave nothing, and the attention gate gave +0.6% / +0.3%.
+
+### 2026-12-07: rebased onto upstream 56354d960, which now has step 2
+
+The fork was synced to upstream `56354d960`, 10 commits on. Two of them touch this branch:
+
+* `a8fd0643e` (#33707) adds the same `sigmoid -> scale -> hc_post` fusion as step 2, landed independently. The rebase
+  keeps upstream's code; our commit is now only the `GGML_CUDA_FUSE_HC_POST_SIGMOID=0` switch. Upstream passes
+  `gate_scale_in = nullptr` where step 2 passed the sigmoid node, and no later step relies on the old convention.
+  Step 15's fold into the mix's down kernel still matches first.
+* `d27064223` (#33618) lets a MUL_MAT_ID slot id of -1 skip the expert, with an early return in the mmvq kernels.
+  Merged with step 18's shared-expert channel. Open point for upstreaming: a skipped slot does not count its rows into
+  step 14's q8_1 completion counters, so a model that skips slots would leave the down matmul's input unquantized
+  under that fusion. Qwen4's router never skips.
+
+Branch tip `27c36d3ba` (router and qwen4-decode; the old tip is kept as `qwen4-decode-pre-rebase-20261207`). Checks
+against the pre-rebase build ([`rebase-56354d960.log`](benchmarks/qwen4-decode/rebase-56354d960.log)):
+
+* test-backend-ops: MUL_MAT_ID 1506/1506 (with upstream's new skipped-slot cases), ADD_ID 73/73, every QWEN4_* and
+  DSV4_HC_* case passes.
+* Launches per traced step unchanged (1 and 3 tokens); KLD 0.000000 at `-ub 1` and `-ub 3`.
+* tg256 108.0 / 107.9 -> 108.4 / 108.4, pp3 unchanged; MTP preset 129.5 / 129.5 -> 129.4 / 129.5, drafts identical.
+* The router serves it: `thinking-check.py` all rows as expected, 138.3 tok/s through :8090.
+
+Upstream itself got faster with step 2 in it: the tester script
+([`r9700-ab.sh`](benchmarks/qwen4-decode/r9700-ab.sh), now pinned to the new base) gives tg256 **67.5 -> 108.4 (+60.6%)**
+and pp3 158.6 -> 215.3 (+35.7%) on one R9700 ([`r9700-ab-56354d960.log`](benchmarks/qwen4-decode/r9700-ab-56354d960.log);
+against `527b67126` it was 65.8 -> 108.0).
+
+### 2026-12-07: Q8_0 on both cards: +42% plain, +24% with MTP, same distance from upstream as Q6
+
+unsloth's Q8_0 is 55.9 GiB; with the per-layer embedding table (20.3 GiB) in system RAM, 35.6 GiB goes to the GPUs:
+too much for one R9700, so this runs on both cards (R9700 + 9070 XT, layer split). Upstream `527b67126` against the
+branch before the rebase, both cards, alternating ([`q8-ab.log`](benchmarks/qwen4-decode/q8-ab.log)):
+
+| | Q8_0 upstream | Q8_0 branch | | Q6 upstream | Q6 branch | |
+|---|---:|---:|---:|---:|---:|---:|
+| tg256 | 59.9, 60.0 | 84.8, 84.8 | **+41.6%** | 59.5, 59.7 | 97.1, 97.1 | +62.9% |
+| pp3 | 138.7, 141.5 | 186.1, 185.5 | +33.2% | 141.7, 142.1 | 198.9, 199.5 | +40.4% |
+| MTP preset | 97.6, 98.0 | 120.8, 121.2 | **+23.7%** | 97.6 | 128.7 | +31.9% |
+
+* Upstream runs both quants at the same speed: it is bound by its launches, not by the weights. With the branch the
+  30% larger routed experts (8.5 against 6.6 bits a weight) show: Q8_0 is 12.7% slower than Q6 plain, 6.0% with MTP.
+* Fewer fusions fire on Q8_0: 1,185 launches a traced token against 1,010 for Q6. Step 18 covers Q6_K routed experts
+  with a Q8_0 shared expert, so with both Q8_0 upstream's same-type shared-expert fusion runs instead, and
+  `quantize_q8_1` runs 87 times a token against 6 (the step 13/14 q8_1 hand-offs miss there). An all-Q8_0 form of
+  step 18 is the obvious follow-up for Q8 users.
+* Drafts accepted with MTP: 63.2% on the branch against 64.6% upstream (Q6: 64.7% against 64.8%). KLD of the branch
+  against upstream on the same quant, 512 x 8 ([`kld-vs-upstream.log`](benchmarks/qwen4-decode/kld-vs-upstream.log), after
+  the rebase): Q6 0.0252 / 0.0258 (`-ub 1` / `-ub 3`, 94.2% / 94.0% same top token), Q8_0 0.0247 / 0.0225 (93.8% /
+  94.4%). Both are the ~0.025 that any change of rounding moves this model (the same upstream build at `-ub 1` against
+  `-ub 512`: 0.0257, above), so the lower acceptance is rounding drift, not a Q8_0 fault.
 

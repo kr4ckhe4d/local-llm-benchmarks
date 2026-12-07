@@ -13,7 +13,7 @@ set -euo pipefail
 MODEL=${1:?usage: r9700-ab.sh <model.gguf> [workdir]}
 WORK=${2:-$PWD/qwen4-r9700-ab}
 REPO=https://github.com/kr4ckhe4d/llama.cpp
-UPSTREAM=527b67126            # the upstream ggml-org/llama.cpp commit the branch is based on
+UPSTREAM=56354d960            # the upstream ggml-org/llama.cpp commit the branch is based on
 BRANCH=origin/qwen4-decode
 [[ -f $MODEL ]] || { echo "no such file: $MODEL" >&2; exit 1; }
 MODEL=$(realpath "$MODEL")
