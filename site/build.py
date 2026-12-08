@@ -87,11 +87,12 @@ PROJECTS = [
         "title": "PHOTON scout",
         "blurb": "Is Fujitsu's PHOTON hierarchical generation, via the community rebuild, worth anything on one R9700? "
                  "Plus n-gram drafting on top of MTP and multi-stream decode scaling for Qwen4-35B-A3B in llama.cpp.",
-        "doc": lambda f: f in ("FINDINGS.md", "REQUIREMENTS.md", "PLAN.md", "notes/rebuild-design.md",
+        "doc": lambda f: f in ("README.md", "FINDINGS.md", "REQUIREMENTS.md", "PLAN.md", "notes/rebuild-design.md",
                                "notes/background.md"),
-        "raw": lambda f: f.startswith(("scripts/", "results/")) or f in ("FINDINGS.md", "REQUIREMENTS.md", "PLAN.md",
-                                                                          "notes/rebuild-design.md", "notes/background.md"),
-        "order": _order(["FINDINGS.md", "notes/rebuild-design.md", "REQUIREMENTS.md", "PLAN.md", "notes/background.md"]),
+        "raw": lambda f: f.startswith(("scripts/", "results/", "media/")) or f in (
+            "README.md", "FINDINGS.md", "REQUIREMENTS.md", "PLAN.md", "notes/rebuild-design.md", "notes/background.md"),
+        "order": _order(["README.md", "FINDINGS.md", "notes/rebuild-design.md", "REQUIREMENTS.md", "PLAN.md",
+                         "notes/background.md"]),
     },
     {   # HANDOVER.md is session notes, kept off the site like this repo's handover.md
         "id": "moeinspector", "name": "moe-inspector", "root": HOME / "code/moe-inspector",
