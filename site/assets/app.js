@@ -186,7 +186,7 @@
 
   // ------------------------------------------------------------------ router
   // Keep in sync with the route regex in deploy.sh: nginx serves the app only under these prefixes.
-  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'arc', 'pagoda', 'boids', 'coast-road', 'lanka-village', 'agent', 'files'];
+  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'photon', 'arc', 'pagoda', 'boids', 'coast-road', 'lanka-village', 'agent', 'files'];
   const ROUTE_RE = new RegExp(`^/(?:$|(?:${ROUTE_KINDS.join('|')})(?:/|$))`);
   function go(p) {
     if (p !== location.pathname + location.search) history.pushState(null, '', p);
@@ -234,6 +234,7 @@
       if (kind === 'projects') return projectsPage();
       if (kind === 'densemoe') return denseMoePage();
       if (kind === 'strata-oss') return strataOssPage();
+      if (kind === 'photon') return photonPage();
       if (kind === 'arc') return arcPage();
       if (kind === 'pagoda') return pagodaPage();
       if (kind === 'boids') return boidsPage();
@@ -627,7 +628,7 @@
       const words = ds.reduce((a, d) => a + d.words, 0);
       return `<div class="projcard"><div class="eyebrow">${esc(p.name)}</div><h3><a href="/doc/${ds[0]?.slug || ''}">${esc(p.title)}</a></h3><p>${esc(p.blurb)}</p>
         <div class="pstats"><span><b>${ds.length}</b> write-ups</span><span><b>${fmtInt(Math.round(words / 1000))}K</b> words</span><span><b>${fmtInt(p.files)}</b> files</span><span><b>${fmtInt(p.commits)}</b> commits${p.subdir ? ` to ${esc(p.subdir)}/` : ''}</span></div>
-        <div class="pact"><a class="btn" href="/doc/${ds[0]?.slug || ''}">Read</a>${p.id === 'densemoe' ? '<a class="btn" href="/densemoe">Results</a>' : p.id === 'strataoss' ? '<a class="btn" href="/strata-oss">Results</a>' : p.id === 'bench' ? '<a class="btn" href="/models">Results</a>' : ''}<a class="btn" href="/files/${esc(p.prefix || 'benchmarks/')}">Files</a><a class="btn" href="${p.url}" target="_blank" rel="noopener">${GH} ${esc(p.repo)}</a></div>
+        <div class="pact"><a class="btn" href="/doc/${ds[0]?.slug || ''}">Read</a>${p.id === 'densemoe' ? '<a class="btn" href="/densemoe">Results</a>' : p.id === 'strataoss' ? '<a class="btn" href="/strata-oss">Results</a>' : p.id === 'photon' ? '<a class="btn" href="/photon">Results</a>' : p.id === 'bench' ? '<a class="btn" href="/models">Results</a>' : ''}<a class="btn" href="/files/${esc(p.prefix || 'benchmarks/')}">Files</a><a class="btn" href="${p.url}" target="_blank" rel="noopener">${GH} ${esc(p.repo)}</a></div>
         <div class="plast">Last change ${esc((p.commit_date || '').slice(0, 10))}: <a href="${p.url}/commit/${p.commit}" target="_blank" rel="noopener">${esc(p.commit_msg.length > 90 ? p.commit_msg.slice(0, 90) + '…' : p.commit_msg)}</a></div></div>`;
     }).join('')}</div>`;
   }
@@ -741,9 +742,13 @@
       hbar($('#o-out'), groupedRows(ft, outRows, ft.numeric, fin), { labW: 200, rowH: 20 });
       hbar($('#o-pp'), groupedRows(ft, ppRows, ft.numeric, fin), { labW: 200, rowH: 20 });
     }
-    const host = $('#o-tables');
-    allT.forEach(({ sec, t }, ti) => {
-      if (sec === fin) return;
+    findingsTables($('#o-tables'), S, fin);
+  }
+  // one card per numeric table of a findings log (S = {doc, sections}), skipping section `skip`
+  function findingsTables(host, S, skip) {
+    const docHref = id => `/doc/${S.doc}/${id}`;
+    S.sections.flatMap(sec => sec.tables.map(t => ({ sec, t }))).forEach(({ sec, t }) => {
+      if (sec === skip) return;
       if (!t.numeric.length) return;
       const cmp = comparableCols(t);
       const pref = t.numeric.findIndex(k => /tok\/s|output|prompt/i.test(t.head[k]));
@@ -763,7 +768,7 @@
           // rows on a much smaller scale (e.g. "tokens a step" beside tok/s) would vanish: list them instead
           const rmax = r => Math.max(0, ...cmp.map(k => r[k]?.v ?? 0)), top = Math.max(...t.rows.map(rmax));
           const keep = t.rows.filter(r => rmax(r) >= top / 10), drop = t.rows.filter(r => rmax(r) < top / 10);
-          hbar(el, groupedRows(t, keep, cmp, sec), { labW: 230, rowH: 20 });
+          hbar(el, groupedRows(t, keep, cmp, sec, S.doc), { labW: 230, rowH: 20 });
           if (drop.length) el.insertAdjacentHTML('beforeend', `<div class="foot">On another scale, not charted: ${drop.map(r => `${esc(r[0].t.replace(/\*\*|`/g, ''))} (${cmp.map(k => esc(r[k]?.t || '—')).join(' / ')})`).join('; ')}.</div>`);
         } else {
           $('.leg', card).innerHTML = '';
@@ -808,16 +813,54 @@
   function legendFor(t, cols) {
     return `<div class="legend">${(cols || t.numeric).slice(0, 4).map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${esc(t.head[k].replace(/\*\*|`/g, ''))}</span>`).join('')}</div>`;
   }
-  function groupedRows(t, rows, cols, sec) {
+  function groupedRows(t, rows, cols, sec, docSlug = D.m.strataoss?.doc) {
     const out = [];
     for (const r of rows) cols.slice(0, 4).forEach((k, i) => {
       const c = r[k];
-      out.push({ label: i === 0 ? r[0].t.replace(/\*\*|`/g, '') : '', value: c?.v ?? null, text: c?.v == null ? '—' : (c.a ? '≈' : '') + fmtNum(c.v), cls: COLCLS[i], href: `/doc/${D.m.strataoss.doc}/${sec.id}`,
+      out.push({ label: i === 0 ? r[0].t.replace(/\*\*|`/g, '') : '', value: c?.v ?? null, text: c?.v == null ? '—' : (c.a ? '≈' : '') + fmtNum(c.v), cls: COLCLS[i], href: `/doc/${docSlug}/${sec.id}`,
         tip: tipRows(r[0].t.replace(/\*\*|`/g, ''), [[t.head[k].replace(/\*\*|`/g, ''), c ? c.t.replace(/\*\*/g, '') : '—']]) });
     });
     return out;
   }
 
+
+  // ------------------------------------------------------------------ photon-scout (PHOTON, n-gram + MTP, multi-stream)
+  function photonPage() {
+    setTitle('PHOTON scout');
+    const S = D.m.photon, P = projById('photon');
+    if (!S) { app.innerHTML = `<div class="wrap"><div class="empty">photon-scout findings were not found at build time.</div></div>`; return; }
+    const docHref = id => `/doc/${S.doc}/${id}`;
+    const tab = (secRe, headRe) => {
+      for (const sec of S.sections) if (secRe.test(sec.title)) for (const t of sec.tables) if (headRe.test(t.head.join('|'))) return { sec, t };
+      return null;
+    };
+    const cellOf = (x, rowRe, colRe) => {
+      if (!x) return null;
+      const ci = x.t.head.findIndex((h, i) => i && colRe.test(h)), r = x.t.rows.find(r => rowRe.test(r[0].t.replace(/\*\*/g, '')));
+      return ci >= 0 && r ? r[ci] : null;
+    };
+    const tv = c => c ? c.t.replace(/\*\*/g, '') : '—';
+    const qa = tab(/Phase 2, A2/, /^arm\|correct/), abl = tab(/copy-back/, /^PHOTON variant/), sp = tab(/Phase 2, A2/, /PHOTON decode/);
+    const b1 = tab(/Phase 4/, /^arm\|replay/), b2 = tab(/Phase 5/, /^streams/);
+    const ph128 = cellOf(sp, /^128K/, /^PHOTON decode/), ll128 = cellOf(sp, /^128K/, /^llama\.cpp decode/);
+    const ph8 = cellOf(sp, /^8K/, /^PHOTON decode/), ll8 = cellOf(sp, /^8K/, /^llama\.cpp decode/);
+    const mtp = cellOf(b1, /^draft-mtp/, /^replay tok\/s/), mod = cellOf(b1, /^ngram-mod \+ MTP/, /^replay tok\/s/);
+    const s4 = cellOf(b2, /^4$/, /^server \+ MTP/), s1 = cellOf(b2, /^1$/, /^server \+ MTP/);
+    app.innerHTML = `<div class="wrap">
+      <div class="page-h"><div class="eyebrow"><a href="/projects">Projects</a> / ${esc(P?.name || 'photon-scout')}</div><h1>PHOTON scout</h1>
+      <p>Is Fujitsu's PHOTON hierarchical generation, through the community rebuild, worth anything on one Radeon AI PRO R9700? Measured on the rebuild's own Inkling2-mini sample against full context and llama.cpp on the same weights, then an ablation of where its answers come from. Two ideas for the llama.cpp fork that need no new weights were tested alongside: n-gram drafting stacked on MTP, replayed on real Qwen4 agent requests, and multi-stream decode. Every number below is parsed from <a href="/doc/${S.doc}">FINDINGS.md</a>; hover a bar for the cell as written, click for its section. ${P ? `<a href="${P.url}" target="_blank" rel="noopener">${GH} GitHub</a>` : ''}</p></div>
+      <div class="tiles">
+        <div class="tile"><div class="v">${tv(cellOf(qa, /^PHOTON/, /^correct/))}</div><div class="k">PHOTON, document Q&amp;A (~51K tokens)</div><div class="s">full context and llama.cpp: ${tv(cellOf(qa, /^llama/, /^correct/))}</div></div>
+        <div class="tile"><div class="v">${tv(cellOf(abl, /^copy-back off/, /^correct/))}</div><div class="k">PHOTON with copy-back off</div><div class="s">summaries zeroed: ${tv(cellOf(abl, /^summaries zeroed/, /^correct/))}; the summaries carry nothing</div></div>
+        <div class="tile"><div class="v">${tv(ph128)}<small>tok/s</small></div><div class="k">PHOTON decode at 128K</div><div class="s">llama.cpp ${tv(ll128)}; at 8K ${tv(ph8)} vs ${tv(ll8)}</div></div>
+        <div class="tile"><div class="v">${mod ? fmt(mod.v, 1) : '—'}<small>tok/s</small></div><div class="k">ngram-mod + MTP, agent replay</div><div class="s">MTP alone ${mtp ? fmt(mtp.v, 1) : '—'}: no gain</div></div>
+        <div class="tile"><div class="v">${tv(s4)}<small>tok/s</small></div><div class="k">4 streams, server + MTP</div><div class="s">1 stream ${tv(s1)}; fused kernels stop at 3 tokens</div></div>
+      </div>
+      <div class="section-h"><h2>The findings log, table by table</h2><a href="/doc/${S.doc}">Read FINDINGS.md →</a></div>
+      <div id="p-tables"></div>
+      ${footer()}</div>`;
+    findingsTables($('#p-tables'), S, null);
+  }
   // ------------------------------------------------------------------ dense-moe
   function denseMoePage() {
     setTitle('Dense to MoE');

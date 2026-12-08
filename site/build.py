@@ -80,6 +80,19 @@ PROJECTS = [
         "order": _order(["oss/README.md", "oss/FINDINGS.md", "oss/paper/strata-oss.md",
                          "oss/PORTING.md", "oss/NEXT.md"]),
     },
+    {   # CLAUDE.md is session instructions and notes/photon-paper.* is the third-party paper: both stay off the site.
+        # The agent replay set (results/**/replay.jsonl, pi session content) is git-ignored there, so never published.
+        "id": "photon", "name": "photon-scout", "root": HOME / "code/photon-scout", "prefix": "photon-scout/",
+        "repo": "kr4ckhe4d/photon-scout", "branch": "main", "untracked": False,
+        "title": "PHOTON scout",
+        "blurb": "Is Fujitsu's PHOTON hierarchical generation, via the community rebuild, worth anything on one R9700? "
+                 "Plus n-gram drafting on top of MTP and multi-stream decode scaling for Qwen4-35B-A3B in llama.cpp.",
+        "doc": lambda f: f in ("FINDINGS.md", "REQUIREMENTS.md", "PLAN.md", "notes/rebuild-design.md",
+                               "notes/background.md"),
+        "raw": lambda f: f.startswith(("scripts/", "results/")) or f in ("FINDINGS.md", "REQUIREMENTS.md", "PLAN.md",
+                                                                          "notes/rebuild-design.md", "notes/background.md"),
+        "order": _order(["FINDINGS.md", "notes/rebuild-design.md", "REQUIREMENTS.md", "PLAN.md", "notes/background.md"]),
+    },
     {   # HANDOVER.md is session notes, kept off the site like this repo's handover.md
         "id": "moeinspector", "name": "moe-inspector", "root": HOME / "code/moe-inspector",
         "prefix": "moe-inspector/", "repo": "kr4ckhe4d/moe-inspector", "branch": "main", "untracked": False,
@@ -711,6 +724,9 @@ PAGES = [
      "offload and speed results, scored by KL divergence against BF16."),
     ("/strata-oss", "strata-oss", "strata-oss: gpt-oss-120b on one desktop PC, the most-routed experts in VRAM "
      "across two cards and the rest computed from RAM."),
+    ("/photon", "PHOTON scout", "Fujitsu's PHOTON via the community rebuild on one R9700: speed, needle recall and "
+     "document Q&A against full context, an ablation of where its answers come from, n-gram + MTP drafting and "
+     "multi-stream decode for Qwen4."),
     ("/arc", "Arc B580", "llama.cpp on an Intel Arc B580 (12 GB): the same commit built twice and run with "
      "identical llama-bench arguments."),
     ("/pagoda", "Pagoda demo", "Qwen3.8-27B and the Pi coding agent built a Three.js pagoda garden unattended in "
@@ -722,7 +738,7 @@ PAGES = [
     ("/lanka-village", "Lanka Village demo", "Qwen4-35B-A3B and the Pi coding agent built a Sri Lankan dry-zone village, "
      "tank, dagoba and temple in Three.js, unattended in 5.3 hours. Run it in your browser."),
     ("/projects", "Projects", "The research projects behind this site: local LLM benchmarks, dense-to-MoE "
-     "conversion, Strata and strata-oss."),
+     "conversion, Strata, strata-oss and PHOTON scout."),
 ]
 
 
@@ -1255,6 +1271,11 @@ def main():
                                      "figures": sorted("strata-oss/" + f for f in tracked_by["strataoss"]
                                                        if re.match(r"oss/paper/fig[0-9].*[.]svg$", f))}
 
+    ph = next((p for p in PROJECTS if p["id"] == "photon"), None)
+    if ph and ph["id"] in tracked_by and (ph["root"] / "FINDINGS.md").exists():
+        measurements["photon"] = {"path": "photon-scout/FINDINGS.md", "doc": doc_slug("photon-scout/FINDINGS.md"),
+                                  "sections": parse_findings_tables(ph["root"] / "FINDINGS.md")}
+
     projects = []
     for proj in PROJECTS:
         if proj["id"] not in tracked_by:
@@ -1297,6 +1318,7 @@ def main():
           f"engineab={sum(len(x['arms']) for x in measurements['engineab'])} "
           f"arc={len(measurements['arc'])} rpc={len(measurements['rpc'])} depth={len(measurements['depthsweep'])} "
           f"agent={sum(x['runs'] for x in measurements['agent'])} "
+          f"photon={sum(len(x['tables']) for x in measurements.get('photon', {}).get('sections', []))}tables "
           f"demos={','.join(f"{d['id']}:{d['files']}f/{d['bytes']/1e6:.1f}MB" for d in measurements['demos'])} "
           f"routes={n_routes} size={total/1e6:.1f}MB", file=sys.stderr)
 
