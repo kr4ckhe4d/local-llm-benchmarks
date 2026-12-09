@@ -62,7 +62,7 @@ PROJECTS = [
         "doc": lambda f: f.endswith(".md") and ("/" not in f or re.match(r"docs/[^/]+\.md$", f)),
         "raw": lambda f: not f.startswith(".ai/"),
         "order": _order(["README.md", "docs/conclusions.md", "docs/writeup.md", "docs/findings.md",
-                         "docs/research.md", "docs/tensor_split.md", "docs/prior_work.md", "docs/fork_grid.md", "docs/depth.md", "docs/shortlist.md", "docs/lenient.md", "docs/fast27b.md", "docs/dflash.md", "docs/mtp_tuning.md",
+                         "docs/research.md", "docs/request_subsets.md", "docs/mtp_chaintune.md", "docs/tensor_split.md", "docs/prior_work.md", "docs/fork_grid.md", "docs/depth.md", "docs/shortlist.md", "docs/lenient.md", "docs/fast27b.md", "docs/dflash.md", "docs/mtp_tuning.md",
                          "docs/offload.md", "docs/upstream_mmvq.md", "docs/phase3_research.md",
                          "docs/phase3_findings.md", "docs/architecture.md", "docs/environment.md",
                          "docs/roadmap.md", "requirements.md", "gpt-review.md"]),
@@ -566,6 +566,21 @@ def parse_densemoe(root):
                          "prompts": {k: round(len(v) / sum(1 / x for x in v), 1) for k, v in g["prompts"].items()}})
         runs.append({"title": title, "card": card, "path": "dense-moe/" + f, "configs": cfgs})
     out["runs"] = runs
+    # MTP head chain-tune (docs/mtp_chaintune.md): held-out expected acceptance per draft position and kind
+    f = "experiments/results/mtp_chaintune/held_out.json"
+    pub = os.environ.get("SITE_PREVIEW") or subprocess.run(
+        ["git", "ls-files", "--error-unmatch", f], cwd=root, capture_output=True).returncode == 0
+    if (root / f).exists() and pub:
+        d = json.loads((root / f).read_text())
+        last = lambda ev: ev[[k for k in ev if k != "eval init"][-1]]
+        r1, r2 = d["modal"]["run1_soft"], d["modal"]["run2_hard"]
+        series = [("stock head", r1["evals"]["eval init"]),
+                  (f"soft targets, step {list(r1['evals'])[-1].split()[-1]}", last(r1["evals"])),
+                  (f"hard targets, step {list(r2['evals'])[-1].split()[-1]}", last(r2["evals"]))]
+        kinds = ["all"] + [k for k in series[0][1] if k not in ("all", "ce_all")]
+        out["chaintune"] = {"path": "dense-moe/" + f, "kinds": kinds,
+                            "series": [{"name": n, "by": {k: ev[k] for k in kinds}, "ce": ev.get("ce_all")}
+                                       for n, ev in series]}
     # decode against context depth (benchmarks/depth_profile.py): mean of the tasks per config and depth
     f = "experiments/results/depth/depth.jsonl"
     published = os.environ.get("SITE_PREVIEW") or subprocess.run(

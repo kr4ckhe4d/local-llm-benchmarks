@@ -667,15 +667,15 @@
       const pts = series.flatMap(s => s.pts);
       const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
       const lx0 = Math.floor(Math.log10(Math.min(...xs))), lx1 = Math.ceil(Math.log10(Math.max(...xs)));
-      const y1 = (o.ymax ?? Math.max(...ys) * 1.12), y0 = 0;
+      const y1 = (o.ymax ?? Math.max(...ys) * 1.12), y0 = o.ymin ?? 0;
       const xmax = o.xlin ? Math.max(...xs) * 1.04 : 0;
       const sx = v => o.xlin ? L + v / xmax * (W - L - R) : L + (Math.log10(v) - lx0) / (lx1 - lx0) * (W - L - R);
       const sy = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
       let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(o.title || 'scatter')}">`;
       if (o.xlin) { const xst = niceStep(xmax); for (let v = 0; v <= xmax; v += xst) { const x = sx(v); s += `<line class="gl" x1="${x}" x2="${x}" y1="${T}" y2="${H - B}"/><text class="tick" x="${x}" y="${H - B + 16}" text-anchor="middle">${o.xfmt ? o.xfmt(v) : fmtInt(v)}</text>`; } }
       else for (let e = lx0; e <= lx1; e++) { const x = sx(10 ** e); s += `<line class="gl" x1="${x}" x2="${x}" y1="${T}" y2="${H - B}"/><text class="tick" x="${x}" y="${H - B + 16}" text-anchor="middle">${10 ** e >= 1 ? 10 ** e : (10 ** e).toFixed(-e)}</text>`; }
-      const st = niceStep(y1);
-      for (let v = 0; v <= y1; v += st) { const y = sy(v); s += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text class="tick" x="${L - 6}" y="${y + 4}" text-anchor="end">${fmtInt(v)}</text>`; }
+      const st = niceStep(y1 - y0);
+      for (let v = Math.ceil(y0 / st) * st; v <= y1; v += st) { const y = sy(v); s += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text class="tick" x="${L - 6}" y="${y + 4}" text-anchor="end">${fmtInt(v)}</text>`; }
       s += `<text class="tick" x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">${esc(o.xlab || '')}</text>`;
       s += `<text class="tick" transform="translate(12 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle">${esc(o.ylab || '')}</text>`;
       series.forEach((se, si) => {
@@ -915,6 +915,11 @@
         <div class="legend">${M.depth.configs.filter(c => !c.patched).map((c, i) => `<span><i style="background:var(--s${i % 4 + 1})"></i>${esc(c.label)}</span>`).join('')}</div><div id="d-depth"></div>
         <div class="foot"><a href="/doc/dense-moe-docs-depth">depth.md</a> · Source: <a href="/files/${esc(M.depth.path)}">${esc(M.depth.path.replace('dense-moe/', ''))}</a></div></div>` : ''}
 
+      ${M.chaintune ? `<div class="card" style="margin-top:16px"><h3>Chain-tuning the 27B's MTP head: held-out draft acceptance</h3><p class="sub">Qwen3.8-27B's MTP block trained on chained draft steps (each step reads its own previous output) with 3,571 of the model's own answers; 236 held-out answers. Expected acceptance at each draft position = the target's probability of the head's top token. Both training runs were stopped once every kind of text had lost acceptance.</p>
+        <div class="filters"><select id="ctk">${M.chaintune.kinds.map(k => `<option value="${k}">${k === 'all' ? 'all six kinds' : esc(k)}</option>`).join('')}</select></div>
+        <div class="legend">${M.chaintune.series.map((c, i) => `<span><i style="background:var(--s${i + 1})"></i>${esc(c.name)}</span>`).join('')}</div><div id="d-ct"></div>
+        <div class="foot"><a href="/doc/dense-moe-docs-mtp-chaintune">mtp_chaintune.md</a> · Source: <a href="/files/${esc(M.chaintune.path)}">${esc(M.chaintune.path.replace('dense-moe/', ''))}</a></div></div>` : ''}
+
       <div class="section-h"><h2>Speed runs</h2><a href="/doc/dense-moe-docs-mtp-tuning">MTP tuning write-up →</a></div>
       <div class="card"><p class="sub">Each bar is one llama-server configuration: harmonic mean of decode tok/s over the prompts (6 domains unless the run says otherwise), temperature 0 unless marked. Faded: no drafter. Hover for per-domain speed and draft acceptance.</p>
         <div class="filters"><select id="rs">${runs.map((r, i) => `<option value="${i}">${esc(r.title)} · ${esc(r.card)} (${r.configs.length})</option>`).join('')}</select><input type="search" id="rq" placeholder="Filter configs (e.g. dflash, IQ4_XS, n=3)…"><span class="count" id="rc"></span></div>
@@ -969,6 +974,17 @@
       };
       $$('#dpm button').forEach(b => b.onclick = () => { $$('#dpm button').forEach(x => x.classList.toggle('on', x === b)); drawDepth(b.dataset.m); });
       drawDepth('tg');
+    }
+
+    // MTP chain-tune
+    if (M.chaintune) {
+      const drawCt = () => {
+        const el = freshChart('#d-ct'), k = $('#ctk').value;
+        scatter(el, M.chaintune.series.map((c, i) => ({ name: c.name, cls: 's' + (i + 1), line: true, pts: c.by[k].map((v, j) => ({ x: j + 1, y: 100 * v, label: i === 0 ? fmt(100 * v, 1) : '',
+          tip: tipRows(`${c.name}, draft position ${j + 1}`, [['expected acceptance', fmt(100 * v, 1) + '%'], ['vs stock', i ? (v >= M.chaintune.series[0].by[k][j] ? '+' : '') + fmt(100 * (v - M.chaintune.series[0].by[k][j]), 1) + ' points' : null], ['held-out soft CE (all kinds)', k === 'all' && c.ce ? fmt(c.ce[j], 3) : null]]) })) })),
+          { xlin: true, xfmt: v => Number.isInteger(v) ? String(v) : '', xlab: 'draft position', ylab: 'expected acceptance %', ymin: Math.floor(Math.min(...M.chaintune.series.flatMap(c => c.by[k])) * 10) * 10 - 5, ymax: 100, h: 320, title: 'MTP chain-tune' });
+      };
+      $('#ctk').onchange = drawCt; drawCt();
     }
 
     // speed runs
