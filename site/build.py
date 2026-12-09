@@ -625,6 +625,39 @@ def parse_densemoe(root):
             "layers": [{"layer": int(li), "by": by(v), "mass": prof.get(li, {}).get("top_layer_512")}
                        for li, v in sorted(d["layers"].items(), key=lambda kv: int(kv[0]))],
             "all512": nat["oracle-layer-512"][top]["kld"]}
+        # run 2 (sections 7-12): the dropped tail estimated instead of dropped, against q8_0 and q4_0 KV
+        # caches measured in the same harness; x = bytes one query reads per attention layer (share of f16)
+        ft = "experiments/results/longctx_sparse/summary_tail.json"
+        pubt = os.environ.get("SITE_PREVIEW") or subprocess.run(
+            ["git", "ls-files", "--error-unmatch", ft], cwd=root, capture_output=True).returncode == 0
+        if (root / ft).exists() and pubt:
+            t = json.loads((root / ft).read_text())
+            tn = t["natural"]
+
+            def tail_pt(cfg, b, label=None):
+                return {"cfg": cfg, "b": b, "label": label or f"{b // 1024}K",
+                        "by": {L: by(v) for L, v in tn[cfg].items() if v},
+                        "top1": {L: v["top1"] for L, v in tn[cfg].items() if v},
+                        "read": {L: v for L, v in t["read"][cfg].items() if L != "selector"},
+                        "sel": t["read"][cfg]["selector"],
+                        "ratio": {L: v.get("tail_ratio") for L, v in tn[cfg].items() if v},
+                        "probes": t["probes"].get(cfg, {})}
+            tfams = [("oracle-group", "exact top-k, rest dropped", "s1"),
+                     ("tailc16-group", "exact top-k + tail from page sums", "s2"),
+                     ("sampu-group", "exact top-k + 1,024 sampled rows", "s3"),
+                     ("mixq4-group", "q4_0 everywhere, top rows exact", "s4"),
+                     ("pagec16-group", "whole pages by mean key + tail", "bad")]
+            tseries = []
+            for key, name, cls in tfams:
+                pts = [tail_pt(cfg, int(m.group(1))) for cfg in t["configs"]
+                       if (m := re.fullmatch(re.escape(key) + r"-(\d+)(?:-1024)?", cfg))]
+                tseries.append({"name": name, "cls": cls, "line": True, "pts": sorted(pts, key=lambda p: p["b"])})
+            # the two mixed-precision points nearly coincide at 120K: label the smaller budget on the left
+            tseries[3]["pts"][0]["lpos"] = "left"
+            tseries.append({"name": "KV cache quantized, every row", "cls": "muted", "line": False,
+                            "pts": [tail_pt("kvq8", 0, "q8_0 KV"), tail_pt("kvq4", 0, "q4_0 KV")]})
+            out["sparse"]["tail"] = {"path": "dense-moe/" + ft, "series": tseries}
+            out["sparse"]["q8"] = {L: by(v) for L, v in tn["kvq8"].items()}
     # decode against context depth (benchmarks/depth_profile.py): mean of the tasks per config and depth
     f = "experiments/results/depth/depth.jsonl"
     published = os.environ.get("SITE_PREVIEW") or subprocess.run(

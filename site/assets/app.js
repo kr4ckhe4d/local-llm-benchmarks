@@ -688,7 +688,7 @@
         if (se.line && se.pts.length > 1) { const ps = [...se.pts].sort((a, b) => a.x - b.x); s += `<path d="M${ps.map(p => `${sx(p.x)},${sy(p.y)}`).join('L')}" fill="none" stroke="var(--${se.cls || 's1'})" stroke-width="2" opacity=".55"/>`; }
         se.pts.forEach((p, pi) => {
           s += `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="6" fill="var(--${se.cls || 's1'})" stroke="var(--surface)" stroke-width="2" data-tip="${si}:${pi}" style="cursor:${p.href ? 'pointer' : 'default'}" ${p.href ? `data-href="${esc(p.href)}"` : ''}/>`;
-          if (p.label) s += `<text class="lbl" x="${sx(p.x) + 9}" y="${sy(p.y) + 4}" style="font-size:11.5px">${esc(p.label)}</text>`;
+          if (p.label) s += `<text class="lbl" x="${sx(p.x) + (p.lpos === 'left' ? -9 : 9)}" y="${sy(p.y) + 4}"${p.lpos === 'left' ? ' text-anchor="end"' : ''} style="font-size:11.5px">${esc(p.label)}</text>`;
         });
       });
       el.innerHTML = s + '</svg>';
@@ -931,12 +931,16 @@
         <div class="legend"><span><i style="background:var(--s1)"></i>best chain</span><span><i style="background:var(--s2)"></i>best tree</span></div><div id="d-tree"></div>
         <div class="foot"><a href="/doc/dense-moe-docs-mtp-tree">mtp_tree.md</a> · Source: <a href="/files/${esc(M.tree.path)}">${esc(M.tree.path.replace('dense-moe/', ''))}</a></div></div>` : ''}
 
-      ${M.sparse ? `<div class="card" style="margin-top:16px"><h3>Sparse attention at long context: Qwen3.8-27B, KLD against full attention</h3><p class="sub">Each of the 16 attention layers attends to B cache rows per query, 16 sinks and 64 recent rows included; the 48 DeltaNet layers are unchanged. Exact top-k picks rows by the true attention scores, Quest by page bounds, StreamingLLM keeps the sinks and the latest rows. Mean KLD over 5 natural questions per length (code, prose, agent), each dense answer teacher-forced; BF16 on an H200. Dashed: yardsticks measured in llama.cpp on other text. Needle probes stayed identical under exact selection at every budget.</p>
+      ${M.sparse ? `<div class="card" style="margin-top:16px"><h3>Sparse attention at long context: Qwen3.8-27B, KLD against full attention</h3><p class="sub">Each of the 16 attention layers attends to B cache rows per query, 16 sinks and 64 recent rows included; the 48 DeltaNet layers are unchanged. Exact top-k picks rows by the true attention scores, Quest by page bounds, StreamingLLM keeps the sinks and the latest rows. Mean KLD over 5 natural questions per length (code, prose, agent), each dense answer teacher-forced; BF16 on an H200. ${M.sparse.q8 ? 'Dashed: a q8_0 KV cache measured in this same test (run 2), about the bf16 floor; UD-Q6_K and IQ4_XS weights as measured in llama.cpp on other text.' : 'Dashed: yardsticks measured in llama.cpp on other text.'} Needle probes stayed identical under exact selection at every budget.</p>
         <div class="filters"><div class="seg" id="spL">${M.sparse.lengths.map((L, i) => `<button data-l="${L}" class="${i === M.sparse.lengths.length - 1 ? 'on' : ''}">${L / 1000}K</button>`).join('')}</div><select id="spK"><option value="all">all kinds</option><option value="code">code</option><option value="prose">prose</option><option value="agent">agent</option></select></div>
         <div class="legend">${M.sparse.series.map(x => `<span><i style="background:var(--s${x.c})"></i>${esc(x.name)}</span>`).join('')}</div><div id="d-sp"></div>
         <div class="foot"><a href="/doc/dense-moe-docs-sparse-attention">sparse_attention.md</a> · Source: <a href="/files/${esc(M.sparse.path)}">${esc(M.sparse.path.replace('dense-moe/', ''))}</a></div></div>
-      <div class="card" style="margin-top:16px"><h3>Sparse attention, one layer at a time (120K)</h3><p class="sub">KLD with only this layer at exact top-512 per query, the other 15 full; kind of text from the selector above. Each layer alone costs about what a q8_0 KV cache costs (${M.sparse.refs[0].y.toFixed(4)}) or more, and the costs add up: the 16 sum to ${M.sparse.layers.reduce((a, r) => a + r.by.all, 0).toFixed(4)}, against ${M.sparse.all512.toFixed(4)} with all 16 sparse at once. The early layers spread their attention the most and cost the least.</p>
-        <div id="d-spl"></div><div class="foot"><a href="/doc/dense-moe-docs-sparse-attention">sparse_attention.md</a></div></div>` : ''}
+      <div class="card" style="margin-top:16px"><h3>Sparse attention, one layer at a time (120K)</h3><p class="sub">KLD with only this layer at exact top-512 per query, the other 15 full; kind of text from the selector above. ${M.sparse.q8 ? (q => `Each layer alone costs ${fmt(Math.min(...M.sparse.layers.map(r => r.by.all)) / q, 0)}-${fmt(Math.max(...M.sparse.layers.map(r => r.by.all)) / q, 0)}x what a q8_0 KV cache costs in all 16 layers at once (${q.toFixed(4)}, measured the same way)`)(M.sparse.q8[String(M.sparse.lengths[M.sparse.lengths.length - 1])].all) : `Each layer alone costs about what a q8_0 KV cache costs (${M.sparse.refs[0].y.toFixed(4)}) or more`}, and the costs add up: the 16 sum to ${M.sparse.layers.reduce((a, r) => a + r.by.all, 0).toFixed(4)}, against ${M.sparse.all512.toFixed(4)} with all 16 sparse at once. The early layers spread their attention the most and cost the least.</p>
+        <div id="d-spl"></div><div class="foot"><a href="/doc/dense-moe-docs-sparse-attention">sparse_attention.md</a></div></div>
+      ${M.sparse.tail ? `<div class="card" style="margin-top:16px"><h3>Estimating the dropped tail: KLD against bytes read (Qwen3.8-27B)</h3><p class="sub">Run 2 keeps the top rows per KV head and estimates the rest of the attention instead of dropping it, then compares with q8_0 and q4_0 KV caches measured the same way. x: bytes one query reads per attention layer, as a share of an f16 cache. Exact top-k is taken as given, so its selector's cost is not counted; "q4_0 everywhere" ranks rows with a q4_0 copy of K, which is counted. Labels give the rows kept. Mean KLD over 5 natural questions per length; dashed: q8_0 KV. Tails from page sums stay at 3-4x q8_0 at 120K; only q4_0 with the top rows read exactly matches it.</p>
+        <div class="filters"><div class="seg" id="stL">${M.sparse.lengths.map((L, i) => `<button data-l="${L}" class="${i === M.sparse.lengths.length - 1 ? 'on' : ''}">${L / 1000}K</button>`).join('')}</div><select id="stK"><option value="all">all kinds</option><option value="code">code</option><option value="prose">prose</option><option value="agent">agent</option></select></div>
+        <div class="legend">${M.sparse.tail.series.map(x => `<span><i style="background:var(--${x.cls})"></i>${esc(x.name)}</span>`).join('')}</div><div id="d-st"></div>
+        <div class="foot"><a href="/doc/dense-moe-docs-sparse-attention">sparse_attention.md</a> · Source: <a href="/files/${esc(M.sparse.tail.path)}">${esc(M.sparse.tail.path.replace('dense-moe/', ''))}</a></div></div>` : ''}` : ''}
 
       <div class="section-h"><h2>Speed runs</h2><a href="/doc/dense-moe-docs-mtp-tuning">MTP tuning write-up →</a></div>
       <div class="card"><p class="sub">Each bar is one llama-server configuration: harmonic mean of decode tok/s over the prompts (6 domains unless the run says otherwise), temperature 0 unless marked. Faded: no drafter. Hover for per-domain speed and draft acceptance.</p>
@@ -1020,24 +1024,40 @@
 
     // sparse attention
     if (M.sparse) {
-      const S = M.sparse, q8 = S.refs[0].y;
+      // q8_0 KV: measured in the same harness (run 2) per length and kind when published, else llama.cpp's wikitext figure
+      const S = M.sparse, top = String(S.lengths[S.lengths.length - 1]);
+      const q8 = (L, k) => S.q8?.[L]?.[k] ?? S.refs[0].y;
       const drawSp = () => {
         const el = freshChart('#d-sp'), L = $('#spL .on').dataset.l, k = $('#spK').value;
         scatter(el, S.series.map(x => ({ name: x.name, cls: 's' + x.c, line: true, pts: x.pts.filter(p => p.by[L] && p.by[L][k] > 0).map(p => ({ x: p.b, y: p.by[L][k],
-          tip: tipRows(`${x.name}: ${fmtInt(p.b)} rows, ${L / 1000}K`, [['mean KLD', p.by[L][k].toFixed(4)], ['vs q8_0 KV', fmt(p.by[L][k] / q8, 1) + '×'], ['top-1 agreement', k === 'all' ? fmt(100 * p.top1[L], 1) + '%' : null],
+          tip: tipRows(`${x.name}: ${fmtInt(p.b)} rows, ${L / 1000}K`, [['mean KLD', p.by[L][k].toFixed(4)], ['vs q8_0 KV', fmt(p.by[L][k] / q8(L, k), 1) + '×'], ['top-1 agreement', k === 'all' ? fmt(100 * p.top1[L], 1) + '%' : null],
             ['attention mass kept', L == S.lengths[S.lengths.length - 1] && p.kept != null ? fmt(100 * p.kept, 0) + '%' : null], ['probe answers unchanged', p.probes[L] != null ? fmt(100 * p.probes[L], 0) + '%' : null]]) })) })),
           { xticks: [256, 512, 1024, 2048, 4096, 8192], xfmt: v => fmtInt(v), xlab: 'cache rows kept per query in each attention layer', ylab: 'mean KLD vs full attention (log)', ylog: true, h: 340,
-            hlines: [{ y: S.floor[L][k], label: 'bf16 floor' }, ...S.refs].filter(h => h.y > 0), title: 'Sparse attention KLD' });
+            hlines: (S.q8 ? [{ y: q8(L, k), label: 'q8_0 KV' }, ...S.refs.slice(1)] : [{ y: S.floor[L][k], label: 'bf16 floor' }, ...S.refs]).filter(h => h.y > 0), title: 'Sparse attention KLD' });
       };
       const drawSpl = () => {
         const el = freshChart('#d-spl'), k = $('#spK').value;
         hbar(el, S.layers.map(r => ({ label: 'layer ' + r.layer, value: r.by[k], text: r.by[k].toFixed(4),
-          tip: tipRows(`Layer ${r.layer} alone at top-512, 120K`, [['mean KLD', r.by[k].toFixed(4)], ['vs q8_0 KV', fmt(r.by[k] / q8, 1) + '×'], ['attention mass in its top 512', r.mass != null ? fmt(100 * r.mass, 1) + '%' : null],
+          tip: tipRows(`Layer ${r.layer} alone at top-512, 120K`, [['mean KLD', r.by[k].toFixed(4)], ['vs q8_0 KV', fmt(r.by[k] / q8(top, k), 1) + '×'], ['attention mass in its top 512', r.mass != null ? fmt(100 * r.mass, 1) + '%' : null],
             ['KLD per unit of dropped mass', r.mass != null && k === 'all' ? (r.by[k] / (1 - r.mass)).toFixed(4) : null]]) })), { labW: 80, rowH: 19, dec: 4, tickFmt: v => v ? v.toFixed(4) : '0' });
       };
       $$('#spL button').forEach(b => b.onclick = () => { $$('#spL button').forEach(x => x.classList.toggle('on', x === b)); drawSp(); });
       $('#spK').onchange = () => { drawSp(); drawSpl(); };
       drawSp(); drawSpl();
+      if (S.tail) {
+        const drawSt = () => {
+          const el = freshChart('#d-st'), L = $('#stL .on').dataset.l, k = $('#stK').value, qq = S.q8?.[L]?.[k];
+          scatter(el, S.tail.series.map(x => ({ name: x.name, cls: x.cls, line: x.line, pts: x.pts.filter(p => p.by[L] && p.by[L][k] > 0 && p.read[L] != null).map(p => ({ x: p.read[L], y: p.by[L][k], label: p.label, lpos: p.lpos,
+            tip: tipRows(`${x.name}${p.b ? `, ${fmtInt(p.b)} rows` : ` (${p.label})`}, ${L / 1000}K`, [['mean KLD', p.by[L][k].toFixed(5)], ['vs q8_0 KV', qq ? fmt(p.by[L][k] / qq, 1) + '×' : null],
+              ['bytes read, share of f16', fmt(100 * p.read[L], 1) + '%'], ['selector', p.sel], ['top-1 agreement', k === 'all' && p.top1[L] != null ? fmt(100 * p.top1[L], 1) + '%' : null],
+              ['tail mass, estimated / true', p.ratio[L] != null ? fmt(p.ratio[L], 2) : null], ['probe answers unchanged', p.probes[L] != null ? fmt(100 * p.probes[L], 0) + '%' : null]]) })) })),
+            { xticks: [0.01, 0.02, 0.05, 0.1, 0.2, 0.5], xfmt: v => fmt(100 * v, 0) + '%', xlab: 'bytes one query reads per attention layer, share of an f16 cache (log)', ylab: 'mean KLD vs full attention (log)', ylog: true, h: 360,
+              hlines: qq ? [{ y: qq, label: '' }] : [], title: 'Tail estimates: KLD against bytes read' });
+        };
+        $$('#stL button').forEach(b => b.onclick = () => { $$('#stL button').forEach(x => x.classList.toggle('on', x === b)); drawSt(); });
+        $('#stK').onchange = drawSt;
+        drawSt();
+      }
     }
 
     // speed runs
