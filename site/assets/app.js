@@ -920,6 +920,11 @@
         <div class="legend">${M.chaintune.series.map((c, i) => `<span><i style="background:var(--s${i + 1})"></i>${esc(c.name)}</span>`).join('')}</div><div id="d-ct"></div>
         <div class="foot"><a href="/doc/dense-moe-docs-mtp-chaintune">mtp_chaintune.md</a> · Source: <a href="/files/${esc(M.chaintune.path)}">${esc(M.chaintune.path.replace('dense-moe/', ''))}</a></div></div>` : ''}
 
+      ${M.tree ? `<div class="card" style="margin-top:16px"><h3>Draft trees vs the chain: predicted decode speed of the 27B</h3><p class="sub">Best chain and best tree from the MTP head for each kind of text (depth 1-6, up to 32 nodes). Accepted tokens are exact, from 126,338 held-out answer positions; step time = measured verify time for 1 + nodes tokens at 2K context + ${M.tree.t_draft} ms per draft level. Upper bound for trees: no tree mask or per-node DeltaNet state counted.</p>
+        <div class="filters"><select id="trs">${M.tree.setups.map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join('')}</select></div>
+        <div class="legend"><span><i style="background:var(--s1)"></i>best chain</span><span><i style="background:var(--s2)"></i>best tree</span></div><div id="d-tree"></div>
+        <div class="foot"><a href="/doc/dense-moe-docs-mtp-tree">mtp_tree.md</a> · Source: <a href="/files/${esc(M.tree.path)}">${esc(M.tree.path.replace('dense-moe/', ''))}</a></div></div>` : ''}
+
       <div class="section-h"><h2>Speed runs</h2><a href="/doc/dense-moe-docs-mtp-tuning">MTP tuning write-up →</a></div>
       <div class="card"><p class="sub">Each bar is one llama-server configuration: harmonic mean of decode tok/s over the prompts (6 domains unless the run says otherwise), temperature 0 unless marked. Faded: no drafter. Hover for per-domain speed and draft acceptance.</p>
         <div class="filters"><select id="rs">${runs.map((r, i) => `<option value="${i}">${esc(r.title)} · ${esc(r.card)} (${r.configs.length})</option>`).join('')}</select><input type="search" id="rq" placeholder="Filter configs (e.g. dflash, IQ4_XS, n=3)…"><span class="count" id="rc"></span></div>
@@ -985,6 +990,19 @@
           { xlin: true, xfmt: v => Number.isInteger(v) ? String(v) : '', xlab: 'draft position', ylab: 'expected acceptance %', ymin: Math.floor(Math.min(...M.chaintune.series.flatMap(c => c.by[k])) * 10) * 10 - 5, ymax: 100, h: 320, title: 'MTP chain-tune' });
       };
       $('#ctk').onchange = drawCt; drawCt();
+    }
+
+    // draft trees
+    if (M.tree) {
+      const drawTree = () => {
+        const el = freshChart('#d-tree'), su = M.tree.setups[+$('#trs').value];
+        hbar(el, su.kinds.flatMap(k => [
+          { label: k.kind === 'all' ? 'all six kinds' : k.kind, value: k.best_chain.tok_s, text: fmt(k.best_chain.tok_s, 1),
+            tip: tipRows(`${k.kind}: best chain`, [['predicted', fmt(k.best_chain.tok_s, 1) + ' tok/s'], ['depth', k.best_chain.depth], ['tokens per step', fmt(k.best_chain.tok_step, 2)], ['step', fmt(k.best_chain.ms, 1) + ' ms']]) },
+          { label: '', value: k.best_tree.tok_s, cls: 'alt', text: `${fmt(k.best_tree.tok_s, 1)} (${k.gain >= 0 ? '+' : ''}${fmt(100 * k.gain, 1)}%)`,
+            tip: tipRows(`${k.kind}: best tree`, [['predicted', fmt(k.best_tree.tok_s, 1) + ' tok/s'], ['depth', k.best_tree.depth], ['nodes', k.best_tree.nodes], ['tokens per step', fmt(k.best_tree.tok_step, 2)], ['step', fmt(k.best_tree.ms, 1) + ' ms'], ['vs chain', (k.gain >= 0 ? '+' : '') + fmt(100 * k.gain, 1) + '%']]) }]), { labW: 130, rowH: 18 });
+      };
+      $('#trs').onchange = drawTree; drawTree();
     }
 
     // speed runs

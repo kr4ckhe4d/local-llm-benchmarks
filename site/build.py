@@ -62,7 +62,7 @@ PROJECTS = [
         "doc": lambda f: f.endswith(".md") and ("/" not in f or re.match(r"docs/[^/]+\.md$", f)),
         "raw": lambda f: not f.startswith(".ai/"),
         "order": _order(["README.md", "docs/conclusions.md", "docs/writeup.md", "docs/findings.md",
-                         "docs/research.md", "docs/request_subsets.md", "docs/mtp_chaintune.md", "docs/tensor_split.md", "docs/prior_work.md", "docs/fork_grid.md", "docs/depth.md", "docs/shortlist.md", "docs/lenient.md", "docs/fast27b.md", "docs/dflash.md", "docs/mtp_tuning.md",
+                         "docs/research.md", "docs/request_subsets.md", "docs/mtp_chaintune.md", "docs/mtp_tree.md", "docs/tensor_split.md", "docs/prior_work.md", "docs/fork_grid.md", "docs/depth.md", "docs/shortlist.md", "docs/lenient.md", "docs/fast27b.md", "docs/dflash.md", "docs/mtp_tuning.md",
                          "docs/offload.md", "docs/upstream_mmvq.md", "docs/phase3_research.md",
                          "docs/phase3_findings.md", "docs/architecture.md", "docs/environment.md",
                          "docs/roadmap.md", "requirements.md", "gpt-review.md"]),
@@ -581,6 +581,18 @@ def parse_densemoe(root):
         out["chaintune"] = {"path": "dense-moe/" + f, "kinds": kinds,
                             "series": [{"name": n, "by": {k: ev[k] for k in kinds}, "ce": ev.get("ce_all")}
                                        for n, ev in series]}
+    # draft trees vs the chain (docs/mtp_tree.md): predicted tok/s from exact offline acceptance + verify timings
+    f = "experiments/results/mtp_tree/speed.json"
+    pub = os.environ.get("SITE_PREVIEW") or subprocess.run(
+        ["git", "ls-files", "--error-unmatch", f], cwd=root, capture_output=True).returncode == 0
+    if (root / f).exists() and pub:
+        d = json.loads((root / f).read_text())
+        names = {"q8-2card-stock": "Q8_0, two cards, stock", "q8-2card-fork": "Q8_0, two cards, RDNA fork",
+                 "q6-r9700-stock": "UD-Q6_K_XL, R9700, stock", "q6-r9700-fork": "UD-Q6_K_XL, R9700, RDNA fork"}
+        order = ["chat", "instruction", "json", "code", "math", "agent", "all"]
+        out["tree"] = {"path": "dense-moe/" + f, "t_draft": d["t_draft_ms"], "setups": [
+            {"name": names.get(k, k), "kinds": [{"kind": kk, **v[kk]} for kk in order if kk in v]}
+            for k, v in d["setups"].items()]}
     # decode against context depth (benchmarks/depth_profile.py): mean of the tasks per config and depth
     f = "experiments/results/depth/depth.jsonl"
     published = os.environ.get("SITE_PREVIEW") or subprocess.run(
