@@ -62,7 +62,7 @@ PROJECTS = [
         "doc": lambda f: f.endswith(".md") and ("/" not in f or re.match(r"docs/[^/]+\.md$", f)),
         "raw": lambda f: not f.startswith(".ai/"),
         "order": _order(["README.md", "docs/conclusions.md", "docs/writeup.md", "docs/findings.md",
-                         "docs/research.md", "docs/request_subsets.md", "docs/mtp_chaintune.md", "docs/mtp_tree.md", "docs/tensor_split.md", "docs/prior_work.md", "docs/fork_grid.md", "docs/depth.md", "docs/shortlist.md", "docs/lenient.md", "docs/fast27b.md", "docs/dflash.md", "docs/mtp_tuning.md",
+                         "docs/research.md", "docs/request_subsets.md", "docs/mtp_chaintune.md", "docs/mtp_tree.md", "docs/sparse_attention.md", "docs/tensor_split.md", "docs/prior_work.md", "docs/fork_grid.md", "docs/depth.md", "docs/shortlist.md", "docs/lenient.md", "docs/fast27b.md", "docs/dflash.md", "docs/mtp_tuning.md",
                          "docs/offload.md", "docs/upstream_mmvq.md", "docs/phase3_research.md",
                          "docs/phase3_findings.md", "docs/architecture.md", "docs/environment.md",
                          "docs/roadmap.md", "requirements.md", "gpt-review.md"]),
@@ -593,6 +593,38 @@ def parse_densemoe(root):
         out["tree"] = {"path": "dense-moe/" + f, "t_draft": d["t_draft_ms"], "setups": [
             {"name": names.get(k, k), "kinds": [{"kind": kk, **v[kk]} for kk in order if kk in v]}
             for k, v in d["setups"].items()]}
+    # sparse attention at long context (docs/sparse_attention.md): KLD against full attention by cache rows
+    # kept per query, per length and kind of text, for exact top-k, Quest and StreamingLLM; per-layer sweep at 120K
+    f = "experiments/results/longctx_sparse/summary.json"
+    pub = os.environ.get("SITE_PREVIEW") or subprocess.run(
+        ["git", "ls-files", "--error-unmatch", f], cwd=root, capture_output=True).returncode == 0
+    if (root / f).exists() and pub:
+        d = json.loads((root / f).read_text())
+        nat, top = d["natural"], str(max(d["lengths"]))
+        by = lambda v: {"all": v["kld"], **v["by_kind"]}
+        fams = [("oracle-layer", "exact top-k, one set per layer", 1), ("oracle-group", "exact top-k, one set per KV head", 3),
+                ("quest16-layer", "Quest, 16-key pages", 2), ("stream", "StreamingLLM", 4)]
+        series = []
+        for key, name, c in fams:
+            pts = []
+            for cfg in d["configs"]:
+                m = re.fullmatch(re.escape(key) + r"-(\d+)", cfg)
+                if m:
+                    pts.append({"b": int(m.group(1)), "by": {L: by(v) for L, v in nat[cfg].items()},
+                                "top1": {L: v["top1"] for L, v in nat[cfg].items()},
+                                "kept": d["kept"].get(cfg, {}).get("mass"),
+                                "probes": {L: v["all"] for L, v in d["probes"]["identical"].get(cfg, {}).items()}})
+            series.append({"name": name, "c": c, "pts": sorted(pts, key=lambda p: p["b"])})
+        prof = d["profile"].get(top, {})
+        out["sparse"] = {
+            "path": "dense-moe/" + f, "lengths": d["lengths"], "series": series,
+            "floor": {L: by(v) for L, v in nat["sdpa"].items()},
+            # yardsticks measured in llama.cpp on wikitext: local-llm-benchmarks turboquant.md (KV) and README (weights)
+            "refs": [{"y": 0.000744, "label": "q8_0 KV"}, {"y": 0.0020, "label": "UD-Q6_K"},
+                     {"y": 0.0179, "label": "IQ4_XS"}],
+            "layers": [{"layer": int(li), "by": by(v), "mass": prof.get(li, {}).get("top_layer_512")}
+                       for li, v in sorted(d["layers"].items(), key=lambda kv: int(kv[0]))],
+            "all512": nat["oracle-layer-512"][top]["kld"]}
     # decode against context depth (benchmarks/depth_profile.py): mean of the tasks per config and depth
     f = "experiments/results/depth/depth.jsonl"
     published = os.environ.get("SITE_PREVIEW") or subprocess.run(

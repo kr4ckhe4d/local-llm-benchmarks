@@ -665,17 +665,23 @@
     const draw = () => {
       const W = Math.max(300, el.clientWidth || 600), H = o.h || 320, L = 46, R = 70, T = 12, B = 34;
       const pts = series.flatMap(s => s.pts);
-      const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
-      const lx0 = Math.floor(Math.log10(Math.min(...xs))), lx1 = Math.ceil(Math.log10(Math.max(...xs)));
+      const xs = pts.map(p => p.x), ys = pts.map(p => p.y).concat((o.hlines || []).map(h => h.y));
+      // o.xticks: log x spanning those ticks; o.ylog: log y; o.hlines: dashed reference lines [{y, label}]
+      const lx0 = o.xticks ? Math.log10(Math.min(...xs, ...o.xticks)) - 0.06 : Math.floor(Math.log10(Math.min(...xs)));
+      const lx1 = o.xticks ? Math.log10(Math.max(...xs, ...o.xticks)) + 0.06 : Math.ceil(Math.log10(Math.max(...xs)));
       const y1 = (o.ymax ?? Math.max(...ys) * 1.12), y0 = o.ymin ?? 0;
+      const ly0 = Math.log10(Math.min(...ys)) - 0.1, ly1 = Math.log10(Math.max(...ys)) + 0.1;
       const xmax = o.xlin ? Math.max(...xs) * 1.04 : 0;
       const sx = v => o.xlin ? L + v / xmax * (W - L - R) : L + (Math.log10(v) - lx0) / (lx1 - lx0) * (W - L - R);
-      const sy = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+      const sy = o.ylog ? v => T + (1 - (Math.log10(v) - ly0) / (ly1 - ly0)) * (H - T - B) : v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
       let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(o.title || 'scatter')}">`;
       if (o.xlin) { const xst = niceStep(xmax); for (let v = 0; v <= xmax; v += xst) { const x = sx(v); s += `<line class="gl" x1="${x}" x2="${x}" y1="${T}" y2="${H - B}"/><text class="tick" x="${x}" y="${H - B + 16}" text-anchor="middle">${o.xfmt ? o.xfmt(v) : fmtInt(v)}</text>`; } }
+      else if (o.xticks) for (const t of o.xticks) { const x = sx(t); s += `<line class="gl" x1="${x}" x2="${x}" y1="${T}" y2="${H - B}"/><text class="tick" x="${x}" y="${H - B + 16}" text-anchor="middle">${o.xfmt ? o.xfmt(t) : fmtInt(t)}</text>`; }
       else for (let e = lx0; e <= lx1; e++) { const x = sx(10 ** e); s += `<line class="gl" x1="${x}" x2="${x}" y1="${T}" y2="${H - B}"/><text class="tick" x="${x}" y="${H - B + 16}" text-anchor="middle">${10 ** e >= 1 ? 10 ** e : (10 ** e).toFixed(-e)}</text>`; }
-      const st = niceStep(y1 - y0);
-      for (let v = Math.ceil(y0 / st) * st; v <= y1; v += st) { const y = sy(v); s += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text class="tick" x="${L - 6}" y="${y + 4}" text-anchor="end">${fmtInt(v)}</text>`; }
+      if (o.ylog) for (let e = Math.ceil(ly0); e <= Math.floor(ly1); e++) { const y = sy(10 ** e); s += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text class="tick" x="${L - 6}" y="${y + 4}" text-anchor="end">${10 ** e >= 1 ? 10 ** e : (10 ** e).toFixed(-e)}</text>`; }
+      else { const st = niceStep(y1 - y0);
+        for (let v = Math.ceil(y0 / st) * st; v <= y1; v += st) { const y = sy(v); s += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text class="tick" x="${L - 6}" y="${y + 4}" text-anchor="end">${fmtInt(v)}</text>`; } }
+      for (const h of o.hlines || []) { const y = sy(h.y); s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5 4"/><text class="tick" x="${W - R + 5}" y="${y + 4}">${esc(h.label)}</text>`; }
       s += `<text class="tick" x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">${esc(o.xlab || '')}</text>`;
       s += `<text class="tick" transform="translate(12 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle">${esc(o.ylab || '')}</text>`;
       series.forEach((se, si) => {
@@ -925,6 +931,13 @@
         <div class="legend"><span><i style="background:var(--s1)"></i>best chain</span><span><i style="background:var(--s2)"></i>best tree</span></div><div id="d-tree"></div>
         <div class="foot"><a href="/doc/dense-moe-docs-mtp-tree">mtp_tree.md</a> · Source: <a href="/files/${esc(M.tree.path)}">${esc(M.tree.path.replace('dense-moe/', ''))}</a></div></div>` : ''}
 
+      ${M.sparse ? `<div class="card" style="margin-top:16px"><h3>Sparse attention at long context: Qwen3.8-27B, KLD against full attention</h3><p class="sub">Each of the 16 attention layers attends to B cache rows per query, 16 sinks and 64 recent rows included; the 48 DeltaNet layers are unchanged. Exact top-k picks rows by the true attention scores, Quest by page bounds, StreamingLLM keeps the sinks and the latest rows. Mean KLD over 5 natural questions per length (code, prose, agent), each dense answer teacher-forced; BF16 on an H200. Dashed: yardsticks measured in llama.cpp on other text. Needle probes stayed identical under exact selection at every budget.</p>
+        <div class="filters"><div class="seg" id="spL">${M.sparse.lengths.map((L, i) => `<button data-l="${L}" class="${i === M.sparse.lengths.length - 1 ? 'on' : ''}">${L / 1000}K</button>`).join('')}</div><select id="spK"><option value="all">all kinds</option><option value="code">code</option><option value="prose">prose</option><option value="agent">agent</option></select></div>
+        <div class="legend">${M.sparse.series.map(x => `<span><i style="background:var(--s${x.c})"></i>${esc(x.name)}</span>`).join('')}</div><div id="d-sp"></div>
+        <div class="foot"><a href="/doc/dense-moe-docs-sparse-attention">sparse_attention.md</a> · Source: <a href="/files/${esc(M.sparse.path)}">${esc(M.sparse.path.replace('dense-moe/', ''))}</a></div></div>
+      <div class="card" style="margin-top:16px"><h3>Sparse attention, one layer at a time (120K)</h3><p class="sub">KLD with only this layer at exact top-512 per query, the other 15 full; kind of text from the selector above. Each layer alone costs about what a q8_0 KV cache costs (${M.sparse.refs[0].y.toFixed(4)}) or more, and the costs add up: the 16 sum to ${M.sparse.layers.reduce((a, r) => a + r.by.all, 0).toFixed(4)}, against ${M.sparse.all512.toFixed(4)} with all 16 sparse at once. The early layers spread their attention the most and cost the least.</p>
+        <div id="d-spl"></div><div class="foot"><a href="/doc/dense-moe-docs-sparse-attention">sparse_attention.md</a></div></div>` : ''}
+
       <div class="section-h"><h2>Speed runs</h2><a href="/doc/dense-moe-docs-mtp-tuning">MTP tuning write-up →</a></div>
       <div class="card"><p class="sub">Each bar is one llama-server configuration: harmonic mean of decode tok/s over the prompts (6 domains unless the run says otherwise), temperature 0 unless marked. Faded: no drafter. Hover for per-domain speed and draft acceptance.</p>
         <div class="filters"><select id="rs">${runs.map((r, i) => `<option value="${i}">${esc(r.title)} · ${esc(r.card)} (${r.configs.length})</option>`).join('')}</select><input type="search" id="rq" placeholder="Filter configs (e.g. dflash, IQ4_XS, n=3)…"><span class="count" id="rc"></span></div>
@@ -1003,6 +1016,28 @@
             tip: tipRows(`${k.kind}: best tree`, [['predicted', fmt(k.best_tree.tok_s, 1) + ' tok/s'], ['depth', k.best_tree.depth], ['nodes', k.best_tree.nodes], ['tokens per step', fmt(k.best_tree.tok_step, 2)], ['step', fmt(k.best_tree.ms, 1) + ' ms'], ['vs chain', (k.gain >= 0 ? '+' : '') + fmt(100 * k.gain, 1) + '%']]) }]), { labW: 130, rowH: 18 });
       };
       $('#trs').onchange = drawTree; drawTree();
+    }
+
+    // sparse attention
+    if (M.sparse) {
+      const S = M.sparse, q8 = S.refs[0].y;
+      const drawSp = () => {
+        const el = freshChart('#d-sp'), L = $('#spL .on').dataset.l, k = $('#spK').value;
+        scatter(el, S.series.map(x => ({ name: x.name, cls: 's' + x.c, line: true, pts: x.pts.filter(p => p.by[L] && p.by[L][k] > 0).map(p => ({ x: p.b, y: p.by[L][k],
+          tip: tipRows(`${x.name}: ${fmtInt(p.b)} rows, ${L / 1000}K`, [['mean KLD', p.by[L][k].toFixed(4)], ['vs q8_0 KV', fmt(p.by[L][k] / q8, 1) + '×'], ['top-1 agreement', k === 'all' ? fmt(100 * p.top1[L], 1) + '%' : null],
+            ['attention mass kept', L == S.lengths[S.lengths.length - 1] && p.kept != null ? fmt(100 * p.kept, 0) + '%' : null], ['probe answers unchanged', p.probes[L] != null ? fmt(100 * p.probes[L], 0) + '%' : null]]) })) })),
+          { xticks: [256, 512, 1024, 2048, 4096, 8192], xfmt: v => fmtInt(v), xlab: 'cache rows kept per query in each attention layer', ylab: 'mean KLD vs full attention (log)', ylog: true, h: 340,
+            hlines: [{ y: S.floor[L][k], label: 'bf16 floor' }, ...S.refs].filter(h => h.y > 0), title: 'Sparse attention KLD' });
+      };
+      const drawSpl = () => {
+        const el = freshChart('#d-spl'), k = $('#spK').value;
+        hbar(el, S.layers.map(r => ({ label: 'layer ' + r.layer, value: r.by[k], text: r.by[k].toFixed(4),
+          tip: tipRows(`Layer ${r.layer} alone at top-512, 120K`, [['mean KLD', r.by[k].toFixed(4)], ['vs q8_0 KV', fmt(r.by[k] / q8, 1) + '×'], ['attention mass in its top 512', r.mass != null ? fmt(100 * r.mass, 1) + '%' : null],
+            ['KLD per unit of dropped mass', r.mass != null && k === 'all' ? (r.by[k] / (1 - r.mass)).toFixed(4) : null]]) })), { labW: 80, rowH: 19, dec: 4, tickFmt: v => v ? v.toFixed(4) : '0' });
+      };
+      $$('#spL button').forEach(b => b.onclick = () => { $$('#spL button').forEach(x => x.classList.toggle('on', x === b)); drawSp(); });
+      $('#spK').onchange = () => { drawSp(); drawSpl(); };
+      drawSp(); drawSpl();
     }
 
     // speed runs
