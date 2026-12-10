@@ -132,9 +132,14 @@ reads, so prefill there doubles. Three things limit it:
 - **RAM is the price.** The overflow goes to a pinned host pool (`host-pool-mib`, split evenly between the ranks);
   6.5 GiB is about the smallest that loads at 128K. That is 7.4 GiB more locked RAM than the one-card config, still
   far from running out. This is what the router serves now (`tp: 2`, `host-pool-mib: 6656`).
-- **The n-gram table cannot move to VRAM**, whole or in part. The lookup has host kernels only in Radiance 2.8
-  (`ngram-placement: vram` is refused for every model), and under tensor parallelism every card would need the whole
-  19 GiB table: rows are found by a hash of the token context, so there is no shard to give each card.
+- **The n-gram table does not move to VRAM as Radiance 2.8 stands.** A device kernel for the lookup exists (it is
+  what reads the pinned copy in `ram` placement), but `vram` placement wants the whole 19 GiB on every card, and the
+  9070 XT has no room. The R9700 has ~17 GiB idle under `tp: 2`, so a split (most of the table in the R9700's VRAM,
+  the rest in pinned RAM) is possible but needs engine changes; research on the fork's
+  [ngram-split branch](https://github.com/kr4ckhe4d/radiance/blob/ngram-split/docs/NGRAM-SPLIT.md). That research
+  also found the disk-read slowness is the SATA SSD (24K random reads/s against 392K on the NVMe), and that the
+  lookups have no small hot set worth caching in VRAM. (An earlier version of this page said the lookup had host
+  kernels only; that was Radiance's fixed error text, not the code.)
 
 ## Quality
 
