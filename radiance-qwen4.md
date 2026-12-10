@@ -97,4 +97,5 @@ the two cannot be compared. Radiance's replies in the run (saved in the JSON) re
 ## Trade-offs
 
 No GGUF: every model needs a `.rad` build, and neither the fork's work nor the GGUF library carries over. It is a
-one-person project, runs as a separate engine beside the router, and on this PC uses most of the RAM.
+one-person project and runs as a separate engine (the router reaches it through a shim). On this PC the
+n-gram table must be read from disk to leave RAM free, which makes long prompts several times slower.
