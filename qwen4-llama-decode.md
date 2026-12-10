@@ -1671,3 +1671,62 @@ Each of these triggers more checks only if it trips:
 | upstream touched `ggml-cuda/` or the ggml headers | the CUDA compile |
 | a new test fails | upstream's own suite |
 | launch counts or throughput move | the llama-bench A/B and the MTP preset |
+
+### 2026-12-08: rebased onto upstream aa16847d7; upstream's allocator change unfused three kernels, fixed forward
+
+The fork was synced to upstream `aa16847d7`, 27 commits on. All three branches rebased without conflicts. The quick
+check ([`rebase-check.sh`](benchmarks/qwen4-decode/rebase-check.sh)) then tripped on launch counts
+([`rebase-aa16847-norevert/`](benchmarks/qwen4-decode/rebase-aa16847-norevert/)):
+
+* test-backend-ops: 23,661/23,662, the one failure on the known list;
+* KLD against the build before the rebase (`aeae5dd73`): 0.000000 at `-ub 1` and `-ub 3`, top token 100% the same;
+* launches: a 1-token pass 1,010 -> 1,100 a step, a 3-token pass 939 -> 1,059, GPU time 8.30 -> 8.40 ms a token.
+
+A per-kernel diff ([`kernels-old.log`](benchmarks/qwen4-decode/rebase-aa16847-norevert/kernels-old.log),
+[`kernels-new.log`](benchmarks/qwen4-decode/rebase-aa16847-norevert/kernels-new.log)) shows three fusions no longer
+firing; the same output, so speed only:
+
+| fusion | layers | now runs as |
+|---|---:|---|
+| `qwen4_gdn_out_gate` (step 9) | 30 GDN | sigmoid + rms_norm + quantize |
+| `qwen4_attn_gate` (step 19) | 10 attention | sigmoid + quantize |
+| `rms_norm_mul_rope` (upstream's, the indexer Q) | 10 attention | rms_norm + rope + cpy |
+
+**Cause:** upstream `866dc60a3` (ggml-alloc: reuse view parents in place) revived a dead branch of the allocator, so
+an op reading a reshaped parent is now computed in place on it. A temporary debug print showed every refused case is
+an exact alias: the fused output has the same pointer, size and row stride as one input (`attn_output-N` for the GDN
+gate, `attn_pregate-N` for the attention gate, the reshaped indexer Q for the norm+rope). The matchers refuse any
+overlap: `ggml_cuda_check_fusion_memory_ranges` for upstream's rms_norm+mul+rope, `ggml_cuda_ranges_overlap` for ours.
+Upstream's own CUDA fusion is affected too; the commit only updated the Metal fusion baseline.
+
+A local revert of `866dc60a3` restored everything ([`rebase-aa16847-revert/`](benchmarks/qwen4-decode/rebase-aa16847-revert/))
+but was replaced by a fix that keeps upstream's change. All three kernels read each element before writing the same
+element (the norm kernels sum the row first), so an exact alias is safe and a partial overlap is not:
+
+* `3c56c7b4b` (upstream-ready): `ggml_cuda_is_exact_alias()` (same data, type, shape, and strides on dims > 1);
+  `ggml_cuda_check_fusion_memory_ranges` takes one input that may alias the destination exactly, as it already lets
+  top-k MoE logits alias; the rms_norm+mul+rope path passes the norm's input.
+* `eb30917a3` (fork): `gdn_out` and `attn_gate` accept an exact alias of x/z and a/g. `QWEN4_ATTN_GATE` gained in-place
+  test cases, which run the fused kernel in place. In-place cases for the other two were not added: they need the
+  intermediate nodes to be views, which `ggml_node_has_n_uses` never fuses, so `test-backend-ops` cannot build the
+  allocator's aliasing (`test-fusion` could, but CUDA does not export its fusion-debug API).
+
+With the fix ([`rebase-aa16847-fix/`](benchmarks/qwen4-decode/rebase-aa16847-fix/)), `router` / `qwen4-decode` at
+`eb30917a3`:
+
+* launches identical to the build before the rebase at 1 and 3 tokens (50,477 and 46,950 dispatches over 50 passes),
+  GPU time 8.28 against 8.31 ms;
+* test-backend-ops 23,679/23,680 (the known MUL_MAT f16 `n=2105344` case); KLD 0.000000 at `-ub 1` and `-ub 3`;
+* router: `thinking-check.py` all rows as expected, 139.7 tok/s through :8090 (139.2 before the rebase).
+
+**On upstream alone** (branch `cuda-fusion-exact-alias`, `d267d6ff6` = `3c56c7b4b` on `aa16847d7`, pushed to the fork,
+no PR opened), Qwen4 Q6 on the R9700: 2,434 -> 2,424 dispatches a 1-token pass and 2,611 -> 2,601 a 3-token pass,
+the indexer Q's rms_norm + rope fused again (10 `rms_norm_mul_rope_f32<64>` a pass); `RMS_NORM_MUL_ROPE` 445/445
+([`pr-branch-*.log`](benchmarks/qwen4-decode/rebase-aa16847-fix/)).
+
+`inkling2-strata-ideas` (`9ae74289d`) still carries the revert: its own fusions have 15 overlap checks that were not
+traced on an Inkling model. Its suite passes 23,459/23,460 (the known case).
+
+Upstream also changed `ggml-cuda/fattn.cu` and `fattn-common.cuh` (`9b2d8001a`, sparse decode for a q8_0 K/V cache);
+that path is NVIDIA-only (Turing tensor cores) and leaves the RDNA4 sparse path of step 17 untouched. No CUDA compile
+was run this time. Backups: `*-pre-rebase-20261208` branches, the old binaries in `~/llama-bins/aeae5dd73`.
