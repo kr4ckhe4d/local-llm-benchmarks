@@ -144,6 +144,12 @@ def main():
         log(f"could not find the model key '{mid}' in {a.model}")
         return 1
     mounts = {str(Path(mcfg["model"]).parent): "ro"}
+    # ngram-placement disk=DIR / ram=DIR: the table's own file lives in DIR (filled on the first start)
+    ng = str(mcfg.get("ngram-placement", ""))
+    if ng.startswith(("disk=", "ram=")):
+        d = ng.split("=", 1)[1]
+        Path(d).mkdir(parents=True, exist_ok=True)
+        mounts[d] = "rw"
     if mcfg.get("checkpoint-dir"):
         Path(mcfg["checkpoint-dir"]).mkdir(parents=True, exist_ok=True)
         mounts[mcfg["checkpoint-dir"]] = "rw"

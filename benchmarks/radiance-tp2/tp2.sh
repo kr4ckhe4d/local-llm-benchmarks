@@ -2,13 +2,14 @@
 # Radiance IQ6R on one R9700 (tp 1) against both cards (tp 2: RX 9070 XT = ROCm device 0 = rank 0, R9700 = device 1
 # = rank 1), the router's served config otherwise (128K bf16 KV, n-gram table read from disk, vision encoder in RAM,
 # MTP up to 6 adaptive). Arms: "name gpus tp expert-split [key=value,...]" lines in ARMS (default below); the
-# optional last field adds model keys (e.g. host-pool-mib=4096). For each: start, record
+# optional last field adds or replaces model keys (e.g. host-pool-mib=4096, ngram-placement=disk=$NGDIR, which
+# holds a copy of only the n-gram table: Radiance fills it from the container on the first start). For each: start, record
 # what Radiance placed on each card, run engine-bench (decode, prefill + depth at 8K/32K, 1/2/4 streams), stop.
 # TESTS and DEPTHS override the engine-bench tests (default decode,prefill,depth,conc) and depths (8192,32768).
 # Stops the router first, restarts it on exit. MemAvailable watchdog: kills the container under 3 GiB.
 set -u
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/radiance-tp2; O=${OUT:-$D/run-$(date +%Y%m%d-%H%M)}; mkdir -p $O
-RAD=$HOME/radiance-models/iq6r; CK=$HOME/radiance-models/checkpoints; PORT=8060; NAME=radiance-tp2
+RAD=$HOME/radiance-models/iq6r; CK=$HOME/radiance-models/checkpoints; NGDIR=${NGDIR:-/mnt/fast/radiance-ngram}; PORT=8060; NAME=radiance-tp2
 ARMS=${ARMS:-"tp1 1 1 -
 tp2-even 0,1 2 -
 tp2-96-160 0,1 2 96,160
@@ -49,7 +50,7 @@ YAML
   echo "== $name (gpus $gpus, tp $tp, split $split, ${extra:-no extra keys}) $(date -u +%T)"
   docker run -d --name $NAME --network host --init --ulimit memlock=-1 --device /dev/kfd --device /dev/dri \
     --security-opt seccomp=unconfined --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
-    -e ROCR_VISIBLE_DEVICES=$gpus -v $RAD:$RAD:ro -v $CK:$CK -v $y:/etc/radiance/radiance.yaml:ro \
+    -e ROCR_VISIBLE_DEVICES=$gpus -v $RAD:$RAD:ro -v $CK:$CK -v $NGDIR:$NGDIR -v $y:/etc/radiance/radiance.yaml:ro \
     stilldeadcode/radiance:latest --config /etc/radiance/radiance.yaml >/dev/null
   ok=0; t0=$(date +%s); for i in $(seq 900); do
     curl -sf -m2 http://127.0.0.1:$PORT/v1/models >/dev/null && { ok=1; break; }
