@@ -101,6 +101,20 @@ Tensor parallel over the R9700 and the RX 9070 XT (`tp: 2`, ROCm devices 0 and 1
 | locked RAM | 2.0 GiB | 9.4 GiB | 7.8 GiB |
 | RAM available while loaded | 23.4 GiB | 15.6 GiB | 17.2 GiB |
 
+Near the full context (2026-12-10, [run-20261210-1825-long/](benchmarks/radiance-tp2/run-20261210-1825-long/)):
+
+| | R9700 alone | both cards, 128K, 6.5 GiB host pool |
+|---|---|---|
+| prefill ~60K | 2,111 tok/s (29 s) | 1,277 tok/s (46 s, first prompt after load) |
+| prefill ~118K | 1,602 tok/s (74 s) | 1,634 tok/s (72 s) |
+| decode at ~60K | 181.2 | 224.5 |
+| decode at ~118K | 205.0 | 253.8 |
+
+Decode does not fall with depth: 30 of the 40 layers are linear attention with a fixed-size state, and the other 10 (plus the MTP head)
+read a bf16 KV cache that stays on the card. The single reply per point moves with how well MTP drafts that stretch
+of text, which is why ~118K reads faster than ~30K. Reading the prompt is where long context costs: about 75 s for
+118K tokens on either setup, mostly the n-gram table's rows coming off the SATA SSD.
+
 Both cards decode about a third faster and hold up better at depth; at 30K the two ranks share the table's disk
 reads, so prefill there doubles. Three things limit it:
 

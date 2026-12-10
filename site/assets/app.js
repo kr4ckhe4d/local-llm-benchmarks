@@ -521,7 +521,7 @@
       const kib = n => n >= 1000 ? `~${Math.round(n / 1000)}K` : `${n}`;
       const grp = (title, pick) => e.arms.map((a, i) => { const p = pick(a); return { label: i === 0 ? title : '', value: p?.v ?? null, cls: COLCLS[i], href: fileHref(a.path),
         tip: tipRows(`${a.label} · ${title}`, [['tok/s', p ? fmt(p.v, p.v >= 1000 ? 0 : 1) : '—'], ['tokens', p?.n != null ? fmtInt(p.n) : null], ['engine', a.engine]]) }; });
-      const tg = [grp('decode, short prompt', a => ({ v: a.decode }))];
+      const tg = e.arms[0].decode != null ? [grp('decode, short prompt', a => ({ v: a.decode }))] : [];
       e.arms[0].depth.forEach((d, k) => tg.push(grp(`decode at ${kib(d.tokens)}`, a => a.depth[k] && { v: a.depth[k].tps, n: a.depth[k].tokens })));
       e.arms[0].conc.forEach((c, k) => tg.push(grp(`${c.streams} stream${c.streams > 1 ? 's' : ''}, total`, a => a.conc[k] && { v: a.conc[k].tps })));
       hbar($(`#c-eng-tg-${j}`), tg.flat(), { title: 'generation tok/s', dec: 1, rowH: 18, labW: 170 });

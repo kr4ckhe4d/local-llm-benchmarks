@@ -1325,7 +1325,14 @@ def main():
          "first prompt after a load reads more rows from disk.",
          [(("run-20261210-1810/tp1.json",), "R9700 alone (2.0 GiB locked RAM)", "radiance"),
           (("run-20261210-1816-pool2/tp2-pool6.5g.json",), "both cards, 128K (9.4 GiB locked)", "radiance"),
-          (("run-20261210-1816-pool2/tp2-64k-pool5g.json",), "both cards, 64K (7.8 GiB locked)", "radiance")])]
+          (("run-20261210-1816-pool2/tp2-64k-pool5g.json",), "both cards, 64K (7.8 GiB locked)", "radiance")]),
+        ("benchmarks/radiance-tp2", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4.md",
+         "Radiance near full 128K context",
+         "The same two configs with ~60K and ~118K wikitext prompts (prefill: one output token; decode: one reply of "
+         "up to 256 tokens after a prompt of that length). One reply per point, so decode moves with how well MTP "
+         "drafts that text; prefill moves with how warm the table's row cache is.",
+         [(("run-20261210-1825-long/tp1.json",), "R9700 alone", "radiance"),
+          (("run-20261210-1825-long/tp2-pool6.5g.json",), "both cards, 6.5 GiB host pool", "radiance")])]
     measurements["engines"] = []
     for run, model, doc, title, note, arm_defs in OTHER_ENGINE_RUNS:
         arms = []
@@ -1336,10 +1343,10 @@ def main():
             js = [json.loads((ROOT / p).read_text()) for p in paths]
             one, conc = js[0], js[-1]
             arms.append({"label": label, "engine": engine, "path": paths[0],
-                         "decode": round(one["decode"]["tps"], 1),
+                         "decode": round(one["decode"]["tps"], 1) if "decode" in one else None,
                          "depth": [{"tokens": r["prompt_tokens"], "tps": round(r["decode_tps"], 1)} for r in one["depth"]],
                          "prefill": [{"tokens": r["prompt_tokens"], "tps": round(r["prefill_tps"])} for r in one["prefill"]],
-                         "conc": [{"streams": c["streams"], "tps": round(c["aggregate_tps"], 1)} for c in conc["conc"]]})
+                         "conc": [{"streams": c["streams"], "tps": round(c["aggregate_tps"], 1)} for c in conc.get("conc", [])]})
         else:
             measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "title": title,
                                             "note": note, "arms": arms})

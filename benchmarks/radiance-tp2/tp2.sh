@@ -4,6 +4,7 @@
 # MTP up to 6 adaptive). Arms: "name gpus tp expert-split [key=value,...]" lines in ARMS (default below); the
 # optional last field adds model keys (e.g. host-pool-mib=4096). For each: start, record
 # what Radiance placed on each card, run engine-bench (decode, prefill + depth at 8K/32K, 1/2/4 streams), stop.
+# TESTS and DEPTHS override the engine-bench tests (default decode,prefill,depth,conc) and depths (8192,32768).
 # Stops the router first, restarts it on exit. MemAvailable watchdog: kills the container under 3 GiB.
 set -u
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/radiance-tp2; O=${OUT:-$D/run-$(date +%Y%m%d-%H%M)}; mkdir -p $O
@@ -57,7 +58,7 @@ YAML
   docker logs $NAME > $O/server-$name.log 2>&1
   if (( ok )); then
     python3 $REPO/benchmarks/radiance-q6/engine-bench.py --host http://127.0.0.1:$PORT --model qwen4-iq6r \
-      --tests decode,prefill,depth,conc --runs 1 --depths 8192,32768 --json $O/$name.json 2>&1 | grep -E "^(==|prefill|depth|conc)"
+      --tests ${TESTS:-decode,prefill,depth,conc} --runs 1 --depths ${DEPTHS:-8192,32768} --json $O/$name.json 2>&1 | grep -E "^(==|prefill|depth|conc)"
     docker logs $NAME > $O/server-$name.log 2>&1
   else grep -E "^E" $O/server-$name.log | head -5 | cut -c1-300; fi
   docker rm -f $NAME >/dev/null 2>&1; sleep 2
