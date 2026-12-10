@@ -17,6 +17,8 @@ not name its cause.
 > **2026-12-05:** the default is now **`qwen4-35B-A3B-q6-vision-128k`** (see [Choosing a model](#choosing-a-model));
 > most presets named in this file have since been removed.
 >
+> **2026-12-11:** the llama.cpp Qwen4 GGUF presets are gone; the default is now **`qwen4-35B-A3B-radiance-iq6r`** (the same model on the Radiance engine, both cards, ~316 tok/s; [radiance-qwen4.md](radiance-qwen4.md)). The old Qwen4 preset names route to it. Its agent-eval score was not re-run; against BF16 it matches the GGUF it replaces.
+>
 > The original findings were verified 2026-08-23/24 against llama.cpp `b10463`
 > (`7c35571e5`) on one 16 GB card, from Claude Code 2.1.231 (Linux) and 2.1.241
 > (macOS, over the LAN). Sections still describing that state say so.
@@ -459,12 +461,13 @@ Claude Code is an agentic loop. It rewards reliable tool calls and
 instruction-following more than raw speed, and since every preset now passes,
 the choice is about quality per second.
 
-**Since 2026-12-05 the default is `qwen4-35B-A3B-q6-vision-128k`.** The table lists what the router serves
-now; the history below it explains how the earlier defaults were chosen.
+**Since 2026-12-11 the default is `qwen4-35B-A3B-radiance-iq6r`** (before that `qwen4-35B-A3B-q6-vision-128k`, the same
+model as a GGUF, now removed; its old names route to Radiance). The table lists what the router serves now; the history
+below it explains how the earlier defaults were chosen. The Qwen4 row's agent-eval score is the GGUF's.
 
 | Preset | agent-eval ([agent-eval.md](agent-eval.md)) | Generation | Use it for |
 |---|---|---|---|
-| **`qwen4-35B-A3B-q6-vision-128k`** (default), `-256k` | **50/63, 0 false claims** | 106 tok/s, 71 at 124K | Everything: best agent score here, fastest, reads screenshots |
+| **`qwen4-35B-A3B-radiance-iq6r`** (default; was `qwen4-35B-A3B-q6-vision-128k`) | **50/63, 0 false claims** (GGUF) | ~316 tok/s, 128K max | Everything: best agent score here, fastest, reads screenshots |
 | `inkling-2-mini-q8-128k`, `-32k` | 47/63, 0 false claims | 63 tok/s (R9700 alone) | A second opinion; twice Qwen4's time per task, and it always thinks briefly |
 | `qwen3.8-27B-q8-128k`, `-32k` | 42/63 (as UD-Q6_K, removed) | 50 tok/s | Dense Qwen3.8 at near-lossless Q8_0 |
 | `huihui-qwen3.8-27B-abliterated-q6-128k`, `-32k`, `-256k` | 42/63, 6 false claims | ~55 tok/s | Prompts the stock model refuses |

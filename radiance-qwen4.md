@@ -63,7 +63,14 @@ the IQ6R's speed and quality ([8-bit](#8-bit-iq8r-runs-on-both-cards-no-better-t
 
 ## In the router
 
-Since 2026-12-10 the router serves it as `qwen4-35B-A3B-radiance-iq6r`. A LOCAL option on the fork's `router`
+Since 2026-12-10 the router serves it as `qwen4-35B-A3B-radiance-iq6r`. Since 2026-12-11 it is the only Qwen4 preset
+and the launchers' default: the llama.cpp UD-Q6_K_XL and Q8_0 files and their presets were deleted (the IQ6R, IQ8R and
+GGUFs all scored the same against BF16, [8-bit](#8-bit-iq8r-runs-on-both-cards-no-better-than-the-iq6r-here)). It
+answers to the old preset names (`qwen4-35B-A3B-q6-vision-128k`, `-256k`, `qwen4-128k`, ...) through the preset's
+`alias` and the yaml's `aliases:`, both needed because the router forwards the name as sent. With no thinking setting
+in a request it thinks briefly; `reasoning_effort: none` or `enable_thinking: false` turns it off. A default of
+`reasoning_effort: off` in the yaml cannot be set: Radiance checks it against `enable_thinking=true` at startup and
+refuses. A LOCAL option on the fork's `router`
 branch, `router-exec` ([patch](patches/llama-router-exec.patch)), makes the router start
 [radiance/radiance-child.py](radiance/radiance-child.py) for that preset instead of llama-server. The shim runs the
 container from [radiance/qwen4-35B-A3B-iq6r.yaml](radiance/qwen4-35B-A3B-iq6r.yaml) and speaks the router's child
