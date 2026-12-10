@@ -11,7 +11,13 @@
 # KLD_REF=ref.json scores each arm with ../chat-kld.py (top-20, teacher-forced) instead of the speed tests.
 set -u
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/radiance-tp2; O=${OUT:-$D/run-$(date +%Y%m%d-%H%M)}; mkdir -p $O
-RAD=$HOME/radiance-models/iq6r; CK=$HOME/radiance-models/checkpoints; NGDIR=${NGDIR:-/mnt/fast/radiance-ngram}; PORT=8060; NAME=radiance-tp2
+RAD=${RAD:-$HOME/radiance-models/iq6r}; RADF=${RADF:-qwen4-35b-a3b-iq6r-mtp-ple8.rad}; CK=$HOME/radiance-models/checkpoints; NGDIR=${NGDIR:-/mnt/fast/radiance-ngram}; PORT=8060; NAME=radiance-tp2
+# RAD/RADF pick another container (default the IQ6R); DRAFT replaces the drafter lines (default: MTP up to 6, adaptive depth).
+DRAFT=${DRAFT:-"    num-speculative-tokens: 6
+    draft-window: fixed
+    draft-depth: adaptive
+    draft-depth-load: on
+    draft-coupling: on"}
 ARMS=${ARMS:-"tp1 1 1 -
 tp2-even 0,1 2 -
 tp2-96-160 0,1 2 96,160
@@ -31,7 +37,7 @@ server: {host: 127.0.0.1, port: $PORT}
 memory: {gpu-headroom-mib: 512}
 models:
   qwen4-iq6r:
-    model: $RAD/qwen4-35b-a3b-iq6r-mtp-ple8.rad
+    model: $RAD/$RADF
     tp: $tp
     ngram-placement: disk
     vision-tower-placement: ram
@@ -40,11 +46,7 @@ models:
     max-model-len: 131072
     prefix-cache-mib: 0
     checkpoint-dir: $CK
-    num-speculative-tokens: 6
-    draft-window: fixed
-    draft-depth: adaptive
-    draft-depth-load: on
-    draft-coupling: on
+$DRAFT
 YAML
   [[ $split != - ]] && echo "    expert-split: \"$split\"" >> $y
   for kv in ${extra//,/ }; do k=${kv%%=*}; v=${kv#*=}

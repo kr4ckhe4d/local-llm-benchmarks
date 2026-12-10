@@ -200,6 +200,47 @@ Q6 GGUF's (same quantiser family, same kernels), so it flatters the llama.cpp fi
 The model card's own figure (Radiance 2.6, 223 documents, against BF16): mean KL 0.1593, top-1 91.0%, against
 0.1518 for Unsloth's UD-Q8_K_XL scored the same way, a similar small gap.
 
+## 8-bit (IQ8R): fast, but its output is broken
+
+2026-12-11. StillDeadcode's [qwen4-35b-a3b-iq8r-rtn](https://huggingface.co/StillDeadcode/qwen4-35b-a3b-iq8r-rtn) is the
+only ~8-bit Qwen4 `.rad`: every linear and expert as rotated int8 (RTN, data-free) with the RadixArk DFlash2 drafter.
+It is 54.2 GiB, of which 19.1 GiB is the same n-gram table as the IQ6R's. Its card asks for 2.5.0+ on two R9700s.
+Scripts and output are in [benchmarks/radiance-iq8r](benchmarks/radiance-iq8r/).
+
+**It runs on both cards here.** The router's config (128K, bf16 KV, vision in RAM) with DFlash2 up to 7 on an adaptive
+window:
+
+- **Host pool:** 11 GiB of pinned host pool, because tp 2 sizes both ranks to the 16 GB card. 8 and 10 GiB are refused
+  at startup; each extra GiB of pool frees about half a GiB on each card.
+- **RAM:** 13.9 GiB locked, against 9.4 for the IQ6R, which leaves ~10 GiB available.
+- **The n-gram table on the NVMe costs no extra space.** Radiance names its table copy from the container's path, size
+  and mtime. The IQ8R's table is byte-for-byte the IQ6R's (a full `cmp`, the same bf16 scale 0.008728), so its copy is a
+  hard link to the existing one.
+
+| both cards, 128K | IQ8R, table on SATA | IQ8R, table on NVMe | IQ6R, table on NVMe (router) |
+|---|---:|---:|---:|
+| decode (tok/s) | 285.9 | 349.0 | 315.7 |
+| prefill ~8K / ~30K | 1,845 / 1,763 | 5,473 / 5,998 | 8,251 / 9,452 |
+| 1 / 2 / 4 streams, total | 244 / 325 / 501 | 242 / 394 / 637 | 311 / 546 / 620 |
+
+**But about 1 position in 18 returns a flat distribution, so the output is broken.** Against the BF16 reference
+the IQ8R scored mean KLD 0.80 (median 0.0015, 87.4% same top token).
+
+- **What the bad positions return:** 252 of 4,533 return all 20 alternatives at -12.42 = ln(1/vocabulary), so the
+  logits are NaN or all equal, and greedy decoding emits token 0, "!".
+- **In greedy chat** 351 of 4,460 generated tokens were "!" (the BF16 reference's answers: 2): "Ada Lovelace
+  (1815-1852) was! She is! She is widely! She is!...". It strikes after common words (is, was, have, are) and
+  the next position recovers.
+- **What it is not:**
+  - not the drafter (identical with drafting off);
+  - not tensor parallelism (the same positions fail on the R9700 alone);
+  - not the prefix cache (a cold request fails the same);
+  - not the n-gram table (identical to the IQ6R's, which has none);
+  - not a recent regression (Radiance 2.5.0 fails the same positions);
+  - not a stored NaN (all 21,682 float planes in the file are finite).
+- **What it probably is:** an overflow at run time in this file's int8 path on gfx1201. Not usable until it is fixed
+  upstream; the speed figures above are for broken output.
+
 ## Trade-offs
 
 No GGUF: every model needs a `.rad` build, and neither the fork's work nor the GGUF library carries over. It is a
