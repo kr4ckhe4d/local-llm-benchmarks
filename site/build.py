@@ -386,6 +386,7 @@ CHAT_KLD_MODELS = {
     "qwen4-UD-Q6_K_XL": "qwen4-35B-A3B-UD-Q6_K_XL",
     "qwen4-UD-IQ4_XS": "qwen4-35B-A3B-UD-IQ4_XS",
     "qwen4-radiance-IQ6R": "qwen4-35B-A3B-radiance-IQ6R",
+    "qwen4-radiance-IQ8R": "qwen4-35B-A3B-radiance-IQ8R",
     "inkling-UD-Q8_K_XL": "inkling-2-mini-UD-Q8_K_XL",
     "inkling-radiance-IQ4R-V4": "inkling-2-mini-radiance-IQ4R-V4",
 }
@@ -1350,6 +1351,14 @@ def main():
           (("run-20261210-1903-nvme/tp1-nvme.json",), "R9700 alone, NVMe", "radiance"),
           (("run-20261210-1816-pool2/tp2-pool6.5g.json",), "both cards, SATA", "radiance"),
           (("run-20261210-1903-nvme/tp2-nvme.json",), "both cards, NVMe (router)", "radiance")]),
+        ("benchmarks", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4.md",
+         "Radiance on both cards: IQ8R against IQ6R",
+         "The router's config on both cards (tensor parallel, 128K, bf16 KV, n-gram table on the NVMe), greedy, thinking "
+         "off. IQ8R: StillDeadcode's all-int8 build with DFlash2 up to 7, 11 GiB pinned host pool (13.9 GiB locked). "
+         "IQ6R: MTP up to 6, 6.5 GiB pool (9.4 GiB locked). Against BF16 both sit at the reference's floor (KLD 0.0265 "
+         "vs 0.0280).",
+         [(("radiance-tp2/run-20261210-1903-nvme/tp2-nvme.json",), "IQ6R, both cards (router)", "radiance"),
+          (("radiance-iq8r/run-20261211-0516-nvme/tp2-nvme-warm.json",), "IQ8R, both cards", "radiance")]),
         ("benchmarks/inkling-radiance/run-20261210-2153", "inkling-2-mini-UD-Q8_K_XL", "radiance-inkling.md",
          "Radiance (IQ4R-V4) against llama.cpp (UD-Q8_K_XL)",
          "128K context, greedy, reasoning_effort 0, timed from the client. Not the same weights: Radiance serves "

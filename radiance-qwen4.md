@@ -58,8 +58,8 @@ failed by 0.2 GiB on the 30 GB PC until its host prefix cache was set to 0 (`pre
 about 5 GB while it served. The same IQ6R with a BF16 n-gram table (38 GiB) cannot run here at all, and a prefix
 cache for agent sessions has no room.
 
-An 8-bit build (IQ8R, 54 GiB) puts about 35 GiB on the GPU, more than the R9700's 32 GB; it would need tensor
-parallel across the R9700 and the 16 GB RX 9070 XT, which was not tried (the 6-bit build across both cards is below).
+An 8-bit build (IQ8R, 54 GiB) puts about 35 GiB on the GPU, more than the R9700's 32 GB. Across both cards it runs, at
+the IQ6R's speed and quality ([8-bit](#8-bit-iq8r-runs-on-both-cards-no-better-than-the-iq6r-here)).
 
 ## In the router
 
@@ -200,7 +200,7 @@ Q6 GGUF's (same quantiser family, same kernels), so it flatters the llama.cpp fi
 The model card's own figure (Radiance 2.6, 223 documents, against BF16): mean KL 0.1593, top-1 91.0%, against
 0.1518 for Unsloth's UD-Q8_K_XL scored the same way, a similar small gap.
 
-## 8-bit (IQ8R): fast, but its output is broken
+## 8-bit (IQ8R): runs on both cards, no better than the IQ6R here
 
 2026-12-11. StillDeadcode's [qwen4-35b-a3b-iq8r-rtn](https://huggingface.co/StillDeadcode/qwen4-35b-a3b-iq8r-rtn) is the
 only ~8-bit Qwen4 `.rad`: every linear and expert as rotated int8 (RTN, data-free) with the RadixArk DFlash2 drafter.
@@ -215,31 +215,33 @@ window:
 - **RAM:** 13.9 GiB locked, against 9.4 for the IQ6R, which leaves ~10 GiB available.
 - **The n-gram table on the NVMe costs no extra space.** Radiance names its table copy from the container's path, size
   and mtime. The IQ8R's table is byte-for-byte the IQ6R's (a full `cmp`, the same bf16 scale 0.008728), so its copy is a
-  hard link to the existing one.
+  hard link to the existing one, renamed whenever the `.rad` is replaced (`tabid.py` prints the name).
 
-| both cards, 128K | IQ8R, table on SATA | IQ8R, table on NVMe | IQ6R, table on NVMe (router) |
-|---|---:|---:|---:|
-| decode (tok/s) | 285.9 | 349.0 | 315.7 |
-| prefill ~8K / ~30K | 1,845 / 1,763 | 5,473 / 5,998 | 8,251 / 9,452 |
-| 1 / 2 / 4 streams, total | 244 / 325 / 501 | 242 / 394 / 637 | 311 / 546 / 620 |
+| both cards, 128K, table on NVMe | IQ8R | IQ6R (router) |
+|---|---:|---:|
+| decode (tok/s) | 309.1 | 315.7 |
+| prefill ~8K / ~30K | 5,492 / 6,053 | 8,251 / 9,452 |
+| 1 / 2 / 4 streams, total | 261 / 399 / 534 | 311 / 546 / 620 |
+| KLD against BF16 (top-20) | 0.0265 | 0.0280 |
+| same top token | 96.3% | 95.8% |
+| locked RAM | 13.9 GiB | 9.4 GiB |
 
-**But about 1 position in 18 returns a flat distribution, so the output is broken.** Against the BF16 reference
-the IQ8R scored mean KLD 0.80 (median 0.0015, 87.4% same top token).
+**It is not more accurate than the 6-bit builds on this test.** Against the BF16 chat reference ([Quality](#quality)) the
+IQ8R's KLD of 0.0265 sits with llama.cpp's Q8_0 (0.0238), UD-Q6_K_XL (0.0267) and the IQ6R (0.0280). The four are
+within about two standard errors of one another; the top-20 approximation and the CUDA reference set a floor that 8 bits
+does not get under. It is slower to prefill and costs 4.5 GiB more locked RAM, so the router stays on the IQ6R.
 
-- **What the bad positions return:** 252 of 4,533 return all 20 alternatives at -12.42 = ln(1/vocabulary), so the
-  logits are NaN or all equal, and greedy decoding emits token 0, "!".
-- **In greedy chat** 351 of 4,460 generated tokens were "!" (the BF16 reference's answers: 2): "Ada Lovelace
-  (1815-1852) was! She is! She is widely! She is!...". It strikes after common words (is, was, have, are) and
-  the next position recovers.
-- **What it is not:**
-  - not the drafter (identical with drafting off);
-  - not tensor parallelism (the same positions fail on the R9700 alone);
-  - not the prefix cache (a cold request fails the same);
-  - not the n-gram table (identical to the IQ6R's, which has none);
-  - not a recent regression (Radiance 2.5.0 fails the same positions);
-  - not a stored NaN (all 21,682 float planes in the file are finite).
-- **What it probably is:** an overflow at run time in this file's int8 path on gfx1201. Not usable until it is fixed
-  upstream; the speed figures above are for broken output.
+**The first download was corrupt, and that looked like an engine bug.** The first copy (2026-12-11 00:06) gave 252 of
+4,533 positions a flat distribution (KLD 0.80) and greedy answers like "She is! She is!" (351 of 4,460 tokens "!").
+It failed the same on one card, with the drafter off, cold and on Radiance 2.5.0. The cause was in the file:
+
+- Radiance's op oracle (`RADIANCE_OP_ORACLE=*`, every op also run on the CPU) agreed with every GPU kernel, but showed
+  the lm_head reading an all-zero row. The residual stream reached 3e33 after layer 18's MoE.
+- Layer 18's experts 36 and 37 had scales up to 5e29 where the rest are ~5e-5. A token routed to them blew up, and the
+  final norm then zeroed its hidden state. The earlier scan looked only for NaN/inf; `BIG=1 nanscan.py` finds these.
+- `sha256sum` did not match Hugging Face's (`34b96ad4...` against `0d1e5635...`). Exactly one 4 MiB block at offset
+  9,168 MiB differed; two downloads had been started into the same folder. A fresh download matched.
+- On the verified file the failing positions match BF16 and greedy answers hold one "!" in 4,429 tokens (the reference: 2).
 
 ## Trade-offs
 
