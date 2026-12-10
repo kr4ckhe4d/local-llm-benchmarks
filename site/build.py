@@ -386,6 +386,8 @@ CHAT_KLD_MODELS = {
     "qwen4-UD-Q6_K_XL": "qwen4-35B-A3B-UD-Q6_K_XL",
     "qwen4-UD-IQ4_XS": "qwen4-35B-A3B-UD-IQ4_XS",
     "qwen4-radiance-IQ6R": "qwen4-35B-A3B-radiance-IQ6R",
+    "inkling-UD-Q8_K_XL": "inkling-2-mini-UD-Q8_K_XL",
+    "inkling-radiance-IQ4R-V4": "inkling-2-mini-radiance-IQ4R-V4",
 }
 
 
@@ -1347,7 +1349,17 @@ def main():
          [(("run-20261210-1810/tp1.json",), "R9700 alone, SATA", "radiance"),
           (("run-20261210-1903-nvme/tp1-nvme.json",), "R9700 alone, NVMe", "radiance"),
           (("run-20261210-1816-pool2/tp2-pool6.5g.json",), "both cards, SATA", "radiance"),
-          (("run-20261210-1903-nvme/tp2-nvme.json",), "both cards, NVMe (router)", "radiance")])]
+          (("run-20261210-1903-nvme/tp2-nvme.json",), "both cards, NVMe (router)", "radiance")]),
+        ("benchmarks/inkling-radiance/run-20261210-2153", "inkling-2-mini-UD-Q8_K_XL", "radiance-inkling.md",
+         "Radiance (IQ4R-V4) against llama.cpp (UD-Q8_K_XL)",
+         "128K context, greedy, reasoning_effort 0, timed from the client. Not the same weights: Radiance serves "
+         "StillDeadcode's ~4-bit IQ4R-V4 (KLD 0.0072 against BF16, 97.5% same top token), llama.cpp the ~8-bit "
+         "UD-Q8_K_XL (0.0014, 98.9%). The int8 Radiance build does not load (its DSpark drafter is refused). "
+         "Radiance's drafter is DFlash2, up to 7 tokens on an adaptive window; llama.cpp has no Inkling drafter.",
+         [(("llama-np1.json", "llama-np4.json"), "llama.cpp router build, UD-Q8_K_XL, R9700", "llama.cpp"),
+          (("iq4-tp1-nd.json",), "Radiance 2.8, IQ4R-V4, R9700, no drafter", "radiance"),
+          (("iq4-tp1.json",), "Radiance 2.8, IQ4R-V4, R9700, DFlash2", "radiance"),
+          (("iq4-tp2.json",), "Radiance 2.8, IQ4R-V4, both cards, DFlash2", "radiance")])]
     measurements["engines"] = []
     for run, model, doc, title, note, arm_defs in OTHER_ENGINE_RUNS:
         arms = []

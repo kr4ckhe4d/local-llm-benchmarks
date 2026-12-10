@@ -30,7 +30,7 @@ IQ4_XS vs Q8_0, mean KLD 0.0182, top-1 94.07%) and compare.
 `run --ref` forces the test model along the reference's answer tokens.
 Nothing else may hold the GPUs; fit.sh's rule applies.
 
-Environment: EXTRA (more llama-server flags), K (alternatives a position, default 100; Radiance serves at most 20, so score every model
+Environment: EXTRA (more llama-server flags), TEMPLATE_KWARGS (chat template kwargs, JSON; default thinking off), K (alternatives a position, default 100; Radiance serves at most 20, so score every model
 of a comparison with K=20), PORT (default 8099). Model "external" scores a server already running on
 PORT (another engine with llama-server's /completion, e.g. Radiance); with --ref it takes the prompt
 tokens from the reference instead of /apply-template + /tokenize. FORCE_TEMP sets the forcing requests'
@@ -45,6 +45,7 @@ MODELS = os.environ.get("MODELS", "/home/nipuna/llama.cpp/models")
 PORT = int(os.environ.get("PORT", 8099))
 K = int(os.environ.get("K", 100))
 EXTERNAL = False
+TEMPLATE_KWARGS = os.environ.get("TEMPLATE_KWARGS", '{"enable_thinking": false}')  # Inkling: {"reasoning_effort": 0}
 N_ANSWER = int(os.environ.get("N_ANSWER", 160))
 FLAGS = os.environ.get("FLAGS", "-ngl 99 -np 1 -c 8192 -fa on --load-mode dio").split()  # --load-mode: this fork
 FLAGS += os.environ.get("EXTRA", "").split()  # model-specific llama-server flags, e.g. Qwen4's lazy Engram table
@@ -115,7 +116,7 @@ def start(model):
 
 def prompt_tokens(text):
     tpl = post("/apply-template", {"messages": [{"role": "user", "content": text}],
-                                   "chat_template_kwargs": {"enable_thinking": False}})["prompt"]
+                                   "chat_template_kwargs": json.loads(TEMPLATE_KWARGS)})["prompt"]
     return post("/tokenize", {"content": tpl, "add_special": True, "parse_special": True})["tokens"]
 
 

@@ -22,6 +22,7 @@ ap.add_argument("--depths", default="2048,8192,32768,65536")
 ap.add_argument("--conc", default="1,2,4")
 ap.add_argument("--text", default=str(pathlib.Path.home() / "llama.cpp/kld/wikitext-2-raw/wiki.test.raw"))
 ap.add_argument("--key", default="none")
+ap.add_argument("--kwargs", default='{"enable_thinking": false}', help="chat_template_kwargs as JSON (Inkling: {\"reasoning_effort\": 0})")
 ap.add_argument("--json")
 a = ap.parse_args()
 HERE = pathlib.Path(__file__).resolve().parent
@@ -33,7 +34,9 @@ def chat(text, max_tokens, temp=0.0):
     """One streamed request. Returns prompt/completion tokens, time to first token, decode rate."""
     body = {"model": a.model, "messages": [{"role": "user", "content": text}], "max_tokens": max_tokens,
             "temperature": temp, "top_p": 1.0, "seed": 0, "stream": True, "stream_options": {"include_usage": True},
-            "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none"}
+            "chat_template_kwargs": json.loads(a.kwargs)}
+    if "reasoning_effort" not in body["chat_template_kwargs"]:
+        body["reasoning_effort"] = "none"  # Qwen-style models; Inkling takes its effort from the kwargs
     req = urllib.request.Request(a.host + "/v1/chat/completions", json.dumps(body).encode(),
                                  {"Content-Type": "application/json", "Authorization": "Bearer " + a.key})
     t0 = time.perf_counter(); t_first = t_last = None; usage = {}; chunks = 0; text_out = []
