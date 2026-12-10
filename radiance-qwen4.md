@@ -67,14 +67,21 @@ branch, `router-exec` ([patch](patches/llama-router-exec.patch)), makes the rout
 [radiance/radiance-child.py](radiance/radiance-child.py) for that preset instead of llama-server. The shim runs the
 container from [radiance/qwen4-35B-A3B-iq6r.yaml](radiance/qwen4-35B-A3B-iq6r.yaml) and speaks the router's child
 protocol. On unload, a switch to another model, the idle timeout, a router stop or the shim being killed, the
-container is removed and the shim exits only once the R9700's VRAM (57 MiB) and the RAM are back, so the next model
-never starts beside it. Each path was tested; the memory came back within 0.3-2.1 s.
+container is removed and the shim exits only once the cards' VRAM and the RAM are back, so the next model never
+starts beside it. Each path was tested; the memory came back within 0.3-2.1 s on one card. Since the evening of
+2026-12-10 the preset runs on both cards (see "Both cards" below): the shim takes the cards from `tp` and waits for
+each to be free. Load, a reply, switches to and from the llama.cpp Q6 preset, unload and a SIGKILL of the shim were
+tested again: no overlap, and both cards back to idle (57 / 816 MiB) every time. With two cards Radiance 2.8 does
+not exit on SIGTERM (both ranks print their final stats, then it hangs), so the shim gives it 5 s before Docker
+kills it: an unload takes 5.5 s, the RAM comes back at once.
 
-The served config differs from the benchmark: 128K context (bf16 KV fits only with the vision encoder in host RAM),
+The served config differs from the benchmark: both cards (since the evening, below), 128K context (bf16 KV fits only with the vision encoder in host RAM),
 up to 6 MTP drafts, and the n-gram table read from the `.rad` file on demand (`ngram-placement: disk`) instead of a
 19 GiB pinned copy, so it cannot run the PC out of RAM:
 
-| | table pinned in RAM | table read from disk (served) |
+On the R9700 alone, before the switch to both cards:
+
+| | table pinned in RAM | table read from disk |
 |---|---|---|
 | RAM available while loaded | ~4.4 GiB | 23.2 GiB |
 | locked RAM | ~21 GiB | 2.0 GiB |
@@ -124,7 +131,7 @@ reads, so prefill there doubles. Three things limit it:
   and `expert-split: 64,192` / `96,160` changed nothing. Loaded, the R9700 uses 14.8 of its 32 GB.
 - **RAM is the price.** The overflow goes to a pinned host pool (`host-pool-mib`, split evenly between the ranks);
   6.5 GiB is about the smallest that loads at 128K. That is 7.4 GiB more locked RAM than the one-card config, still
-  far from running out.
+  far from running out. This is what the router serves now (`tp: 2`, `host-pool-mib: 6656`).
 - **The n-gram table cannot move to VRAM**, whole or in part. The lookup has host kernels only in Radiance 2.8
   (`ngram-placement: vram` is refused for every model), and under tensor parallelism every card would need the whole
   19 GiB table: rows are found by a hash of the token context, so there is no shard to give each card.

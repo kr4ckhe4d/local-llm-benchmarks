@@ -8,9 +8,12 @@ llama-server's arguments; it uses --model (a Radiance yaml, see qwen4-35B-A3B-iq
   stdin   cmd_router_to_child:exit, or EOF (the router went away)
 The router proxies requests to 127.0.0.1:<port>, which is where Radiance listens (host network).
 
+Cards: `tp: 1` runs on the R9700 (ROCm device 1), `tp: 2` on both cards (devices 0,1: the RX 9070 XT is rank 0);
+RADIANCE_GPUS overrides.
+
 Memory, both ways:
-- Before starting, wait until the R9700's VRAM is free and enough RAM is available (the router only starts a child
-  after the previous one exited, but the driver may still be releasing).
+- Before starting, wait until every card it uses is free and enough RAM is available (the router only starts a
+  child after the previous one exited, but the driver may still be releasing).
 - On exit (router unload, idle timeout, error, SIGTERM), stop and remove the container and wait until the VRAM and
   pinned RAM are back before exiting, so the router's next model starts on a free card.
 - A detached watchdog removes the container if this process dies without cleaning up (SIGKILL).
@@ -21,9 +24,12 @@ from pathlib import Path
 import yaml
 
 IMAGE = os.environ.get("RADIANCE_IMAGE", "stilldeadcode/radiance:latest")
-GPU = os.environ.get("RADIANCE_GPU", "1")          # ROCm device index of the R9700
-FREE_VRAM_MIB = 1024                                # the card counts as free below this
-NEED_RAM_GIB = 8                                    # locked: token embedding + vision encoder + pools ~2-3 GiB, plus Radiance's 4 GiB reserve (the n-gram table is read from disk)
+GPUS_FOR_TP = {1: "1", 2: "0,1"}                  # ROCm device indices: 1 = R9700, 0 = RX 9070 XT
+FREE_VRAM_MIB = {"0000:07:00.0": 1024,              # R9700: nothing else uses it
+                 "0000:03:00.0": 2048}              # RX 9070 XT: drives the display, ~0.8 GiB at idle
+# RAM to have available before starting: token embedding + vision encoder + staging ~2-3 GiB, Radiance's 4 GiB
+# reserve, and the pinned host pool (host-pool-mib, added in main); the n-gram table is read from disk
+NEED_RAM_GIB = 8
 LOAD_TIMEOUT = 900
 
 
@@ -35,17 +41,31 @@ def state(s):
     print("cmd_child_to_router:state:" + json.dumps({"state": s, "payload": {}}), flush=True)
 
 
-def r9700_vram_used_mib():
-    best = None
+def vram_used_mib():
+    """{PCI address: VRAM used in MiB} for the two serving cards."""
+    out = {}
     for d in Path("/sys/class/drm").glob("card*/device"):
-        try:
-            total = int((d / "mem_info_vram_total").read_text())
-            used = int((d / "mem_info_vram_used").read_text())
-        except (OSError, ValueError):
+        pci = d.resolve().name
+        if pci not in FREE_VRAM_MIB:
             continue
-        if best is None or total > best[0]:
-            best = (total, used)
-    return best[1] // 2**20 if best else 0
+        try:
+            out[pci] = int((d / "mem_info_vram_used").read_text()) // 2**20
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+CARDS = list(FREE_VRAM_MIB)   # narrowed in main to the cards this config uses
+
+
+def cards_free():
+    v = vram_used_mib()
+    return all(v.get(c, 0) < FREE_VRAM_MIB[c] for c in CARDS), v
+
+
+def vram_text(v=None):
+    v = v if v is not None else vram_used_mib()
+    return ", ".join(f"{c[5:7]}:00 {v.get(c, '?')} MiB" for c in CARDS)
 
 
 def mem_available_gib():
@@ -55,16 +75,15 @@ def mem_available_gib():
     return 0.0
 
 
-def wait_free(what, timeout):
+def wait_free(what, timeout, need_ram=0.0):
     t0 = time.time()
     while time.time() - t0 < timeout:
-        v, r = r9700_vram_used_mib(), mem_available_gib()
-        if v < FREE_VRAM_MIB and (what == "after" or r >= NEED_RAM_GIB):
-            log(f"{what}: R9700 VRAM used {v} MiB, RAM available {r:.1f} GiB ({time.time() - t0:.1f} s)")
+        (free, v), r = cards_free(), mem_available_gib()
+        if free and r >= need_ram:
+            log(f"{what}: VRAM used {vram_text(v)}, RAM available {r:.1f} GiB ({time.time() - t0:.1f} s)")
             return True
         time.sleep(0.25)
-    log(f"{what}: still R9700 VRAM used {r9700_vram_used_mib()} MiB, RAM available {mem_available_gib():.1f} GiB "
-        f"after {timeout} s")
+    log(f"{what}: still VRAM used {vram_text()}, RAM available {mem_available_gib():.1f} GiB after {timeout} s")
     return False
 
 
@@ -108,6 +127,14 @@ def main():
     text = Path(a.model).read_text()
     cfg = yaml.safe_load(text)
     (mid, mcfg), = cfg["models"].items()
+    global CARDS
+    tp = int(mcfg.get("tp", 1))
+    gpus = os.environ.get("RADIANCE_GPUS", GPUS_FOR_TP.get(tp, ""))
+    if len(gpus.split(",")) != tp:
+        log(f"tp {tp} needs {tp} cards; set RADIANCE_GPUS (have '{gpus}')")
+        return 1
+    CARDS = ["0000:07:00.0"] if gpus == "1" else list(FREE_VRAM_MIB)
+    need_ram = NEED_RAM_GIB + float(mcfg.get("host-pool-mib", 0)) / 1024
     text, n_server = re.subn(r"(?m)^server:.*$", f"server: {{host: 127.0.0.1, port: {a.port}}}", text)
     if not n_server:
         text = f"server: {{host: 127.0.0.1, port: {a.port}}}\n" + text
@@ -130,11 +157,11 @@ def main():
     if old:
         log(f"removing {len(old)} leftover container(s)")
         subprocess.run(["docker", "rm", "-f", *old], capture_output=True)
-    wait_free("before", 60)
+    wait_free("before", 60, need_ram)
 
     cmd = ["docker", "run", "-d", "--name", name, "--label", "radiance-router", "--network", "host", "--init",
            "--ulimit", "memlock=-1", "--device", "/dev/kfd", "--device", "/dev/dri", "--security-opt", "seccomp=unconfined",
-           "-e", f"ROCR_VISIBLE_DEVICES={GPU}", "-v", f"{cfg_file}:/etc/radiance/radiance.yaml:ro"]
+           "-e", f"ROCR_VISIBLE_DEVICES={gpus}", "-v", f"{cfg_file}:/etc/radiance/radiance.yaml:ro"]
     for g in ("render", "video"):
         try:
             import grp
@@ -166,8 +193,10 @@ def main():
         if stopping.is_set():
             return
         stopping.set()
-        log(f"stopping ({reason}): R9700 VRAM used {r9700_vram_used_mib()} MiB, RAM available {mem_available_gib():.1f} GiB")
-        subprocess.run(["docker", "stop", "-t", "20", name], capture_output=True)
+        log(f"stopping ({reason}): VRAM used {vram_text()}, RAM available {mem_available_gib():.1f} GiB")
+        # one card exits in ~1 s; with tp 2 Radiance 2.8 prints both ranks' final stats and then hangs until killed,
+        # so a short grace. A kill loses nothing: the driver frees VRAM and pinned RAM when the process dies.
+        subprocess.run(["docker", "stop", "-t", "5", name], capture_output=True)
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         logs.terminate()
         wait_free("after", 60)

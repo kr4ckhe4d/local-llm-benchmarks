@@ -1,11 +1,16 @@
 # Radiance config for the router preset qwen4-35B-A3B-radiance-iq6r (started by radiance-child.py).
-# RAM: the 19 GiB PLE n-gram table is read from the .rad on demand (ngram-placement: disk) through the page cache,
-# not pinned. Hot rows stay cached and the kernel can take the memory back, so loading this cannot run the 30 GB PC
-# out of RAM; what stays locked is the token embedding, the vision encoder and Radiance's pools (~2-3 GiB).
+# Cards: tp 2, tensor parallel over the RX 9070 XT (rank 0) and the R9700 (rank 1); radiance-child.py sets
+# ROCR_VISIBLE_DEVICES from tp (tp 1 = the R9700 alone). Qwen4 slices every expert evenly between the ranks
+# (expert-split does nothing for it), so the 16 GB card cannot hold its half: host-pool-mib keeps the rest in pinned
+# RAM. 6656 is about the smallest that starts at 128K. Measured (radiance-qwen4.md, "Both cards"): decode 253 vs
+# 190 tok/s on the R9700 alone, 254 vs 205 after a ~118K prompt; locked RAM 9.4 GiB vs 2.0.
+# RAM: the 19 GiB PLE n-gram table is read from the .rad on demand (ngram-placement: disk), with direct reads into
+# Radiance's own 80 MiB row cache, not pinned and not through the page cache, so loading this cannot run the 30 GB
+# PC out of RAM. Locked: the host pool, token embedding, vision encoder and staging, ~9.4 GiB. The cost is prefill:
+# missed rows come off the SATA SSD (~118K prompt in ~72 s).
 # radiance-child.py sets server host/port and renames the model to the preset name; the model path is on the host
-# and is mounted into the container. Sized for the R9700 alone (ROCm device 1) on this 30 GB PC:
-# - 128K with bf16 KV fits only with the vision encoder in host RAM and 512 MiB of VRAM headroom
-#   (768 MiB left the experts ~1 GiB short).
+# and is mounted into the container.
+# - 128K with bf16 KV: the vision encoder in host RAM and 512 MiB of VRAM headroom (needed on one card; kept for tp 2).
 # - prefix-cache-mib 0: no pinned host tier for the prefix cache, to keep locked RAM small. Prefix reuse inside VRAM
 #   still works.
 # - checkpoint-dir: Qwen4's linear-attention state snapshots go to a file on the SSD instead of pinned RAM; without
@@ -19,7 +24,8 @@ memory: {gpu-headroom-mib: 512}
 models:
   qwen4-iq6r:
     model: /home/nipuna/radiance-models/iq6r/qwen4-35b-a3b-iq6r-mtp-ple8.rad
-    tp: 1
+    tp: 2
+    host-pool-mib: 6656
     ngram-placement: disk
     vision-tower-placement: ram
     kv-cache-dtype: bf16
