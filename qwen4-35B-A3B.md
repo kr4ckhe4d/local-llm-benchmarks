@@ -212,9 +212,41 @@ timed out, 0/8). The agent eval is the better guide to how it codes in practice.
 Since 2026-12-05 it is the default model for `pi-local.sh`, `claude-local.sh`, `aider-local.sh` and the Qwen Code
 template.
 
+## Quality against BF16 (KLD, 2026-12-10)
+
+The BF16 weights (112.8 GB) do not fit this PC, so the reference logits were made on a rented H200 (141 GB, Modal
+free credit, **$1.33 in all**) and every quant was scored at home against them. Protocol as
+[`kld-test.sh`](benchmarks/kld-test.sh): wikitext-2 test, `-c 512`, 200 chunks (51,000 scored tokens). The H200 ran
+upstream llama.cpp `aa16847d7` (the commit under the router branch) built for CUDA; the scores ran on the router build
+with `GGML_CUDA_RDNA4_OFF=all`. Scripts and logs: [`benchmarks/qwen4-bf16-kld/`](benchmarks/qwen4-bf16-kld/).
+
+| Quant | Size | Mean KLD | 99th pct KLD | Same top token | PPL (BF16 7.4716) |
+|---|---|---|---|---|---|
+| Q8_0 | 57 GB | 0.0258 ± 0.0003 | 0.284 | 93.58 ± 0.11% | 7.4425 |
+| **UD-Q6_K_XL (served)** | 50 GB | **0.0276 ± 0.0004** | 0.291 | **93.27 ± 0.11%** | 7.4465 |
+| UD-IQ4_XS | 31 GB | 0.0612 ± 0.0007 | 0.689 | 90.05 ± 0.13% | 7.4975 |
+
+- **The served quant is nearly as close to BF16 as Q8_0**: 0.0276 against 0.0258, 0.3 points of top-token agreement.
+  Q8_0 costs 7 GB more VRAM for that. UD-IQ4_XS more than doubles the KLD. Unsloth publishes 0.0375 for UD-Q4_K_XL,
+  which falls between them.
+- **This model is far more sensitive to quantisation than Qwen3.8-27B.** Its Q8_0 sits 0.026 from BF16, where
+  Qwen3.8-27B's UD-Q6_K sat 0.002 (97.96% same top token). Every quant here, Q8_0 included, misses BF16's top token
+  about once in 15.
+- **Checked, not a backend artefact.** Q8_0 looked too far from BF16, so it was scored again on the H200 itself
+  against a fresh CUDA BF16 base in the same container: **0.02556, 93.71%**, the same as on the R9700s (0.02580,
+  93.58%). The ROCm build adds about 0.0002. The served build's own kernels (RDNA4 paths on) scored UD-Q6_K_XL
+  bit for bit the same as with them off: they change only the 1- and 3-token decode passes.
+- **The local Q8_0 is an older upload.** Its first shard no longer matches Hugging Face's sha256. The difference is
+  only in layer 40, the MTP head, which perplexity does not use (every layer-39 tensor hashes the same), so the scores
+  stand; MTP drafting with the newer file is untested.
+
+Loading: UD-IQ4_XS loads with the script's defaults. UD-Q6_K_XL with the default mmap load sat 29 minutes at 27 GB
+locked RSS (of 30) with both GPUs idle and was killed; it and Q8_0 load like the router preset (`-lm none -ot
+per_layer_token_embd=CPU --fit off`) in a memory-capped scope, 80 s each.
+
 ## Not done yet
 
-- KLD of UD-Q6_K_XL against BF16. Unsloth publishes 0.0375 for UD-Q4_K_XL; there is no number here for Q6.
+- MTP drafting with Unsloth's current Q8_0 / layer-40 files (the local Q8_0 predates the change).
 - Claude Code with it at length (the agent eval and the Pi demo cover tool calling).
 - Contexts past 256K.
 - The post-rebase checks on the other models (Inkling KLD and llama-bench, the Qwen3.8 thinking check).
