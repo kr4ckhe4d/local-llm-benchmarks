@@ -143,6 +143,10 @@ DEMOS = [
      "entry": ["index.html", "src/main.js"],
      "imports": {"three": "vendor/three/build/three.module.js", "three/addons/": "vendor/three/jsm/"},
      "stats": "benchmarks/pi-lanka-village/run-stats.json"},
+    {"id": "airport", "root": HOME / "code/pi-airport-diorama", "commit": "abe074c", "repo": "kr4ckhe4d/qwen4-35B-A3B-q6-airport-diorama",
+     "entry": ["index.html", "src/main.js"],
+     "imports": {"three": "vendor/three/build/three.module.js", "three/addons/": "vendor/three/examples/jsm/"},
+     "stats": "benchmarks/pi-airport-diorama/run-stats.json"},
 ]
 IMPORT_RE = re.compile(r"""(?:\bimport|\bexport)\s[^'"]*?\sfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)""")
 
@@ -830,6 +834,8 @@ PAGES = [
      "procedural hills to a lighthouse, unattended in 4.9 hours, checking its own screenshots. Run it in your browser."),
     ("/lanka-village", "Lanka Village demo", "Qwen4-35B-A3B and the Pi coding agent built a Sri Lankan dry-zone village, "
      "tank, dagoba and temple in Three.js, unattended in 5.3 hours. Run it in your browser."),
+    ("/airport", "Airport diorama demo", "Qwen4-35B-A3B and the Pi coding agent built a miniature airport on a floating "
+     "cutaway island in Three.js, with landings, takeoffs and a sunset/day toggle, unattended in 7 hours. Run it in your browser."),
     ("/projects", "Projects", "The research projects behind this site: local LLM benchmarks, dense-to-MoE "
      "conversion, Strata, strata-oss and PHOTON scout."),
 ]

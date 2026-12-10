@@ -51,7 +51,7 @@ server {
     location ~ \.(json|js|css|xml|txt|html)$ { add_header Cache-Control "no-cache"; }
     # app routes: a prebuilt page (dist/<route>/index.html) if build.py wrote one, else the
     # app shell; keep the prefixes in sync with ROUTE_KINDS in assets/app.js
-    location ~ ^/(doc|models|model|code|kld|strata|projects|densemoe|strata-oss|arc|pagoda|boids|coast-road|lanka-village|agent)(/|\$) {
+    location ~ ^/(doc|models|model|code|kld|strata|projects|densemoe|strata-oss|arc|pagoda|boids|coast-road|lanka-village|airport|agent)(/|\$) {
         add_header Cache-Control "no-cache";
         try_files \$uri/index.html /index.html;
     }
