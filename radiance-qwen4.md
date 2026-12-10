@@ -52,13 +52,40 @@ Radiance configs: [run-20261210-1637/](benchmarks/radiance-q6/run-20261210-1637/
 
 ## Limits on this PC
 
-Host RAM decides what runs. Radiance pins the 19.07 GiB n-gram table and keeps 4 GiB spare, so its first start
+Host RAM decides what runs with the table pinned (the router config reads it from disk instead, below). Radiance pins the 19.07 GiB n-gram table and keeps 4 GiB spare, so its first start
 failed by 0.2 GiB on the 30 GB PC until its host prefix cache was set to 0 (`prefix-cache-mib: 0`). Free RAM was
 about 5 GB while it served. The same IQ6R with a BF16 n-gram table (38 GiB) cannot run here at all, and a prefix
 cache for agent sessions has no room.
 
 An 8-bit build (IQ8R, 54 GiB) puts about 35 GiB on the GPU, more than the R9700's 32 GB; it would need tensor
 parallel across the R9700 and the 16 GB RX 9070 XT, which was not tried.
+
+## In the router
+
+Since 2026-12-10 the router serves it as `qwen4-35B-A3B-radiance-iq6r`. A LOCAL option on the fork's `router`
+branch, `router-exec` ([patch](patches/llama-router-exec.patch)), makes the router start
+[radiance/radiance-child.py](radiance/radiance-child.py) for that preset instead of llama-server. The shim runs the
+container from [radiance/qwen4-35B-A3B-iq6r.yaml](radiance/qwen4-35B-A3B-iq6r.yaml) and speaks the router's child
+protocol. On unload, a switch to another model, the idle timeout, a router stop or the shim being killed, the
+container is removed and the shim exits only once the R9700's VRAM (57 MiB) and the RAM are back, so the next model
+never starts beside it. Each path was tested; the memory came back within 0.3-2.1 s.
+
+The served config differs from the benchmark: 128K context (bf16 KV fits only with the vision encoder in host RAM),
+up to 6 MTP drafts, and the n-gram table read from the `.rad` file on demand (`ngram-placement: disk`) instead of a
+19 GiB pinned copy, so it cannot run the PC out of RAM:
+
+| | table pinned in RAM | table read from disk (served) |
+|---|---|---|
+| RAM available while loaded | ~4.4 GiB | 23.2 GiB |
+| locked RAM | ~21 GiB | 2.0 GiB |
+| load time | ~110 s | 58 s |
+| decode, short prompt | 220.9 tok/s | 190.1 tok/s |
+| prefill ~8K / ~30K | 8,513 / 8,227 tok/s | 1,647 / 876 tok/s |
+
+Radiance reads missed rows with direct reads that bypass the page cache, one per prompt token, and the file sits on a
+SATA SSD (`/`), so long prompts pay for it: a 30K prompt takes 34 s instead of 3.7 s. Copying the table to the NVMe
+(`disk=DIR`, a one-time 19 GiB write) should recover most of that; not tried, as it would leave the NVMe ~6 GB free.
+Measured through the router: [router-disk-ngram-20261210/](benchmarks/radiance-q6/router-disk-ngram-20261210/).
 
 ## Quality
 
