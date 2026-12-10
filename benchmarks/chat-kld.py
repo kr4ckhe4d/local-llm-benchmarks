@@ -29,15 +29,25 @@ IQ4_XS vs Q8_0, mean KLD 0.0182, top-1 94.07%) and compare.
 `run` without --ref makes a reference (generates the answers, then forces).
 `run --ref` forces the test model along the reference's answer tokens.
 Nothing else may hold the GPUs; fit.sh's rule applies.
+
+Environment: EXTRA (more llama-server flags), K (alternatives a position, default 100; Radiance serves at most 20, so score every model
+of a comparison with K=20), PORT (default 8099). Model "external" scores a server already running on
+PORT (another engine with llama-server's /completion, e.g. Radiance); with --ref it takes the prompt
+tokens from the reference instead of /apply-template + /tokenize. FORCE_TEMP sets the forcing requests'
+temperature (default -1, llama-server's raw softmax; Radiance wants 0 and reports the raw distribution's logprobs
+either way). BIN, MODELS, FLAGS and LOGDIR override the llama-server binary, model directory, flags and log
+directory (e.g. upstream llama-server on a rented GPU).
 """
 import json, math, os, subprocess, sys, time, urllib.request
 
-BIN = "/home/nipuna/llama.cpp/build/bin/llama-server"
-MODELS = "/home/nipuna/llama.cpp/models"
-PORT = 8099
-K = 100
+BIN = os.environ.get("BIN", "/home/nipuna/llama.cpp/build/bin/llama-server")
+MODELS = os.environ.get("MODELS", "/home/nipuna/llama.cpp/models")
+PORT = int(os.environ.get("PORT", 8099))
+K = int(os.environ.get("K", 100))
+EXTERNAL = False
 N_ANSWER = int(os.environ.get("N_ANSWER", 160))
-FLAGS = ["-ngl", "99", "-np", "1", "-c", "8192", "-fa", "on", "--load-mode", "dio"]
+FLAGS = os.environ.get("FLAGS", "-ngl 99 -np 1 -c 8192 -fa on --load-mode dio").split()  # --load-mode: this fork
+FLAGS += os.environ.get("EXTRA", "").split()  # model-specific llama-server flags, e.g. Qwen4's lazy Engram table
 
 PROMPTS = [
     # code
@@ -86,8 +96,10 @@ def post(path, body, timeout=600):
 
 
 def start(model):
-    log = open(f"/tmp/claude-1000/chat-kld-{os.path.basename(model)}.log", "w")
-    p = subprocess.Popen([BIN, "-m", f"{MODELS}/{model}", *FLAGS, "--host", "127.0.0.1", "--port", str(PORT)],
+    logdir = os.environ.get("LOGDIR", "/tmp/claude-1000")
+    os.makedirs(logdir, exist_ok=True)
+    log = open(f"{logdir}/chat-kld-{os.path.basename(model)}.log", "w")
+    p = subprocess.Popen([BIN, "-m", os.path.join(MODELS, model), *FLAGS, "--host", "127.0.0.1", "--port", str(PORT)],
                          stdout=log, stderr=subprocess.STDOUT)
     for _ in range(600):
         if p.poll() is not None:
@@ -111,7 +123,7 @@ def force(ptoks, answer):
     """Top-K logprobs at each answer position, teacher-forced."""
     out = []
     for i in range(len(answer)):
-        r = post("/completion", {"prompt": ptoks + answer[:i], "n_predict": 1, "temperature": -1,
+        r = post("/completion", {"prompt": ptoks + answer[:i], "n_predict": 1, "temperature": float(os.environ["FORCE_TEMP"]) if "FORCE_TEMP" in os.environ else -1,
                                  "n_probs": K, "cache_prompt": True, "return_tokens": True})
         # llama-server withholds probabilities when the next token is part of
         # a multi-byte character (first byte of an emoji, say). Rare; such
@@ -122,12 +134,16 @@ def force(ptoks, answer):
 
 
 def run(label, model, out, ref=None):
-    srv = start(model)
+    global EXTERNAL
+    EXTERNAL = model == "external"
+    srv = None if EXTERNAL else start(model)
     try:
         items = []
         refd = json.load(open(ref)) if ref else None
+        if EXTERNAL and not refd:
+            sys.exit("an external server is scored against a reference: give --ref")
         for n, text in enumerate(PROMPTS):
-            ptoks = prompt_tokens(text)
+            ptoks = refd["items"][n]["prompt_tokens"] if EXTERNAL else prompt_tokens(text)
             if refd:
                 assert refd["items"][n]["prompt_tokens"] == ptoks, f"prompt {n} tokenises differently"
                 answer = refd["items"][n]["answer"]
@@ -140,7 +156,8 @@ def run(label, model, out, ref=None):
             print(f"  [{n+1:2}/{len(PROMPTS)}] {len(answer):3} tok forced in {time.time()-t0:5.1f}s", flush=True)
         json.dump({"label": label, "model": model, "k": K, "items": items}, open(out, "w"))
     finally:
-        srv.terminate(); srv.wait(30)
+        if srv:
+            srv.terminate(); srv.wait(30)
 
 
 def cmp(ref, test):

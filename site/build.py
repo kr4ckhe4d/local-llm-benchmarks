@@ -382,6 +382,10 @@ CHAT_KLD_MODELS = {
     "qwen3.8-UD-IQ4_XS-v3": "qwen3.8-27B-UD-IQ4_XS-v3",
     "gemma4-12B-Q8_0": "gemma-4-12B-it-Q8_0",
     "gemma4-12B-QAT-Q4_0": "gemma-4-12B-it-qat-Q4_0",
+    "qwen4-Q8_0": "qwen4-35B-A3B-Q8_0",
+    "qwen4-UD-Q6_K_XL": "qwen4-35B-A3B-UD-Q6_K_XL",
+    "qwen4-UD-IQ4_XS": "qwen4-35B-A3B-UD-IQ4_XS",
+    "qwen4-radiance-IQ6R": "qwen4-35B-A3B-radiance-IQ6R",
 }
 
 
@@ -389,16 +393,16 @@ def parse_chat_kld(text):
     """One row per 'A vs B: N positions' block in chat-kld/results.txt."""
     out = []
     pat = re.compile(r"^(\S+) vs (\S+): (\d+) positions.*?\n"
-                     r"\s+mean KLD \(top-100 approx\) : ([\d.]+).*?\n"
+                     r"\s+mean KLD \(top-(\d+) approx\) : ([\d.]+).*?\n"
                      r"\s+median KLD\s+: ([\d.]+)\n"
                      r"\s+99% KLD\s+: ([\d.]+)\n"
                      r"\s+same top-1\s+: ([\d.]+)%", re.M)
     for m in pat.finditer(text):
         test, base = m.group(1), m.group(2)
         out.append({"model": CHAT_KLD_MODELS.get(test, test), "ref": "chat", "base": base,
-                    "positions": int(m.group(3)), "kld": float(m.group(4)),
-                    "median": float(m.group(5)), "kld99": float(m.group(6)),
-                    "same_top": float(m.group(7)), "rms_dp": None, "ppl_ratio": None, "ppl": None})
+                    "positions": int(m.group(3)), "topk": int(m.group(4)), "kld": float(m.group(5)),
+                    "median": float(m.group(6)), "kld99": float(m.group(7)),
+                    "same_top": float(m.group(8)), "rms_dp": None, "ppl_ratio": None, "ppl": None})
     return out
 
 

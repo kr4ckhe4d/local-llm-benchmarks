@@ -4,7 +4,8 @@ Radiance ([codeberg StillDeadcode/radiance](https://codeberg.org/StillDeadcode/r
 only for RDNA4 cards. It does not read GGUF: models come as its own `.rad` containers, quantised with its own
 formats. On 2026-12-10 it served Qwen4-35B-A3B at ~6 bits on the R9700 alone at **1.65x the llama.cpp fork's decode
 speed, about 3x its prefill, and 2.2x its 4-stream throughput**, against the [UD-Q6_K_XL](qwen4-35B-A3B.md) GGUF
-the router serves. Evidence: [benchmarks/radiance-q6/](benchmarks/radiance-q6/).
+the router serves. Evidence: [benchmarks/radiance-q6/](benchmarks/radiance-q6/). Against BF16 its output is as close as the
+GGUF's (KLD 0.028 vs 0.027, same top token 95.8% vs 96.4%; [Quality](#quality)).
 
 ## Setup
 
@@ -134,9 +135,13 @@ reads, so prefill there doubles. Three things limit it:
   far from running out. This is what the router serves now (`tp: 2`, `host-pool-mib: 6656`).
 - **The n-gram table does not move to VRAM as Radiance 2.8 stands.** A device kernel for the lookup exists (it is
   what reads the pinned copy in `ram` placement), but `vram` placement wants the whole 19 GiB on every card, and the
-  9070 XT has no room. The R9700 has ~17 GiB idle under `tp: 2`, so a split (most of the table in the R9700's VRAM,
-  the rest in pinned RAM) is possible but needs engine changes; research on the fork's
-  [ngram-split branch](https://github.com/kr4ckhe4d/radiance/blob/ngram-split/docs/NGRAM-SPLIT.md). That research
+  9070 XT has no room. The R9700 has ~17 GiB idle under `tp: 2`, so the fork's
+  [ngram-split branch](https://github.com/kr4ckhe4d/radiance/blob/ngram-split/docs/NGRAM-SPLIT.md) adds
+  `--ngram-vram-mib`: one range, its first part in the R9700's VRAM and the rest in pinned RAM. It builds and passes
+  the host tests but cannot load here: the 9070 XT must map the whole table, and the peer VRAM and host memory it
+  maps share its 15.2 GiB GTT limit (12 GiB of VRAM plus 4 GiB of RAM is refused, 10 plus 4 is not). The 9070 XT
+  also reads the R9700's VRAM at only 23-26 GB/s, no faster than pinned RAM, so the split would not have beaten the
+  NVMe copy below. That research
   also found the disk-read slowness is the SATA SSD (24K random reads/s against 392K on the NVMe; fixed below), and
   that the lookups have no small hot set worth caching in VRAM. (An earlier version of this page said the lookup had host
   kernels only; that was Radiance's fixed error text, not the code.)
@@ -167,10 +172,33 @@ Prompts read 4-5x faster and decode gains a quarter on both cards: each decoded 
 
 ## Quality
 
-Not measured here. The model card scores the file against BF16 on its own corpus (Radiance 2.6, 223 documents):
-mean KL 0.1593, median 0.0041, top-1 91.0%, against 0.1518 for Unsloth's UD-Q8_K_XL scored the same way. The
-llama.cpp KLD for UD-Q6_K_XL in [qwen4-35B-A3B.md](qwen4-35B-A3B.md) (0.0276) uses a different corpus and method, so
-the two cannot be compared. Radiance's replies in the run (saved in the JSON) read normally.
+**Against BF16 the two are about equal.** Measured 2026-12-10 with [chat-kld.py](benchmarks/chat-kld.py): the BF16
+GGUF (113 GB, too big for this PC, run on a rented H200 for $0.82 of Modal's free credit,
+[qwen4-bf16-kld/modal_kld.py](benchmarks/qwen4-bf16-kld/modal_kld.py) `chatref`) answers 32 chat prompts (code,
+knowledge, reasoning, writing; thinking off) greedily; each file is then teacher-forced along those answers at home
+and its top-20 log-probabilities compared with BF16's at every position (4,520 positions). Top-20 because Radiance
+serves at most 20 alternatives; the llama.cpp files were scored the same way. Radiance ran the router's config
+([qwen4-q6-quality/](benchmarks/qwen4-q6-quality/), `bf16.sh`):
+
+| vs BF16 | mean KLD (top-20) | median | 99% | same top-1 token |
+|---|---|---|---|---|
+| llama.cpp Q8_0 | 0.0238 ± 0.0014 | 0.00014 | 0.43 | 96.5% |
+| llama.cpp UD-Q6_K_XL (served before) | 0.0267 ± 0.0016 | 0.00014 | 0.45 | 96.4% |
+| **Radiance IQ6R** | 0.0280 ± 0.0016 | 0.00014 | 0.49 | 95.8% |
+| llama.cpp UD-IQ4_XS (for scale) | 0.0509 ± 0.0030 | 0.00030 | 0.81 | 95.2% |
+
+Paired over the same positions, Radiance minus llama.cpp's Q6: KLD +0.0013 ± 0.0016 (no measurable difference) and
+the same top token 0.6 ± 0.3 points less often (borderline). By prompt group the KLD is a wash (code 0.0081 vs
+0.0090, knowledge 0.044 vs 0.042, reasoning 0.012 vs 0.010, writing 0.060 vs 0.057). Both ~6-bit files sit close to
+Q8_0 and about half way to the 4-bit file's drift.
+
+**A Q8_0 reference had suggested a bigger gap.** Scored first against the Q8_0 GGUF on llama.cpp (Q8_0's own
+answers, [run.sh](benchmarks/qwen4-q6-quality/run.sh)), llama.cpp's Q6 read 0.0190 and Radiance 0.0276 (same top
+token 97.1% vs 96.3%). The BF16 run shows why: the Q8_0 itself is 0.024 from BF16, and its errors line up with the
+Q6 GGUF's (same quantiser family, same kernels), so it flatters the llama.cpp file. Use BF16 as the reference.
+
+The model card's own figure (Radiance 2.6, 223 documents, against BF16): mean KL 0.1593, top-1 91.0%, against
+0.1518 for Unsloth's UD-Q8_K_XL scored the same way, a similar small gap.
 
 ## Trade-offs
 

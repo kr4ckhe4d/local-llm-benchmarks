@@ -7,6 +7,8 @@
 # what Radiance placed on each card, run engine-bench (decode, prefill + depth at 8K/32K, 1/2/4 streams), stop.
 # TESTS and DEPTHS override the engine-bench tests (default decode,prefill,depth,conc) and depths (8192,32768).
 # Stops the router first, restarts it on exit. MemAvailable watchdog: kills the container under 3 GiB.
+# IMAGE overrides the container image (default stilldeadcode/radiance:latest), e.g. a fork build.
+# KLD_REF=ref.json scores each arm with ../chat-kld.py (top-20, teacher-forced) instead of the speed tests.
 set -u
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/radiance-tp2; O=${OUT:-$D/run-$(date +%Y%m%d-%H%M)}; mkdir -p $O
 RAD=$HOME/radiance-models/iq6r; CK=$HOME/radiance-models/checkpoints; NGDIR=${NGDIR:-/mnt/fast/radiance-ngram}; PORT=8060; NAME=radiance-tp2
@@ -20,7 +22,7 @@ cleanup() { kill $MW 2>/dev/null; docker rm -f $NAME >/dev/null 2>&1
   curl -sf -m3 http://127.0.0.1:8090/health >/dev/null || $REPO/switch-model.sh router nothink >/dev/null 2>&1; echo "== done $(date -u +%T)"; }
 trap cleanup EXIT
 $REPO/switch-model.sh stop >/dev/null; sleep 3
-vram() { for c in /sys/class/drm/card*/device; do t=$(cat $c/mem_info_vram_total 2>/dev/null) || continue; (( t > 8000000000 )) && printf "%s:%dMiB " $(basename $(readlink -f $c)) $(( $(cat $c/mem_info_vram_used)/1048576 )); done; }
+vram() { for c in /sys/class/drm/card*/device; do t=$(cat $c/mem_info_vram_total 2>/dev/null) || continue; (( t > 8000000000 )) && printf "%s:%dMiB(gtt %dMiB) " $(basename $(readlink -f $c)) $(( $(cat $c/mem_info_vram_used)/1048576 )) $(( $(cat $c/mem_info_gtt_used)/1048576 )); done; }
 while read -r name gpus tp split extra; do
   [[ -z $name ]] && continue
   y=$O/$name.yaml
@@ -51,13 +53,17 @@ YAML
   docker run -d --name $NAME --network host --init --ulimit memlock=-1 --device /dev/kfd --device /dev/dri \
     --security-opt seccomp=unconfined --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
     -e ROCR_VISIBLE_DEVICES=$gpus -v $RAD:$RAD:ro -v $CK:$CK -v $NGDIR:$NGDIR -v $y:/etc/radiance/radiance.yaml:ro \
-    stilldeadcode/radiance:latest --config /etc/radiance/radiance.yaml >/dev/null
+    ${IMAGE:-stilldeadcode/radiance:latest} --config /etc/radiance/radiance.yaml >/dev/null
   ok=0; t0=$(date +%s); for i in $(seq 900); do
     curl -sf -m2 http://127.0.0.1:$PORT/v1/models >/dev/null && { ok=1; break; }
     docker ps -q -f name=$NAME | grep -q . || break; sleep 1; done
   echo "   up=$ok after $(( $(date +%s)-t0 )) s; VRAM $(vram); RAM avail $(awk '/MemAvailable/{printf "%.1f", $2/1048576}' /proc/meminfo) GiB, locked $(awk '/Mlocked/{printf "%.1f", $2/1048576}' /proc/meminfo) GiB"
   docker logs $NAME > $O/server-$name.log 2>&1
-  if (( ok )); then
+  if (( ok )) && [[ -n ${KLD_REF:-} ]]; then
+    PORT=$PORT K=20 FORCE_TEMP=0 python3 $REPO/benchmarks/chat-kld.py run $name external $O/kld-$name.json --ref $KLD_REF 2>&1 | tail -2
+    python3 $REPO/benchmarks/chat-kld.py cmp $KLD_REF $O/kld-$name.json
+    docker logs $NAME > $O/server-$name.log 2>&1
+  elif (( ok )); then
     python3 $REPO/benchmarks/radiance-q6/engine-bench.py --host http://127.0.0.1:$PORT --model qwen4-iq6r \
       --tests ${TESTS:-decode,prefill,depth,conc} --runs 1 --depths ${DEPTHS:-8192,32768} --json $O/$name.json 2>&1 | grep -E "^(==|prefill|depth|conc)"
     docker logs $NAME > $O/server-$name.log 2>&1

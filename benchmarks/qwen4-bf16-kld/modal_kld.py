@@ -9,6 +9,12 @@ Steps, each a separate `modal run` so nothing waits on a GPU while downloading:
   modal volume get qwen4-bf16-kld qwen4-35B-A3B-bf16.kld ~/llama.cpp/kld/
   modal volume delete qwen4-bf16-kld  (storage bills by the GiB-month)
 
+Chat-format reference (2026-12-10, for llama.cpp UD-Q6_K_XL against Radiance IQ6R, which only serves logprobs):
+  ARGS="--only BF16/" run.sh download   the BF16 shards only
+  run.sh chatref                        H200: upstream llama-server on BF16, ../chat-kld.py makes the reference
+                                        (32 chat prompts, greedy 160-token answers, top-20) into /vol/chat-ref-bf16.json
+  modal volume get qwen4-bf16-kld chat-ref-bf16.json ../qwen4-q6-quality/
+
 Cost guards: the GPU function has a hard timeout; watchdog.sh stops the app on a stall or a spend cap. A call
 waiting for an H200 costs nothing: Modal bills from the moment the container starts.
 """
@@ -56,8 +62,9 @@ gpu_image = (
         # sm_90 only (H200); static so the binary needs nothing but the driver. Linked against the CUDA stubs.
         "cd /llama && cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=90 -DBUILD_SHARED_LIBS=OFF "
         "-DLLAMA_CURL=OFF -DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined "
-        "&& cmake --build build -j 32 --target llama-perplexity",
+        "&& cmake --build build -j 32 --target llama-perplexity llama-server",
     )
+    .add_local_file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "chat-kld.py"), "/chat-kld.py")
 )
 
 
@@ -66,10 +73,12 @@ def log(*a):
 
 
 @app.function(image=dl_image, volumes={"/vol": vol}, cpu=4, memory=8192, timeout=3 * 3600)
-def download():
+def download(only: str = ""):
     from huggingface_hub import hf_hub_download
 
     for name, (size, sha) in FILES.items():
+        if not name.startswith(only):
+            continue
         dst = f"/vol/{name}"
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if os.path.exists(dst) and os.path.getsize(dst) == size:
@@ -92,7 +101,7 @@ def download():
             " && unzip -oq w.zip && cp wikitext-2-raw/wiki.test.raw /vol/",
             shell=True, check=True,
         )
-    subprocess.run("ls -la /vol /vol/BF16 /vol/Q8_0 && sha256sum /vol/wiki.test.raw", shell=True)
+    subprocess.run("ls -la /vol /vol/BF16 /vol/Q8_0; sha256sum /vol/wiki.test.raw", shell=True)
     vol.commit()
 
 
@@ -142,6 +151,24 @@ def check():
     rc = perplexity(["-m", BF16, "--kl-divergence-base", out], "/vol/check-base.log")
     if rc == 0:
         rc = perplexity(["-m", Q8, "--kl-divergence-base", out, "--kl-divergence"], "/vol/check-q8.log")
+    vol.commit()
+    if rc != 0:
+        raise SystemExit(rc)
+
+
+@app.function(image=gpu_image, gpu="H200", volumes={"/vol": vol}, cpu=8, memory=32768, timeout=GPU_TIMEOUT_S)
+def chatref():
+    """BF16 chat-format reference for ../chat-kld.py at top-20 (Radiance serves at most 20 alternatives)."""
+    subprocess.run("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv", shell=True)
+    check_files("BF16/")
+    env = dict(os.environ, K="20", BIN="/llama/build/bin/llama-server", MODELS="/vol/BF16", LOGDIR="/vol",
+               FLAGS="-ngl 99 -np 1 -c 8192 -fa on")
+    log("run: /llama/build/bin/llama-server under chat-kld.py, BF16")
+    t = time.time()
+    rc = subprocess.run(["python3", "/chat-kld.py", "run", "qwen4-BF16", os.path.basename(BF16),
+                         "/vol/chat-ref-bf16.json"], env=env).returncode
+    log(f"chat-kld rc={rc} after {time.time() - t:.0f} s")
+    subprocess.run("tail -5 /vol/chat-kld-*.log", shell=True)
     vol.commit()
     if rc != 0:
         raise SystemExit(rc)
