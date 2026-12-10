@@ -483,6 +483,7 @@
     const t = m.tput, k = m.kldv, b = m.base;
     const runs = [...m.code].sort((a, b) => b.pass - a.pass);
     const spec = (D.m.spec || []).find(x => x.model === name);
+    const eng = (D.m.engines || []).filter(x => x.model === name && x.arms.length);
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><div class="eyebrow"><a href="/models">Models</a> / ${esc(m.family)}</div><h1 style="word-break:break-word">${esc(name)}</h1>
       <p>${t?.gguf || b?.gguf ? `<span class="mono">${esc(t?.gguf || b?.gguf)}</span>` : ''}${t?.flags ? ` · flags <code>${esc(t.flags)}</code>` : ''}${t?.ctx ? ` · ctx ${esc(t.ctx)}` : ''}</p></div>
@@ -496,6 +497,7 @@
       </div>
       ${name.endsWith('-strata') ? `<div class="note">Runs on the Strata engine, not llama.cpp. ${t?.probe ? esc(t.probe) + '. ' : ''}<a href="/strata">Strata tuning, card split and expert-mode results →</a></div>` : ''}
       ${spec ? `<div class="card"><h3>Speculative decoding: drafter comparison</h3><p class="sub">Generation tok/s on the same target, 700 tokens, temp 0, thinking off; hover for draft acceptance and tokens per step. <a href="${fileHref(spec.path)}">${esc(spec.path)}</a></p><div class="legend">${SPEC_TASKS.map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-spec"></div></div>` : ''}
+      ${eng.length ? eng.map((e, j) => `<div class="card"><h3>Other engines on the same card</h3><p class="sub">${esc(e.arms[0].label)} against ${e.arms.filter(a => a.engine !== 'llama.cpp').map(a => esc(a.label)).join(' and ')}, all on the R9700 alone at 80K context, timed from the client, greedy, thinking off. Each depth point is one 150-256 token reply (about ±10%). Write-up: <a href="/doc/${esc(e.doc)}">${esc(e.doc)}</a> · <a href="/files/${esc(e.run)}/">${esc(e.run)}/</a></p><div class="legend">${e.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${esc(a.label)}</span>`).join('')}</div><div id="c-eng-tg-${j}"></div><div id="c-eng-pp-${j}"></div></div>`).join('') : ''}
       ${m.depth ? `<div class="card"><h3>Speed as the context grows</h3><p class="sub">Code-shaped filler of the given depth before the 700-token throughput prompt, temp 0, thinking off, prompt cache off, ${[...new Set(m.depth.pts.map(p => p.runs))].length > 1 ? 'runs per point in the tooltip' : `mean of ${m.depth.pts[0].runs} runs`}; every model with a depth sweep is drawn for comparison, this one in bold. ${m.depth.recall.map(r => `<a href="${fileHref(r.path)}">${r.kind === 'needle' ? 'Verbatim' : 'Semantic'} recall ${r.pass}/${r.total} at ${fmtInt(r.tokens)} tokens</a>`).join(' · ')} · <a href="${fileHref(m.depth.txt)}">${esc(m.depth.txt)}</a></p>
         <div class="legend">${(D.m.depthsweep || []).map((d, i) => `<span><i style="background:var(--s${i % 4 + 1})"></i>${d.model === name ? `<b>${esc(d.model)}</b>` : esc(d.model)}</span>`).join('')}</div>
         <div id="c-depth-tg"></div><div id="c-depth-pp"></div></div>` : ''}
@@ -514,6 +516,18 @@
       });
       hbar($('#c-spec'), out, { title: 'generation tok/s', dec: 1, rowH: 18, labW: 220 });
     }
+    eng.forEach((e, j) => {
+      // one bar per arm in each group; groups are tests, arms keep their colour across both charts
+      const kib = n => n >= 1000 ? `~${Math.round(n / 1000)}K` : `${n}`;
+      const grp = (title, pick) => e.arms.map((a, i) => { const p = pick(a); return { label: i === 0 ? title : '', value: p?.v ?? null, cls: COLCLS[i], href: fileHref(a.path),
+        tip: tipRows(`${a.label} · ${title}`, [['tok/s', p ? fmt(p.v, p.v >= 1000 ? 0 : 1) : '—'], ['tokens', p?.n != null ? fmtInt(p.n) : null], ['engine', a.engine]]) }; });
+      const tg = [grp('decode, short prompt', a => ({ v: a.decode }))];
+      e.arms[0].depth.forEach((d, k) => tg.push(grp(`decode at ${kib(d.tokens)}`, a => a.depth[k] && { v: a.depth[k].tps, n: a.depth[k].tokens })));
+      e.arms[0].conc.forEach((c, k) => tg.push(grp(`${c.streams} stream${c.streams > 1 ? 's' : ''}, total`, a => a.conc[k] && { v: a.conc[k].tps })));
+      hbar($(`#c-eng-tg-${j}`), tg.flat(), { title: 'generation tok/s', dec: 1, rowH: 18, labW: 170 });
+      const pp = e.arms[0].prefill.map((d, k) => grp(`prefill ${kib(d.tokens)}`, a => a.prefill[k] && { v: a.prefill[k].tps, n: a.prefill[k].tokens }));
+      hbar($(`#c-eng-pp-${j}`), pp.flat(), { title: 'prefill tok/s', dec: 0, rowH: 18, labW: 170 });
+    });
     if (m.depth) for (const [id, k, lab] of [['#c-depth-tg', 'tg', 'generation tok/s'], ['#c-depth-pp', 'pp', 'prefill tok/s']]) {
       const pp = k === 'pp';
       scatter($(id), (D.m.depthsweep || []).map((d, i) => ({ name: d.model, cls: 's' + (i % 4 + 1), line: true,

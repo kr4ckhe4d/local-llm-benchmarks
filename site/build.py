@@ -99,7 +99,8 @@ PROJECTS = [
         "prefix": "moe-inspector/", "repo": "kr4ckhe4d/moe-inspector", "branch": "main", "untracked": False,
         "title": "MoE Inspector",
         "blurb": "A GUI for looking inside a Mixture-of-Experts model while it generates: per-token expert "
-                 "routing heatmaps, expert and layer ablation, and a Strata view of what the VRAM cache keeps.",
+                 "routing heatmaps, expert and layer ablation sweeps, prompt contrast, a Strata view of what the "
+                 "VRAM cache keeps, and a live view to watch, load, unload and chat with any model running on the box.",
         "doc": lambda f: f == "README.md",
         "raw": lambda f: f != "HANDOVER.md",
         "order": _order(["README.md"]),
@@ -1305,6 +1306,30 @@ def main():
                          "engine": "strata" if label.startswith("strata") else "llama.cpp"})
         measurements["engineab"].append({"path": f, "dir": str(Path(f).parent), "arms": arms})
 
+    # other engines against llama.cpp (benchmarks/radiance-q6/engine-bench.py): one JSON per arm in run-*/,
+    # llama.cpp's single-stream tests in branch-np1.json and its streams test in branch-np4.json
+    OTHER_ENGINE_RUNS = [  # (run folder, model page it belongs on, write-up, [(json files, arm label, engine)])
+        ("benchmarks/radiance-q6/run-20261210-1637", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4.md",
+         [(("branch-np1.json", "branch-np4.json"), "llama.cpp fork, UD-Q6_K_XL, MTP 2", "llama.cpp"),
+          (("radiance2.json",), "Radiance 2.8, IQ6R, MTP 2", "radiance"),
+          (("radiance6.json",), "Radiance 2.8, IQ6R, MTP up to 6", "radiance")])]
+    measurements["engines"] = []
+    for run, model, doc, arm_defs in OTHER_ENGINE_RUNS:
+        arms = []
+        for names, label, engine in arm_defs:
+            paths = [f"{run}/{n}" for n in names]
+            if not all(p in fileset for p in paths):
+                break
+            js = [json.loads((ROOT / p).read_text()) for p in paths]
+            one, conc = js[0], js[-1]
+            arms.append({"label": label, "engine": engine, "path": paths[0],
+                         "decode": round(one["decode"]["tps"], 1),
+                         "depth": [{"tokens": r["prompt_tokens"], "tps": round(r["decode_tps"], 1)} for r in one["depth"]],
+                         "prefill": [{"tokens": r["prompt_tokens"], "tps": round(r["prefill_tps"])} for r in one["prefill"]],
+                         "conc": [{"streams": c["streams"], "tps": round(c["aggregate_tps"], 1)} for c in conc["conc"]]})
+        else:
+            measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "arms": arms})
+
     # Arc B580 on ubuntulocal (arc-b580-bench.sh): llama-bench -o json, one file per backend + label
     measurements["arc"] = []
     for e in tree:
@@ -1415,6 +1440,7 @@ def main():
           f"cdn={len(measurements['cdn'])} tools={len(measurements['tools'])} fit={len(measurements['fit'])} "
           f"spec={sum(len(x['rows']) for x in measurements['spec'])} "
           f"engineab={sum(len(x['arms']) for x in measurements['engineab'])} "
+          f"engines={sum(len(x['arms']) for x in measurements['engines'])} "
           f"arc={len(measurements['arc'])} rpc={len(measurements['rpc'])} depth={len(measurements['depthsweep'])} "
           f"agent={sum(x['runs'] for x in measurements['agent'])} "
           f"photon={sum(len(x['tables']) for x in measurements.get('photon', {}).get('sections', []))}tables "
