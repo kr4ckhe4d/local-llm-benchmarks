@@ -58,7 +58,7 @@ about 5 GB while it served. The same IQ6R with a BF16 n-gram table (38 GiB) cann
 cache for agent sessions has no room.
 
 An 8-bit build (IQ8R, 54 GiB) puts about 35 GiB on the GPU, more than the R9700's 32 GB; it would need tensor
-parallel across the R9700 and the 16 GB RX 9070 XT, which was not tried.
+parallel across the R9700 and the 16 GB RX 9070 XT, which was not tried (the 6-bit build across both cards is below).
 
 ## In the router
 
@@ -86,6 +86,34 @@ Radiance reads missed rows with direct reads that bypass the page cache, one per
 SATA SSD (`/`), so long prompts pay for it: a 30K prompt takes 34 s instead of 3.7 s. Copying the table to the NVMe
 (`disk=DIR`, a one-time 19 GiB write) should recover most of that; not tried, as it would leave the NVMe ~6 GB free.
 Measured through the router: [router-disk-ngram-20261210/](benchmarks/radiance-q6/router-disk-ngram-20261210/).
+
+## Both cards
+
+Tensor parallel over the R9700 and the RX 9070 XT (`tp: 2`, ROCm devices 0 and 1), otherwise the router's config
+(128K, table read from disk), measured 2026-12-10 with [tp2.sh](benchmarks/radiance-tp2/tp2.sh):
+
+| | R9700 alone | both cards, 128K, 6.5 GiB host pool | both cards, 64K, 5 GiB host pool |
+|---|---|---|---|
+| decode, short prompt | 190.0 | 252.6 | 232.1 |
+| decode at ~8K / ~30K | 163.5 / 149.3 | 234.9 / 231.6 | 245.8 / 246.2 |
+| prefill ~8K / ~30K | 2,029 / 835 | 1,842 / 1,991 | 343 (first prompt, cold) / 1,925 |
+| 1 / 2 / 4 streams, total | 210 / 311 / 332 | 281 / 400 / 445 | 265 / 428 / 438 |
+| locked RAM | 2.0 GiB | 9.4 GiB | 7.8 GiB |
+| RAM available while loaded | 23.4 GiB | 15.6 GiB | 17.2 GiB |
+
+Both cards decode about a third faster and hold up better at depth; at 30K the two ranks share the table's disk
+reads, so prefill there doubles. Three things limit it:
+
+- **No uneven split for Qwen4.** `expert-split` only applies to architectures that hand each card whole experts
+  (GLM5-Next, ERNIE 5.5, DeepSeek 4.1). Qwen4 slices every expert in half, so the 16 GB card must hold as much as
+  the R9700: the plain `tp: 2` start was refused (experts 9.83 GiB against the 11.79 GiB needed on the 9070 XT),
+  and `expert-split: 64,192` / `96,160` changed nothing. Loaded, the R9700 uses 14.8 of its 32 GB.
+- **RAM is the price.** The overflow goes to a pinned host pool (`host-pool-mib`, split evenly between the ranks);
+  6.5 GiB is about the smallest that loads at 128K. That is 7.4 GiB more locked RAM than the one-card config, still
+  far from running out.
+- **The n-gram table cannot move to VRAM**, whole or in part. The lookup has host kernels only in Radiance 2.8
+  (`ngram-placement: vram` is refused for every model), and under tensor parallelism every card would need the whole
+  19 GiB table: rows are found by a hash of the token context, so there is no shard to give each card.
 
 ## Quality
 

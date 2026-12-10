@@ -1308,13 +1308,26 @@ def main():
 
     # other engines against llama.cpp (benchmarks/radiance-q6/engine-bench.py): one JSON per arm in run-*/,
     # llama.cpp's single-stream tests in branch-np1.json and its streams test in branch-np4.json
-    OTHER_ENGINE_RUNS = [  # (run folder, model page it belongs on, write-up, [(json files, arm label, engine)])
+    # (run folder, model page it belongs on, write-up, card title, card note, [(json files, arm label, engine)])
+    OTHER_ENGINE_RUNS = [
         ("benchmarks/radiance-q6/run-20261210-1637", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4.md",
+         "Other engines on the same card",
+         "All on the R9700 alone at 80K context, n-gram table pinned in RAM, timed from the client, greedy, "
+         "thinking off. Each depth point is one 150-256 token reply (about ±10%).",
          [(("branch-np1.json", "branch-np4.json"), "llama.cpp fork, UD-Q6_K_XL, MTP 2", "llama.cpp"),
           (("radiance2.json",), "Radiance 2.8, IQ6R, MTP 2", "radiance"),
-          (("radiance6.json",), "Radiance 2.8, IQ6R, MTP up to 6", "radiance")])]
+          (("radiance6.json",), "Radiance 2.8, IQ6R, MTP up to 6", "radiance")]),
+        ("benchmarks/radiance-tp2", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4.md",
+         "Radiance on one card against both cards",
+         "The router's config: 128K context, bf16 KV, n-gram table read from the SATA SSD, MTP up to 6, greedy, "
+         "thinking off. Both cards = tensor parallel over the RX 9070 XT and the R9700, with a pinned host pool "
+         "for the experts the 16 GB card cannot hold. Prefill depends on how warm the table's row cache is: the "
+         "first prompt after a load reads more rows from disk.",
+         [(("run-20261210-1810/tp1.json",), "R9700 alone (2.0 GiB locked RAM)", "radiance"),
+          (("run-20261210-1816-pool2/tp2-pool6.5g.json",), "both cards, 128K (9.4 GiB locked)", "radiance"),
+          (("run-20261210-1816-pool2/tp2-64k-pool5g.json",), "both cards, 64K (7.8 GiB locked)", "radiance")])]
     measurements["engines"] = []
-    for run, model, doc, arm_defs in OTHER_ENGINE_RUNS:
+    for run, model, doc, title, note, arm_defs in OTHER_ENGINE_RUNS:
         arms = []
         for names, label, engine in arm_defs:
             paths = [f"{run}/{n}" for n in names]
@@ -1328,7 +1341,8 @@ def main():
                          "prefill": [{"tokens": r["prompt_tokens"], "tps": round(r["prefill_tps"])} for r in one["prefill"]],
                          "conc": [{"streams": c["streams"], "tps": round(c["aggregate_tps"], 1)} for c in conc["conc"]]})
         else:
-            measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "arms": arms})
+            measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "title": title,
+                                            "note": note, "arms": arms})
 
     # Arc B580 on ubuntulocal (arc-b580-bench.sh): llama-bench -o json, one file per backend + label
     measurements["arc"] = []
