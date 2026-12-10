@@ -91,8 +91,8 @@ On the R9700 alone, before the switch to both cards:
 
 Radiance reads missed rows with direct reads that bypass the page cache, one per prompt token, and the file sits on a
 SATA SSD (`/`), so long prompts pay for it: a 30K prompt takes 34 s instead of 3.7 s. Copying the table to the NVMe
-(`disk=DIR`, a one-time 19 GiB write) should recover most of that; not tried, as it would leave the NVMe ~6 GB free.
-Measured through the router: [router-disk-ngram-20261210/](benchmarks/radiance-q6/router-disk-ngram-20261210/).
+(`disk=DIR`, a one-time 19 GiB write) recovers all of it and is what the router uses now (see "The table on the
+NVMe" below); it leaves the NVMe ~5 GB free. Measured through the router: [router-disk-ngram-20261210/](benchmarks/radiance-q6/router-disk-ngram-20261210/).
 
 ## Both cards
 
@@ -120,7 +120,7 @@ Near the full context (2026-12-10, [run-20261210-1825-long/](benchmarks/radiance
 Decode does not fall with depth: 30 of the 40 layers are linear attention with a fixed-size state, and the other 10 (plus the MTP head)
 read a bf16 KV cache that stays on the card. The single reply per point moves with how well MTP drafts that stretch
 of text, which is why ~118K reads faster than ~30K. Reading the prompt is where long context costs: about 75 s for
-118K tokens on either setup, mostly the n-gram table's rows coming off the SATA SSD.
+118K tokens on either setup, mostly the n-gram table's rows coming off the SATA SSD (15 s from the NVMe, below).
 
 Both cards decode about a third faster and hold up better at depth; at 30K the two ranks share the table's disk
 reads, so prefill there doubles. Three things limit it:
@@ -137,9 +137,33 @@ reads, so prefill there doubles. Three things limit it:
   9070 XT has no room. The R9700 has ~17 GiB idle under `tp: 2`, so a split (most of the table in the R9700's VRAM,
   the rest in pinned RAM) is possible but needs engine changes; research on the fork's
   [ngram-split branch](https://github.com/kr4ckhe4d/radiance/blob/ngram-split/docs/NGRAM-SPLIT.md). That research
-  also found the disk-read slowness is the SATA SSD (24K random reads/s against 392K on the NVMe), and that the
-  lookups have no small hot set worth caching in VRAM. (An earlier version of this page said the lookup had host
+  also found the disk-read slowness is the SATA SSD (24K random reads/s against 392K on the NVMe; fixed below), and
+  that the lookups have no small hot set worth caching in VRAM. (An earlier version of this page said the lookup had host
   kernels only; that was Radiance's fixed error text, not the code.)
+
+### The table on the NVMe
+
+The table rows were the bottleneck. `ngram-placement: disk=DIR` makes Radiance copy only the table (19.07 GiB) to
+`DIR/ngram-<id>.bin` once (41 s on first start) and read rows from that file instead of the `.rad` on the SATA SSD.
+Same reads, same 80 MiB row cache, same RAM; the 990 PRO answers random 512 B reads ~16x faster (392K/s against
+24K/s at queue depth 32). Measured 2026-12-10, router config otherwise unchanged
+([run-20261210-1903-nvme/](benchmarks/radiance-tp2/run-20261210-1903-nvme/)):
+
+| | R9700 alone, SATA | R9700 alone, NVMe | both cards, SATA | both cards, NVMe |
+|---|---|---|---|---|
+| decode, short prompt | 190.0 | 213.2 | 252.6 | **315.7** |
+| decode at ~8K / ~30K | 163.5 / 149.3 | 218.7 / 198.7 | 234.9 / 231.6 | 276.4 / 300.7 |
+| prefill ~8K / ~30K | 2,029 / 835 | 8,341 / 8,192 | 1,842 / 1,991 | 8,251 / 9,452 |
+| prefill ~60K | 2,111 (29 s) | 8,126 (7.3 s) | 1,277 (46 s) | 8,287 (7.2 s) |
+| prefill ~118K | 1,602 (74 s) | 7,919 (15.0 s) | 1,634 (72 s) | 7,314 (15.7 s) |
+| decode at ~60K / ~118K | 181.2 / 205.0 | 191.8 / 216.3 | 224.5 / 253.8 | 308.4 / 292.6 |
+| 1 / 2 / 4 streams, total | 210 / 311 / 332 | 226 / 348 / 371 | 281 / 400 / 445 | 311 / 546 / 620 |
+| locked RAM | 2.0 GiB | 2.0 GiB | 9.4 GiB | 9.4 GiB |
+
+Prompts read 4-5x faster and decode gains a quarter on both cards: each decoded token (and each MTP draft) looks up
+16 table rows, so the SATA SSD was holding back decode too. The router serves the NVMe copy since 2026-12-10
+(load 63 s, unload frees both cards and the RAM). Wear is reads only; the copy is written once. Deleting it costs a
+41 s refill on the next start.
 
 ## Quality
 
@@ -152,4 +176,5 @@ the two cannot be compared. Radiance's replies in the run (saved in the JSON) re
 
 No GGUF: every model needs a `.rad` build, and neither the fork's work nor the GGUF library carries over. It is a
 one-person project and runs as a separate engine (the router reaches it through a shim). On this PC the
-n-gram table must be read from disk to leave RAM free, which makes long prompts several times slower.
+n-gram table must be read from disk to leave RAM free; from the NVMe that costs nothing measurable, but it takes
+19 GiB of that drive.

@@ -1331,8 +1331,19 @@ def main():
          "The same two configs with ~60K and ~118K wikitext prompts (prefill: one output token; decode: one reply of "
          "up to 256 tokens after a prompt of that length). One reply per point, so decode moves with how well MTP "
          "drafts that text; prefill moves with how warm the table's row cache is.",
-         [(("run-20261210-1825-long/tp1.json",), "R9700 alone", "radiance"),
-          (("run-20261210-1825-long/tp2-pool6.5g.json",), "both cards, 6.5 GiB host pool", "radiance")])]
+         [(("run-20261210-1825-long/tp1.json",), "R9700 alone, table on SATA", "radiance"),
+          (("run-20261210-1825-long/tp2-pool6.5g.json",), "both cards, table on SATA", "radiance"),
+          (("run-20261210-1903-nvme/long/tp1-nvme.json",), "R9700 alone, table on NVMe", "radiance"),
+          (("run-20261210-1903-nvme/long/tp2-nvme.json",), "both cards, table on NVMe", "radiance")]),
+        ("benchmarks/radiance-tp2", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4.md",
+         "Radiance: n-gram table on the SATA SSD against the NVMe",
+         "The router's config (128K, MTP up to 6, greedy, thinking off) with the 19 GiB PLE n-gram table read from "
+         "the .rad on the SATA SSD or from its own copy on the NVMe (ngram-placement: disk=DIR). Same RAM; the "
+         "NVMe serves ~16x more random reads. Both cards = tensor parallel with a 6.5 GiB pinned host pool.",
+         [(("run-20261210-1810/tp1.json",), "R9700 alone, SATA", "radiance"),
+          (("run-20261210-1903-nvme/tp1-nvme.json",), "R9700 alone, NVMe", "radiance"),
+          (("run-20261210-1816-pool2/tp2-pool6.5g.json",), "both cards, SATA", "radiance"),
+          (("run-20261210-1903-nvme/tp2-nvme.json",), "both cards, NVMe (router)", "radiance")])]
     measurements["engines"] = []
     for run, model, doc, title, note, arm_defs in OTHER_ENGINE_RUNS:
         arms = []
