@@ -52,6 +52,9 @@ off, 160 tokens max) and both `.rad` files are teacher-forced along those answer
 ## Trade-offs
 
 - int8 on Radiance is the fastest way to run this model here by a wide margin, at a drift that is still small.
-- llama.cpp's preset has 256K and vision tested through the router; Radiance's Gemma build is not in the router
-  (it could go in the same way as the Qwen4 IQ6R, through radiance-child.py).
+- **In the router since 2026-12-11** as `gemma4-12B-radiance-i8g` ([radiance/gemma4-12b-i8g.yaml](radiance/gemma4-12b-i8g.yaml),
+  started by radiance-child.py like the Qwen4 IQ6R; loads in ~30 s, switches with the Qwen4 preset both ways). The
+  llama.cpp BF16 preset and its files were deleted; its name routes to the Radiance preset. Checked through the router:
+  thinking is on by default (`reasoning_effort: none` or `enable_thinking: false` turns it off) and an image is
+  described correctly.
 - Radiance 2.9.0 was released on 2026-12-10; these runs are on 2.8.0.

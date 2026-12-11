@@ -1,5 +1,9 @@
 # Gemma 4 12B: BF16 vs Q8_0 vs Google's QAT Q4_0
 
+> **2026-12-11:** the router serves Gemma 4 12B on Radiance now (`gemma4-12B-radiance-i8g`, int8, 112 tok/s,
+> [radiance-gemma4-12b.md](radiance-gemma4-12b.md)); the BF16 GGUF and its preset were deleted, and the old preset name
+> routes to the Radiance one.
+
 Measured 2026-11-20 on the R9700 alone (`-dev ROCm1`), llama.cpp build 12165
 (4b77dee05), 256K context, f16 KV, MTP drafting. Three files of the same
 model:

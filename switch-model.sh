@@ -58,14 +58,12 @@ declare -A MODEL_FILE=(
   [qwen3.8]="Qwen3.8-27B-Q8_0.gguf"       # was UD-Q6_K until 2026-12-05 (file removed)
   [qwen3.8-mtp]="Qwen3.8-27B-Q8_0.gguf"   # kept for old commands; = qwen3.8
   [qwen3.8-q8]="Qwen3.8-27B-Q8_0.gguf"
-  [gemma4-12b]="gemma-4-12B-it-BF16.gguf"
 )
 
 declare -A MODEL_LABEL=(
   [qwen3.8]="Qwen3.8-27B Q8_0 +MTP"
   [qwen3.8-mtp]="Qwen3.8-27B Q8_0 +MTP"
   [qwen3.8-q8]="Qwen3.8-27B Q8_0 +MTP"
-  [gemma4-12b]="Gemma 4-12B BF16 +vision +MTP"
 )
 
 # Which llama.cpp build to serve each model with. Measured, not guessed.
@@ -73,7 +71,6 @@ declare -A MODEL_BACKEND=(
   [qwen3.8]="build"              # Q8_0 + MTP since 2026-12-05 (UD-Q6_K before): ROCm
   [qwen3.8-mtp]="build"          # = qwen3.8
   [qwen3.8-q8]="build"           # Q8_0 + MTP: ROCm
-  [gemma4-12b]="build"           # BF16 + mmproj + MTP: ROCm
 )
 
 # Kept as a hook, now empty. Every model runs on build/ (ROCm) — the Vulkan
@@ -152,12 +149,8 @@ declare -A CONFIG=(
   # Qwen3.5-27B- and 9B-Uncensored (HauhauCS) were here until 2026-11-22, when their files and presets
   # were removed; their measurements stay in README.md and the git history.
 
-  # Gemma 4-12B (BF16 since 2026-11-20) — DENSE 12B, multimodal (image + experimental audio through the
-  # mmproj), native 262144. MTP drafter is a separate file, so it needs -md as
-  # well as --spec-type. Pinned to the R9700: 31.0 GB at 256k (BF16, f16 KV).
-  # 49.9 tok/s with MTP (2026-11-20). Mirrors gemma4-12B-bf16-vision-256k.
-  ["gemma4-12b:128k"]="--mmproj models/mmproj-gemma-4-12B-it-BF16.gguf -md models/mtp-gemma-4-12B-it-BF16.gguf --spec-type draft-mtp -dev ROCm1 --reasoning-budget 1024 --repeat-penalty 1.05"
-  ["gemma4-12b:256k"]="--mmproj models/mmproj-gemma-4-12B-it-BF16.gguf -md models/mtp-gemma-4-12B-it-BF16.gguf --spec-type draft-mtp -dev ROCm1 --reasoning-budget 1024 --repeat-penalty 1.05"
+  # Gemma 4-12B was here (BF16 + MTP) until 2026-12-11; it now runs on Radiance in the router
+  # (gemma4-12B-radiance-i8g, models-preset.ini).
 
 
 
@@ -196,12 +189,11 @@ Models:
                                           Q8_0 + MTP: 50 tok/s. 32k/64k/128k
   qwen3.8-mtp    (same as qwen3.8, kept so old commands still work)
   qwen3.8-q8     (same as qwen3.8: Q8_0, 32k/128k)
-  gemma4-12b     Gemma 4-12B      23.8GB  DENSE 12B, images (+audio) via mmproj.
-                                          BF16 + MTP: 49.9 tok/s. 128k/256k, R9700
 
   Router only (no pinned entry here; use '$(basename "$0") router'): Qwen4-35B-A3B
   (the default; its Engram table needs --load-mode dio --lazy-mode on), Inkling-2-Mini,
-  Huihui-Qwen3.8-27B and Ternary-Bonsai-2.5-27B. See models-preset.ini.
+  Huihui-Qwen3.8-27B, Ternary-Bonsai-2.5-27B, and Gemma 4-12B on Radiance. See
+  models-preset.ini.
 
 Context: 32k 64k 128k 256k  (only sizes within each model's native trained
 range. Two cards since 2026-10-05, a 9070 XT and an R9700, 48.9 GB that
@@ -216,8 +208,8 @@ Notes:
     client instead of the shell. Both run the same ROCm build and the same
     flags (this script's table mirrors the presets), so pinning a model
     gains no speed; it only keeps one model resident without the router.
-  * gemma4-12b (and Inkling in the router) run on the R9700 alone (-dev
-    ROCm1); every other model splits across both cards.
+  * Inkling and Gemma 4-12B (router) run on the R9700 alone; every other
+    model splits across both cards.
   * Close DaVinci Resolve first — it holds ~10.4GB VRAM and will cause
     allocation failures on the tighter configs.
   * Gaming: you do not need 'stop'. After ${SLEEP_IDLE}s idle the server
@@ -236,7 +228,7 @@ USAGE
 
 list_combos() {
   echo "Verified model/context combinations (backend shown per context):"
-  for model in qwen3.8 qwen3.8-mtp qwen3.8-q8 gemma4-12b; do
+  for model in qwen3.8 qwen3.8-mtp qwen3.8-q8; do
     printf '  %-21s ' "$model"
     for ctx in 16k 32k 64k 128k 192k 200k 256k 512k 1m; do
       local k="${model}:${ctx}"

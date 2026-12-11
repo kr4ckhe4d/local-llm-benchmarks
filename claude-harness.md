@@ -471,7 +471,7 @@ below it explains how the earlier defaults were chosen. The Qwen4 row's agent-ev
 | `inkling-2-mini-q8-128k`, `-32k` | 47/63, 0 false claims | 63 tok/s (R9700 alone) | A second opinion; twice Qwen4's time per task, and it always thinks briefly |
 | `qwen3.8-27B-q8-128k`, `-32k` | 42/63 (as UD-Q6_K, removed) | 50 tok/s | Dense Qwen3.8 at near-lossless Q8_0 |
 | `huihui-qwen3.8-27B-abliterated-q6-128k`, `-32k`, `-256k` | 42/63, 6 false claims | ~55 tok/s | Prompts the stock model refuses |
-| `gemma4-12B-bf16-vision-256k` | not measured | 49.9 tok/s (R9700 alone) | Images and audio |
+| `gemma4-12B-radiance-i8g` (was `gemma4-12B-bf16-vision-256k`) | not measured | 112 tok/s on Radiance, int8 (R9700 alone) | Images and audio |
 | `bonsai2.5-27B-ternary-vision-128k` | not measured | 92.3 tok/s | Small (2-bit) vision model; 10/10 screenshot-review tasks in Pi |
 | `strata` (`claude-local strata`) | not measured | ~95 tok/s | Qwen3.8-Flash-Next IQ3_XXS beside the router ([strata.md](strata.md)) |
 
