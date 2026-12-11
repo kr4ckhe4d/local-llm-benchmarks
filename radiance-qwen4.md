@@ -236,7 +236,10 @@ window:
 **It is not more accurate than the 6-bit builds on this test.** Against the BF16 chat reference ([Quality](#quality)) the
 IQ8R's KLD of 0.0265 sits with llama.cpp's Q8_0 (0.0238), UD-Q6_K_XL (0.0267) and the IQ6R (0.0280). The four are
 within about two standard errors of one another; the top-20 approximation and the CUDA reference set a floor that 8 bits
-does not get under. It is slower to prefill and costs 4.5 GiB more locked RAM, so the router stays on the IQ6R.
+does not get under. It is slower to prefill and costs 4.5 GiB more locked RAM, so the IQ6R stays the default (and gets the old Qwen4 names).
+Since 2026-12-11 the IQ8R is also in the router as its own preset, `qwen4-35B-A3B-radiance-iq8r`
+([radiance/qwen4-35B-A3B-iq8r.yaml](radiance/qwen4-35B-A3B-iq8r.yaml): loads in ~70 s, locks 13.9 GiB, switches with the
+IQ6R both ways; its table name stays valid only while the `.rad` is not moved or touched).
 
 **The first download was corrupt, and that looked like an engine bug.** The first copy (2026-12-11 00:06) gave 252 of
 4,533 positions a flat distribution (KLD 0.80) and greedy answers like "She is! She is!" (351 of 4,460 tokens "!").
