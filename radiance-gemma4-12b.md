@@ -1,0 +1,57 @@
+# Radiance vs llama.cpp: Gemma 4 12B on one R9700
+
+2026-12-11. No one publishes a Gemma 4 12B `.rad`, but Radiance ships recipes for it, so two were built here from
+Google's release ([google/gemma-4-12B-it](https://huggingface.co/google/gemma-4-12B-it) with its assistant draft model
+[google/gemma-4-12B-it-assistant](https://huggingface.co/google/gemma-4-12B-it-assistant), sha256 checked) with the
+image's `rad-convert` (Radiance 2.8.0):
+
+- **int8** (`gemma4-12b-i8g`, 13.8 GiB): every trunk linear int8 with a bf16 scale per 128 columns, served at
+  i8a8, the lm_heads int8; data-free round-to-nearest, about 4 minutes on the CPU. Mean weight error 0.7%.
+- **BF16** (`gemma4-12b-bf16`, 24.9 GiB): the release as is, a control for what the engine alone changes.
+
+Both carry the vision and audio embedders and the assistant drafter. Against them, the router's llama.cpp preset
+`gemma4-12B-bf16-vision-256k` (ggml-org BF16 + BF16 MTP head). Scripts and output:
+[benchmarks/gemma4-12b-radiance](benchmarks/gemma4-12b-radiance/) (`convert.sh`, `compare.sh`, `all.sh`).
+
+## Speed
+
+All on the Radeon AI PRO R9700 alone, 256K context, f16/bf16 KV, greedy, thinking off, timed from the client
+([engine-bench.py](benchmarks/radiance-q6/engine-bench.py)). Depth = decode after a prompt of that length.
+
+| test | llama.cpp BF16 + MTP | Radiance BF16 + drafter | Radiance int8 + drafter | Radiance int8, no drafter |
+|---|---:|---:|---:|---:|
+| decode (tok/s) | 41.5 | 57.8 | **111.9** | 46.1 |
+| prefill ~7K (tok/s) | 398 | 3,518 | **5,192** | 5,140 |
+| prefill ~60K (tok/s) | 333 | 2,431 | **3,111** | 3,102 |
+| decode at ~7K / ~58K | 36.1 / 33.0 | 53.1 / 47.5 | **91.5 / 74.5** | 44.4 / 41.2 |
+| 1 / 2 / 4 streams, total | 40 / 71 / 98 | 58 / 111 / 165 | **113 / 211 / 308** | 46 / 91 / 175 |
+
+- **At the same precision Radiance decodes 1.4x faster and prefills 7-9x faster.** A ~60K prompt takes 25 s instead
+  of 3 minutes.
+- **int8 doubles decode again** (111.9 against 57.8): half the bytes a token, and the drafter's acceptance is the same.
+  Against the llama.cpp preset that is 2.7x decode, 13x prefill at 7K and 3.1x four-stream throughput.
+- **The drafter is worth 2.4x** on int8 (111.9 against 46.1 without it).
+- **Memory:** Radiance takes the card's VRAM up to its headroom (31.6 of 32.6 GB, the rest is KV) and locks 5.7 GiB
+  of RAM; llama.cpp used 29.2 GB.
+
+## Quality
+
+[chat-kld.py](benchmarks/chat-kld.py), the usual 32 chat prompts: the BF16 GGUF on llama.cpp answers greedily (thinking
+off, 160 tokens max) and both `.rad` files are teacher-forced along those answers, top-20 (Radiance serves at most 20).
+
+| against llama.cpp BF16 | mean KLD | median | 99% | same top token |
+|---|---:|---:|---:|---:|
+| Radiance BF16 (engine floor) | 0.00072 ± 0.00004 | 0.000001 | 0.013 | 99.40% |
+| Radiance int8 | 0.00534 ± 0.00030 | 0.000005 | 0.085 | 98.40% |
+
+- **The engine itself changes almost nothing** (0.0007: different kernels, same weights).
+- **int8 costs about 0.0046 on top**, small: for scale, Google's QAT Q4_0 scored 0.054 and llama.cpp Q8_0 0.0022 in
+  the [quants comparison](gemma-4-12b-quants.md) (top-100 there, so not exactly the same scale). Q8_0's scale per 32
+  weights against int8's per 128 is the likely reason it drifts less.
+
+## Trade-offs
+
+- int8 on Radiance is the fastest way to run this model here by a wide margin, at a drift that is still small.
+- llama.cpp's preset has 256K and vision tested through the router; Radiance's Gemma build is not in the router
+  (it could go in the same way as the Qwen4 IQ6R, through radiance-child.py).
+- Radiance 2.9.0 was released on 2026-12-10; these runs are on 2.8.0.
