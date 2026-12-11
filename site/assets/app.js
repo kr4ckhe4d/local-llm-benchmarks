@@ -804,7 +804,7 @@
     });
   }
   const fmtNum = v => Math.abs(v) >= 100 ? fmtInt(Math.round(v)) : Math.abs(v) >= 10 ? fmt(v, 1) : fmt(v, 2);
-  const COLCLS = ['', 'alt', 'c3', 'c4'];
+  const COLCLS = ['', 'alt', 'c3', 'c4', 'c5', 'c6', 'c7'];
   const SPEC_TASKS = ['code', 'math', 'chat'];
   // columns that can share one axis: same unit, medians within 4x; null when fewer than two qualify
   function comparableCols(t) {
