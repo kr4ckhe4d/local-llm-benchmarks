@@ -63,7 +63,7 @@ the IQ6R's speed and quality ([8-bit](#8-bit-iq8r-runs-on-both-cards-no-better-t
 
 ## In the router
 
-Since 2026-12-10 the router serves it as `qwen4-35B-A3B-radiance-iq6r`. Since 2026-12-11 it is the only Qwen4 preset
+Since 2026-12-10 the router serves it as `qwen4-35B-A3B-radiance-iq6r-128k`. Since 2026-12-11 it is the only Qwen4 preset
 and the launchers' default: the llama.cpp UD-Q6_K_XL and Q8_0 files and their presets were deleted (the IQ6R, IQ8R and
 GGUFs all scored the same against BF16, [8-bit](#8-bit-iq8r-runs-on-both-cards-no-better-than-the-iq6r-here)). It
 answers to the old preset names (`qwen4-35B-A3B-q6-vision-128k`, `-256k`, `qwen4-128k`, ...) through the preset's
@@ -254,7 +254,7 @@ window:
 IQ8R's KLD of 0.0265 sits with llama.cpp's Q8_0 (0.0238), UD-Q6_K_XL (0.0267) and the IQ6R (0.0280). The four are
 within about two standard errors of one another; the top-20 approximation and the CUDA reference set a floor that 8 bits
 does not get under. It is slower to prefill and costs 4.5 GiB more locked RAM, so the IQ6R stays the default (and gets the old Qwen4 names).
-Since 2026-12-11 the IQ8R is also in the router as its own preset, `qwen4-35B-A3B-radiance-iq8r`
+Since 2026-12-11 the IQ8R is also in the router as its own preset, `qwen4-35B-A3B-radiance-iq8r-128k`
 ([radiance/qwen4-35B-A3B-iq8r.yaml](radiance/qwen4-35B-A3B-iq8r.yaml): loads in ~70 s, locks 13.9 GiB, switches with the
 IQ6R both ways; its table name stays valid only while the `.rad` is not moved or touched).
 

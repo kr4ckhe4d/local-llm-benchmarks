@@ -150,7 +150,7 @@ declare -A CONFIG=(
   # were removed; their measurements stay in README.md and the git history.
 
   # Gemma 4-12B was here (BF16 + MTP) until 2026-12-11; it now runs on Radiance in the router
-  # (gemma4-12B-radiance-i8g, models-preset.ini).
+  # (gemma4-12B-radiance-i8g-256k, models-preset.ini).
 
 
 

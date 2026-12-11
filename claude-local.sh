@@ -5,7 +5,7 @@
 #
 #   claude-local.sh list                     what the router is serving
 #   claude-local.sh                          default model, interactive
-#   claude-local.sh qwen4-35B-A3B-radiance-iq6r      pick a model
+#   claude-local.sh qwen4-35B-A3B-radiance-iq6r-128k      pick a model
 #   claude-local.sh --chrome                 add Chrome DevTools (text-only)
 #   claude-local.sh -p "fix the bug"         anything after is passed to claude
 #
@@ -18,9 +18,9 @@ set -uo pipefail
 ROUTER="${ROUTER:-http://CachyPC.local:8090}"
 # Qwen3.8-27B Q6 since 2026-10-12, when Gemma 4 26B was removed: as good as Q8
 # under Claude Code and 12% faster. Text-only, so Read on images is denied
-# below; gemma4-12B-radiance-i8g and the Qwen4 preset read screenshots. See
+# below; gemma4-12B-radiance-i8g-256k and the Qwen4 preset read screenshots. See
 # claude-harness.md, "Choosing a model".
-DEFAULT_MODEL="${CLAUDE_LOCAL_MODEL:-qwen4-35B-A3B-radiance-iq6r}"
+DEFAULT_MODEL="${CLAUDE_LOCAL_MODEL:-qwen4-35B-A3B-radiance-iq6r-128k}"
 
 # SearXNG on the Proxmox box, for web search from local models. Its JSON API
 # (format=json) is enabled; a stock SearXNG answers 403 there.

@@ -5,7 +5,7 @@
 #
 #   pi-local.sh list                     router presets and Strata
 #   pi-local.sh                          default model, interactive
-#   pi-local.sh qwen4-35B-A3B-radiance-iq6r      pick a router preset
+#   pi-local.sh qwen4-35B-A3B-radiance-iq6r-128k      pick a router preset
 #   pi-local.sh strata                   Qwen3.8-Flash-Next on Strata
 #   pi-local.sh strata -p "fix the bug"  anything after is passed to pi
 #
@@ -22,7 +22,7 @@ set -uo pipefail
 ROUTER="${ROUTER:-http://CachyPC.local:8090}"
 STRATA="${STRATA:-http://CachyPC.local:8095}"
 STRATA_KEY_FILE="${STRATA_KEY_FILE:-$HOME/.config/strata/api-key}"
-DEFAULT_MODEL="${PI_LOCAL_MODEL:-qwen4-35B-A3B-radiance-iq6r}"
+DEFAULT_MODEL="${PI_LOCAL_MODEL:-qwen4-35B-A3B-radiance-iq6r-128k}"
 PI_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 PI_BIN="${PI_BIN:-pi}"
 

@@ -16,7 +16,7 @@ the template.
 # fill every {{placeholder}} in AGENTS.md, .ai/project.md, .ai/tasks.md
 "$HOME/code/local-llm-benchmarks/loop templates/pi-goal-loop/init.sh" ~/code/my-project --check # must print OK
 cd ~/code/my-project && git init -b main && git add -A && git commit -m "Set up pi goal loop"
-pi -a --model cachypc/qwen4-35B-A3B-radiance-iq6r   # -a trusts the folder, so the extension loads
+pi -a --model cachypc/qwen4-35B-A3B-radiance-iq6r-128k   # -a trusts the folder, so the extension loads
 ```
 
 `init.sh` never overwrites files that already exist. Then send this as the first prompt; the loop sends the same

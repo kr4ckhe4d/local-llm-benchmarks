@@ -18,7 +18,7 @@ noted.
 > below have since been removed (current list: [`models-preset.ini`](models-preset.ini)). The findings about
 > aider itself still hold; they were not re-run on the new models.
 >
-> **2026-12-11:** the default is now `qwen4-35B-A3B-radiance-iq6r` (the Qwen4 GGUF presets were removed; their names route to it).
+> **2026-12-11:** the default is now `qwen4-35B-A3B-radiance-iq6r-128k` (the Qwen4 GGUF presets were removed; their names route to it).
 
 ---
 

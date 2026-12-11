@@ -100,7 +100,7 @@ matter; Muse does not.
 
 | Role | Preset | Why |
 |---|---|---|
-| **Writing code, default** | `qwen4-35B-A3B-radiance-iq6r` (until 2026-12-11 the GGUF `qwen4-35B-A3B-q6-vision-128k`) | ~316 tok/s on Radiance, best agentic score here (50/63 on [agent-eval](agent-eval.md), 0 false "done" claims), reads screenshots |
+| **Writing code, default** | `qwen4-35B-A3B-radiance-iq6r-128k` (until 2026-12-11 the GGUF `qwen4-35B-A3B-q6-vision-128k`) | ~316 tok/s on Radiance, best agentic score here (50/63 on [agent-eval](agent-eval.md), 0 false "done" claims), reads screenshots |
 | **Hard problems, second opinion** | `inkling-2-mini-q8-128k` or `qwen3.8-27B-q8-128k` | Inkling: 47/63, also 0 false claims, thinks briefly every turn (twice Qwen4's time). Qwen3.8 Q8_0: dense, near-lossless, thinks when asked |
 | **Reading, summarising, search** | the default, at 128K | At ~316 tok/s there is no faster model to swap to for map-reduce, and not swapping saves the cold load |
 | **Long single-pass reads** | `huihui-qwen3.8-27B-abliterated-q6-256k` (Qwen4 on Radiance stops at 128K; the 256K GGUF preset was removed 2026-12-11) | Huihui recalled 5/5 at 240K, at 20.9 tok/s |

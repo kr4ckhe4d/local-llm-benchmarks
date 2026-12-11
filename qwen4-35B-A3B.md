@@ -13,7 +13,7 @@ template's default effort (`high`): every answer it finished was correct, but 2 
 30,000 tokens without answering, in both runs.
 
 Presets: `qwen4-35B-A3B-q6-vision-128k` and `-256k` in [`models-preset.ini`](models-preset.ini) until 2026-12-11, when they and
-the UD-Q6_K_XL and Q8_0 files were removed; the router serves Qwen4 as `qwen4-35B-A3B-radiance-iq6r` ([radiance-qwen4.md](radiance-qwen4.md)),
+the UD-Q6_K_XL and Q8_0 files were removed; the router serves Qwen4 as `qwen4-35B-A3B-radiance-iq6r-128k` ([radiance-qwen4.md](radiance-qwen4.md)),
 which also answers to these names.
 
 ---

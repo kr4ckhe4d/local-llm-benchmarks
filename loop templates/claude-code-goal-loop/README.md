@@ -19,7 +19,7 @@ cd ~/code/my-project && git init -b main && git add -A && git commit -m "Set up 
 
 ./run-loop.sh                                   # Anthropic API, default model
 ./run-loop.sh --model sonnet                    # arguments after the script go to claude
-CLAUDE_BIN="$HOME/code/local-llm-benchmarks/claude-local.sh qwen4-35B-A3B-radiance-iq6r" ./run-loop.sh   # local model
+CLAUDE_BIN="$HOME/code/local-llm-benchmarks/claude-local.sh qwen4-35B-A3B-radiance-iq6r-128k" ./run-loop.sh   # local model
 ```
 
 `init.sh` never overwrites existing files. No first prompt is needed: `run-loop.sh` sends the kickoff to every
