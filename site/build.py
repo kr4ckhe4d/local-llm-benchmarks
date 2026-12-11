@@ -391,6 +391,10 @@ CHAT_KLD_MODELS = {
     "inkling-radiance-IQ4R-V4": "inkling-2-mini-radiance-IQ4R-V4",
     "gemma4-12B-radiance-i8g": "gemma-4-12B-it-radiance-i8g",
     "gemma4-12B-radiance-bf16": "gemma-4-12B-it-radiance-bf16",
+    "qwen3.8-27B-Q8_0-llama": "qwen3.8-27B-Q8_0",
+    "qwen3.8-27B-radiance-iq8r": "qwen3.8-27B-radiance-IQ8R",
+    "qwen3.8-27B-radiance-iq8r-tp2": "qwen3.8-27B-radiance-IQ8R-tp2",
+    "qwen3.8-27B-radiance-iq8r-tp2-i8kv": "qwen3.8-27B-radiance-IQ8R-tp2-i8kv",
 }
 
 
@@ -1361,6 +1365,16 @@ def main():
          "vs 0.0280).",
          [(("radiance-tp2/run-20261210-1903-nvme/tp2-nvme.json",), "IQ6R, both cards (router)", "radiance"),
           (("radiance-iq8r/run-20261211-0516-nvme/tp2-nvme-warm.json",), "IQ8R, both cards", "radiance")]),
+        ("benchmarks/qwen38-27b-radiance", "qwen3.8-27B-Q8_0", "radiance-qwen38-27b.md",
+         "Radiance (IQ8R) against llama.cpp (Q8_0)",
+         "128K context, greedy, thinking off, timed from the client. Radiance 2.8 serving StillDeadcode's published IQ8R "
+         "(int8 W8A8, DFlash2 drafter); llama.cpp the router preset it replaced (Q8_0 + MTP head, q8_0 KV, both cards). "
+         "Against BF16: Q8_0 KLD 0.00023, Radiance 0.00026-0.00030. Both cards: the 16 GB card limits the KV cache to "
+         "~11K tokens (bf16) or ~25K (int8), so those runs stop before the 30K point.",
+         [(("run-speed/llama-np1.json", "run-speed/llama-np4.json"), "llama.cpp, Q8_0, MTP, both cards", "llama.cpp"),
+          (("run-speed/rad-tp1.json",), "Radiance 2.8, IQ8R, R9700, int8 KV (router)", "radiance"),
+          (("run-speed/rad-tp2.json",), "Radiance 2.8, IQ8R, both cards, bf16 KV", "radiance"),
+          (("run-speed-hp/rad-tp2-hp.json",), "Radiance 2.8, IQ8R, both cards, int8 KV", "radiance")]),
         ("benchmarks/gemma4-12b-radiance/run-speed", "gemma-4-12B-it-BF16", "radiance-gemma4-12b.md",
          "Radiance (int8 and BF16 .rad) against llama.cpp (BF16)",
          "R9700 alone, 256K, greedy, thinking off, timed from the client. Radiance 2.8 serving .rad files converted here "

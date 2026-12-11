@@ -55,22 +55,16 @@ MODELS_MAX=1             # MoE presets take 19-43 GB of the 48.9 across both car
 SLEEP_IDLE="${SLEEP_IDLE:-900}"
 
 declare -A MODEL_FILE=(
-  [qwen3.8]="Qwen3.8-27B-Q8_0.gguf"       # was UD-Q6_K until 2026-12-05 (file removed)
-  [qwen3.8-mtp]="Qwen3.8-27B-Q8_0.gguf"   # kept for old commands; = qwen3.8
-  [qwen3.8-q8]="Qwen3.8-27B-Q8_0.gguf"
+  # Empty since 2026-12-11: Qwen3.8-27B, the last pinned model, moved to Radiance (router preset
+  # qwen3.8-27B-radiance-iq8r-128k) and its Q8_0 file was deleted. Every model is router-only now; the
+  # tables stay so a llama.cpp model can be pinned again. Old entries and their flags are in git history.
 )
 
 declare -A MODEL_LABEL=(
-  [qwen3.8]="Qwen3.8-27B Q8_0 +MTP"
-  [qwen3.8-mtp]="Qwen3.8-27B Q8_0 +MTP"
-  [qwen3.8-q8]="Qwen3.8-27B Q8_0 +MTP"
 )
 
 # Which llama.cpp build to serve each model with. Measured, not guessed.
 declare -A MODEL_BACKEND=(
-  [qwen3.8]="build"              # Q8_0 + MTP since 2026-12-05 (UD-Q6_K before): ROCm
-  [qwen3.8-mtp]="build"          # = qwen3.8
-  [qwen3.8-q8]="build"           # Q8_0 + MTP: ROCm
 )
 
 # Kept as a hook, now empty. Every model runs on build/ (ROCm) — the Vulkan
@@ -106,54 +100,8 @@ declare -A CTX_TOKENS=(
 # VRAM", describe the single 16 GB card. models-preset.ini holds the measured
 # before/after for each config and is the reference; this table mirrors it.
 declare -A CONFIG=(
-  # Qwen3.8-27B — DENSE 27B (no -ncmoe), hybrid attention, 64 layers, 16 with
-  # KV. Native 262144, but this card cannot reach it: 4 KV heads x 256 across 16
-  # layers costs 34,816 B/token at q8_0, which is 2.7x Qwen3-Coder-Next. The
-  # weights are 12,818 MiB and dense, so there is no expert offload to trade
-  # against that — 256k needs 4,608 MiB of q4_0 KV on top and simply does not
-  # fit. 128k only fits with q4_0 KV *and* -ub 256, at 281 MiB free; that margin
-  # holds because the compute buffer is sized from -ub at load time and does not
-  # grow with prompt length (verified: 127,116-token prompt, 5/5 needle recall,
-  # no OOM). It leaves no room for a second GPU consumer, though.
-  #
-  # Unlike Qwen3.6, -ub barely matters here (1180 -> 1307 pp, +11% from 256 to
-  # 1024) because the model is fully GPU-resident: there is no CPU-offloaded
-  # weight traffic to amortise. So -ub 256 at 128k costs ~10%, not the ~3x it
-  # costs Qwen3-Coder-Next.
-  #
-  # --reasoning-budget is not optional. reasoning_effort defaults to 'xhigh' and
-  # on a hard prompt the model produces 4,684 chars of thinking and ZERO content
-  # at max_tokens 1200. reasoning_effort 'low' does NOT fix it (still 0 content),
-  # and on an ill-posed prompt thinking never terminates at all — 28,174 chars
-  # with no </think> at max_tokens 8000. Capping the budget restores content.
-  # SINCE 2026-12-05 every qwen3.8 entry loads Qwen3.8-27B-Q8_0 (the UD-Q6_K and IQ4_XS files are gone);
-  # the history below explains how the flags were reached.
-  # TWO CARDS (2026-10-05): every Qwen3.8 config is IQ4_XS-v3 + q8_0 KV + MTP.
-  # On 16 GB, MTP was confined to 16k/32k on Q3_K_XL with q4_0 KV, and 128k ran
-  # q4_0 without it. Now 71 tok/s shallow at any context, 27 at 128K depth (was
-  # 9.2). -ub 512 from 128k up: it beats 1024 by 15% prefill at depth. 16k is
-  # gone; it existed only because MTP fit nowhere larger. See models-preset.ini.
-  ["qwen3.8:32k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-  ["qwen3.8:64k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-  ["qwen3.8:128k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 512 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-  # No 256k since 2026-12-05: qwen3.8 now loads the Q8_0 file, whose presets stop at 128k (256k leaves
-  # under 1 GB on the 9070 XT). The UD-Q6_K file that reached 256k was removed.
-
-  # qwen3.8-mtp is the same model and flags now; kept so old commands work.
-  ["qwen3.8-mtp:32k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-
-  # Q8_0 + MTP: near-lossless, 50 tok/s. 256k leaves 933 MiB on the 9070 XT. Same as qwen3.8 now.
-  ["qwen3.8-q8:32k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 1024 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-  ["qwen3.8-q8:128k"]="--chat-template-file /home/nipuna/code/local-llm-benchmarks/templates/qwen38-late-system.jinja -ub 512 -b 2048 -fa on -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --reasoning-budget 1024"
-
-  # Qwen3.5-27B- and 9B-Uncensored (HauhauCS) were here until 2026-11-22, when their files and presets
-  # were removed; their measurements stay in README.md and the git history.
-
-  # Gemma 4-12B was here (BF16 + MTP) until 2026-12-11; it now runs on Radiance in the router
-  # (gemma4-12B-radiance-i8g-256k, models-preset.ini).
-
-
-
+  # Empty since 2026-12-11 (see MODEL_FILE). The Qwen3.8 flags and how they were reached (Q8_0 + MTP, q8_0 KV,
+  # -ub 512 from 128k, --reasoning-budget 1024) are in git history and models-preset.ini's history.
 )
 
 # Kept as a guard, not currently reachable: every preset above is within its
@@ -185,21 +133,15 @@ Usage: $(basename "$0") router [nothink]  serve ALL presets, switchable from the
        $(basename "$0") list
 
 Models:
-  qwen3.8        Qwen3.8-27B Q8_0 27.1GB  DENSE 27B, hybrid attn (64L), thinking.
-                                          Q8_0 + MTP: 50 tok/s. 32k/64k/128k
-  qwen3.8-mtp    (same as qwen3.8, kept so old commands still work)
-  qwen3.8-q8     (same as qwen3.8: Q8_0, 32k/128k)
+  None pinned since 2026-12-11: every model is router-only.
 
-  Router only (no pinned entry here; use '$(basename "$0") router'): Qwen4-35B-A3B
-  (the default; its Engram table needs --load-mode dio --lazy-mode on), Inkling-2-Mini,
-  Huihui-Qwen3.8-27B, Ternary-Bonsai-2.5-27B, and Gemma 4-12B on Radiance. See
-  models-preset.ini.
+  Router ('$(basename "$0") router'): Qwen4-35B-A3B, Qwen3.8-27B and Gemma 4-12B on Radiance;
+  Inkling-2-Mini, Huihui-Qwen3.8-27B and Ternary-Bonsai-2.5-27B on llama.cpp. See models-preset.ini.
 
 Context: 32k 64k 128k 256k  (only sizes within each model's native trained
 range. Two cards since 2026-10-05, a 9070 XT and an R9700, 48.9 GB that
 llama.cpp splits every model across; nearly every config now fits with no CPU
-offload, so generation barely changes with context. qwen3.8-q8 stops at 128k: 256k leaves under
-1 GB on the 9070 XT. 512k/1m are not offered by any model currently
+offload, so generation barely changes with context. 512k/1m are not offered by any model currently
 on disk. Run '$(basename "$0") list'.)
 
 Notes:
@@ -219,7 +161,6 @@ Notes:
 
 Examples:
   $(basename "$0") router
-  $(basename "$0") qwen3.8 128k
   $(basename "$0") stop
   $(basename "$0") start
   SLEEP_IDLE=-1 $(basename "$0") router            # never sleep
@@ -228,7 +169,7 @@ USAGE
 
 list_combos() {
   echo "Verified model/context combinations (backend shown per context):"
-  for model in qwen3.8 qwen3.8-mtp qwen3.8-q8; do
+  for model in "${!MODEL_FILE[@]}"; do
     printf '  %-21s ' "$model"
     for ctx in 16k 32k 64k 128k 192k 200k 256k 512k 1m; do
       local k="${model}:${ctx}"

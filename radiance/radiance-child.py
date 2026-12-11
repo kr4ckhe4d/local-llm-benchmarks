@@ -153,6 +153,8 @@ def main():
     if mcfg.get("checkpoint-dir"):
         Path(mcfg["checkpoint-dir"]).mkdir(parents=True, exist_ok=True)
         mounts[mcfg["checkpoint-dir"]] = "rw"
+    if mcfg.get("override-chat-template"):  # a .jinja on the host, mounted at the same path
+        mounts.setdefault(str(Path(mcfg["override-chat-template"]).parent), "ro")
     cfg_file = Path(tempfile.gettempdir()) / f"radiance-child-{os.getpid()}.yaml"
     cfg_file.write_text(text)
     name = f"radiance-router-{os.getpid()}"

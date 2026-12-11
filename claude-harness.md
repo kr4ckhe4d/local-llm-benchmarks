@@ -469,7 +469,7 @@ below it explains how the earlier defaults were chosen. The Qwen4 row's agent-ev
 |---|---|---|---|
 | **`qwen4-35B-A3B-radiance-iq6r-128k`** (default; was `qwen4-35B-A3B-q6-vision-128k`) | **50/63, 0 false claims** (GGUF) | ~316 tok/s, 128K max | Everything: best agent score here, fastest, reads screenshots |
 | `inkling-2-mini-q8-128k`, `-32k` | 47/63, 0 false claims | 63 tok/s (R9700 alone) | A second opinion; twice Qwen4's time per task, and it always thinks briefly |
-| `qwen3.8-27B-q8-128k`, `-32k` | 42/63 (as UD-Q6_K, removed) | 50 tok/s | Dense Qwen3.8 at near-lossless Q8_0 |
+| `qwen3.8-27B-radiance-iq8r-128k` (was `qwen3.8-27B-q8-128k`, `-32k`) | 42/63 (as UD-Q6_K, removed) | 93 tok/s on Radiance, IQ8R (R9700 alone; Q8_0 was 38.6) | Dense Qwen3.8, near-lossless, reads screenshots |
 | `huihui-qwen3.8-27B-abliterated-q6-128k`, `-32k`, `-256k` | 42/63, 6 false claims | ~55 tok/s | Prompts the stock model refuses |
 | `gemma4-12B-radiance-i8g-256k` (was `gemma4-12B-bf16-vision-256k`) | not measured | 112 tok/s on Radiance, int8 (R9700 alone) | Images and audio |
 | `bonsai2.5-27B-ternary-vision-128k` | not measured | 92.3 tok/s | Small (2-bit) vision model; 10/10 screenshot-review tasks in Pi |
