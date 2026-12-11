@@ -6,6 +6,9 @@
 #   rad-tp1:   R9700 alone, 128K, bf16 KV, DSpark drafter up to 7 on an adaptive window (the model card's serve flags)
 #   rad-tp1-nd: the same without the drafter (num-speculative-tokens 0), like for like with llama.cpp
 #   rad-tp2:   both cards (tp 2, tp-wire exact as the card measured), drafter on
+#   i8p-*:     the gostar77 int8 + DSpark build on 2.8.0 with a patched inkling2 plugin (kr4ckhe4d/radiance branch
+#              inkling-dspark-ignore: the DSpark refusal turned into a warning, the drafter left unread), so no drafter.
+#              PLUGIN mounts that .so over the image's; SMOKE=1 asks two questions instead of timing.
 # IMAGE overrides the container image (the DSpark build needs stilldeadcode/radiance:2.3.0: 2.4.0 dropped that drafter).
 # KLD_REF=chat-ref.json: score each arm with chat-kld.py (top-20) against that reference instead of timing it.
 # ARMS (default "llama rad-tp1 rad-tp1-nd rad-tp2"). Stops the router first, restarts it on exit.
@@ -38,7 +41,8 @@ llama() {  # np tests
 
 radiance() {  # name gpus tp extra-yaml [image] [dir] [file]
   local name=$1 gpus=$2 tp=$3 extra=$4 img=${5:-${IMAGE:-stilldeadcode/radiance:latest}} RAD=${6:-$RAD} RADF=${7:-$RADF}
-  local y=$O/$1.radiance.yaml
+  local y=$O/$1.radiance.yaml pm=()
+  [[ -n ${PLUGIN:-} ]] && pm=(-v $PLUGIN:/opt/radiance/share/radiance/architectures/inkling2.so:ro)
   cat > $y <<EOF
 server: {host: 0.0.0.0, port: 8060, kernels: libr4d}
 memory: {gpu-headroom-mib: 768}
@@ -57,14 +61,19 @@ EOF
   docker run -d --name radiance-bench --network host --init --ulimit memlock=-1 \
     --device /dev/kfd --device /dev/dri --security-opt seccomp=unconfined \
     --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
-    -e ROCR_VISIBLE_DEVICES=$gpus -v $RAD:/models:ro -v $y:/etc/radiance/radiance.yaml:ro \
+    -e ROCR_VISIBLE_DEVICES=$gpus "${pm[@]}" -v $RAD:/models:ro -v $y:/etc/radiance/radiance.yaml:ro \
     $img --config /etc/radiance/radiance.yaml >/dev/null
   local ok=0; for i in $(seq 1200); do
     curl -sf -m2 http://127.0.0.1:8060/health >/dev/null && { ok=1; break; }
     docker ps -q -f name=radiance-bench | grep -q . || break; sleep 1; done
   echo "   up after ${i}s (ok=$ok); VRAM $(vram); locked $(awk '/Mlocked/{printf "%.1f", $2/1048576}' /proc/meminfo) GiB"
   docker logs radiance-bench > $O/server-$name.log 2>&1
-  if (( ok )) && [[ -n ${KLD_REF:-} ]]; then
+  if (( ok )) && [[ -n ${SMOKE:-} ]]; then
+    for q in "What is 17 times 23? Answer with the number only." "Name the capital of Australia and one fact about it, in one sentence."; do
+      curl -s -m 300 http://127.0.0.1:8060/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps({"model":"inkling2-mini","messages":[{"role":"user","content":sys.argv[1]}],"max_tokens":200,"temperature":0,"reasoning_effort":0}))' "$q")" \
+        | python3 -c 'import json,sys; d=json.load(sys.stdin); m=d["choices"][0]["message"]; print("   ->", repr((m.get("content") or "")[:300]), d.get("usage",{}).get("completion_tokens"))'
+    done
+  elif (( ok )) && [[ -n ${KLD_REF:-} ]]; then
     PORT=8060 K=20 FORCE_TEMP=0 TEMPLATE_KWARGS="$KW" python3 $REPO/benchmarks/chat-kld.py run $name external $O/kld-$name.json \
       --ref $KLD_REF 2>&1 | tail -2
     python3 $REPO/benchmarks/chat-kld.py cmp $KLD_REF $O/kld-$name.json
@@ -94,6 +103,9 @@ for arm in ${ARMS:-llama rad-tp1 rad-tp1-nd rad-tp2}; do
     i8-23-tp1-nd) radiance $arm 1 1 "    num-speculative-tokens: 0" stilldeadcode/radiance:2.3.0 ;;
     i8-23-tp2) radiance $arm 0,1 2 "$DRAFT
     tp-wire: exact" stilldeadcode/radiance:2.3.0 ;;
+    # the same int8 build on 2.8.0 with the patched plugin (no drafter)
+    i8p-tp1) PLUGIN=${PLUGIN:-$HOME/radiance-models/plugins/inkling2-dspark-ignore/inkling2.so} radiance $arm 1 1 "    num-speculative-tokens: 0" ;;
+    i8p-tp2) PLUGIN=${PLUGIN:-$HOME/radiance-models/plugins/inkling2-dspark-ignore/inkling2.so} radiance $arm 0,1 2 "    num-speculative-tokens: 0" ;;
     # StillDeadcode's IQ4R-V4 with incoai's DFlash2 drafter, on the current release
     iq4-tp1) radiance $arm 1 1 "$DRAFT" "" $IQ4 inkling-2-mini-iq4r-v4.rad ;;
     iq4-tp1-nd) radiance $arm 1 1 "    num-speculative-tokens: 0" "" $IQ4 inkling-2-mini-iq4r-v4.rad ;;
