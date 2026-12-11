@@ -70,7 +70,24 @@ answers to the old preset names (`qwen4-35B-A3B-q6-vision-128k`, `-256k`, `qwen4
 `alias` and the yaml's `aliases:`, both needed because the router forwards the name as sent. With no thinking setting
 in a request it thinks briefly; `reasoning_effort: none` or `enable_thinking: false` turns it off. A default of
 `reasoning_effort: off` in the yaml cannot be set: Radiance checks it against `enable_thinking=true` at startup and
-refuses. A LOCAL option on the fork's `router`
+refuses.
+
+**Thinking caps (2026-12-11).** On a large task the model could think through a client's whole reply budget and
+write nothing: in DeepSeek Harness, at its default 16384-token reply limit, three replies in a row were 16384 tokens
+of thinking, even on "Low" (to Qwen4, `low` is only a hint). Both Qwen4 yamls now set `reasoning-effort-budgets`;
+Radiance ends the thinking at the cap and the model answers. Qwen4's template takes only `low`, `high` and `xhigh`
+(a budget for `medium` stops startup), so `medium` maps to `high`:
+
+| effort | thinking cap | DSH level | test: single-file scientific calculator, 32K reply limit |
+|---|---:|---|---|
+| `low` | 2,048 | Low | 2,049 thinking + 13.4K answer, complete (102 s) |
+| `high` (and `medium`; no effort = `high`) | 8,192 | Medium | 8,193 + 7.8K, complete (50 s) |
+| `xhigh` | 12,288 | High | 12,289 + 17.2K, complete (130 s); a 16K cap ran out of room at 32K |
+
+The DSH templates give the Radiance models `maxTokens: 32768` and map Low / Medium / High to `low` / `high` /
+`xhigh`.
+
+A LOCAL option on the fork's `router`
 branch, `router-exec` ([patch](patches/llama-router-exec.patch)), makes the router start
 [radiance/radiance-child.py](radiance/radiance-child.py) for that preset instead of llama-server. The shim runs the
 container from [radiance/qwen4-35B-A3B-iq6r.yaml](radiance/qwen4-35B-A3B-iq6r.yaml) and speaks the router's child
