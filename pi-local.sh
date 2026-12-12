@@ -62,8 +62,8 @@ strata_unload() {
 }
 
 # Rewrite the "cachypc" and "strata" providers in models.json from what the
-# router and Strata serve right now. Presets with "vision" in the name take
-# images. maxTokens is half the context, at most 32k.
+# router and Strata serve right now. Presets with "vision" or "radiance" in
+# the name take images (every Radiance preset carries its vision tower). maxTokens is half the context, at most 32k.
 sync_models() {
   mkdir -p "$PI_DIR"
   {
@@ -93,7 +93,7 @@ for line in sys.stdin:
     elif f[0] == "M":
         ctx = int(f[2])
         presets.append({"id": f[1], "name": f[1], "reasoning": True,
-                        "input": ["text", "image"] if "vision" in f[1] else ["text"],
+                        "input": ["text", "image"] if ("vision" in f[1] or "radiance" in f[1]) else ["text"],
                         "contextWindow": ctx, "maxTokens": min(32000, ctx // 2)})
     elif f[0] == "S":
         ctx = int(f[2])

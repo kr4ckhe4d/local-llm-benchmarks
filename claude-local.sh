@@ -41,7 +41,8 @@ MIN_CTX=64000
 
 # Only take_screenshot returns an image; a text-only model 500s on image input
 # ("image input is not supported") and Claude Code retry-loops on it. So it is
-# left out unless the preset has a vision projector (name contains "vision"),
+# left out unless the preset has a vision projector (name contains "vision",
+# or "radiance": every Radiance preset carries its vision tower),
 # which reads screenshots fine. take_snapshot is the text replacement.
 CHROME_SAFE="mcp__chrome-devtools__click,mcp__chrome-devtools__close_page,\
 mcp__chrome-devtools__evaluate_script,mcp__chrome-devtools__fill,\
@@ -128,7 +129,7 @@ Environment
 
 Notes
   * Claude Code's system prompt is ~20k tokens, so only 64k+ presets are offered.
-  * On presets without "vision" in the name, Read on image files is denied:
+  * On presets without "vision" or "radiance" in the name, Read on image files is denied:
     one image in context 500s every later request on a text-only model.
   * Web search goes through SearXNG (mcp-searxng, needs npx); Claude Code's
     own WebSearch runs on Anthropic's servers and is denied here.
@@ -241,7 +242,7 @@ if [ "$USE_CHROME" -eq 1 ]; then
   add_server '"chrome-devtools":{"command":"npx","args":["-y","chrome-devtools-mcp@latest","--isolated"]}'
   allow "$CHROME_SAFE"
   case "$MODEL" in
-    *vision*) allow "mcp__chrome-devtools__take_screenshot"
+    *vision*|*radiance*) allow "mcp__chrome-devtools__take_screenshot"
               EXTRA_NOTE="  chrome  : on (vision preset: screenshots allowed)" ;;
     *)        EXTRA_NOTE="  chrome  : on (text-only tools; take_snapshot instead of screenshots)" ;;
   esac
@@ -261,7 +262,7 @@ ARGS=(--strict-mcp-config --mcp-config "$TMP/mcp.json")
 # // makes the pattern absolute; a bare **/*.png only covers the working
 # directory, and that screenshot was in /tmp.
 case "$MODEL" in
-  *vision*) IMG_NOTE="  images  : allowed (vision preset)" ;;
+  *vision*|*radiance*) IMG_NOTE="  images  : allowed (vision preset)" ;;
   *)        for ext in png jpg jpeg gif webp bmp PNG JPG JPEG GIF WEBP BMP; do
               deny "Read(//**/*.$ext)"
             done
