@@ -163,6 +163,9 @@ converts the release with 2.9.0's own `rad-convert`:
 with the vision tower added (`rad-convert --add-vision`, 22.1 GB), replacing the llama.cpp Q8 presets, whose names
 route to it. Through the router it answers text, a two-colour picture ("Left is red, right is blue.") and the effort
 levels. The Q8 GGUF, the IQ4R-V4 and the int8 .rad were deleted that day.
+Later that day the preset moved to both cards (`tp: 2`, `tp-wire: exact`): 230.9 tok/s through the router against
+163.7 on the R9700 alone. The KV cache then holds 1.7 full 128K sessions instead of 2.5, since the 16 GB card sets
+each card's share.
 
 ## Trade-offs
 

@@ -42,7 +42,7 @@ memory: {gpu-headroom-mib: 768}
 models:
   gemma4-12b:
     model: /models/$f
-    tp: 1
+    tp: ${TP:-1}
     kv-cache-dtype: bf16
     max-model-len: $CTX
     max-num-seqs: 4
@@ -53,7 +53,7 @@ YAML
   docker run -d --name radiance-bench --network host --init --ulimit memlock=-1 \
     --device /dev/kfd --device /dev/dri --security-opt seccomp=unconfined \
     --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
-    -e ROCR_VISIBLE_DEVICES=1 -v $RAD:/models:ro -v $y:/etc/radiance/radiance.yaml:ro \
+    -e ROCR_VISIBLE_DEVICES=${GPUS:-1} -v $RAD:/models:ro -v $y:/etc/radiance/radiance.yaml:ro \
     ${IMAGE:-stilldeadcode/radiance:latest} --config /etc/radiance/radiance.yaml >/dev/null
   local ok=0; for i in $(seq 1200); do
     curl -sf -m2 http://127.0.0.1:8060/health >/dev/null && { ok=1; break; }
@@ -82,5 +82,7 @@ for arm in ${ARMS:-llama rad-i8g rad-i8g-nd rad-bf16}; do
     rad-i8g) radiance $arm gemma4-12b-i8g.rad "" ;;
     rad-i8g-nd) radiance $arm gemma4-12b-i8g.rad "    num-speculative-tokens: 0" ;;
     rad-bf16) radiance $arm gemma4-12b-bf16.rad "" ;;
+    # both cards (2026-12-12): does 256K bf16 KV fit when each rank holds the same share, with the 16 GB card one of them?
+    rad-i8g-tp2) TP=2 GPUS=0,1 radiance $arm gemma4-12b-i8g.rad "    tp-wire: exact" ;;
   esac
 done

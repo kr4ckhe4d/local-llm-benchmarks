@@ -49,6 +49,29 @@ off, 160 tokens max) and both `.rad` files are teacher-forced along those answer
   the [quants comparison](gemma-4-12b-quants.md) (top-100 there, so not exactly the same scale). Q8_0's scale per 32
   weights against int8's per 128 is the likely reason it drifts less.
 
+## Both cards
+
+2026-12-12, Radiance 2.9.0: the int8 file at `tp: 2` (`tp-wire: exact`) over the RX 9070 XT and the R9700, the same
+256K, bf16 KV and 4 sequences ([run-speed-tp2](benchmarks/gemma4-12b-radiance/run-speed-tp2/), arm `rad-i8g-tp2`).
+The router's preset runs this way since that day.
+
+| int8, drafter on | R9700 alone (2.8) | both cards (2.9) |
+|---|---:|---:|
+| decode, 4 prompts x 2 (tok/s) | 111.9 | 195.7 |
+| prefill ~2K / ~7K (tok/s) | 5,449 / 5,191 | 8,434 / 8,019 |
+| prefill ~30K / ~60K (tok/s) | 4,069 / 3,111 | 6,620 / 5,341 |
+| decode after ~2K / ~30K / ~60K | 87.7 / 84.4 / 74.5 | 150.9 / 139.3 / 133.1 |
+| 1 / 2 / 4 streams, total (tok/s) | 113.4 / 211.0 / 308.1 | 193.8 / 383.4 / 565.9 |
+| VRAM | 31.6 GB | 14.7 + 15.3 GB |
+| KV cache (bf16) | 17.3 GiB, 3.9 full 256K sessions | 6.8 GiB a card, 1.6 sessions |
+
+- **1.7x the decode and 1.5-1.7x the prefill.** Through the router it decodes 195.7 tok/s and answers text and
+  images.
+- **The cost is KV room:** Radiance gives each card the same share, so the 16 GB card sets the cache. One full
+  256K session still fits, or four of ~105K at once; only several very long sessions together would queue.
+- Unlike Qwen3.8-27B, whose larger KV cache leaves the 16 GB card room for only ~25K tokens
+  ([radiance-qwen38-27b.md](radiance-qwen38-27b.md)), Gemma's mostly sliding-window attention keeps the full context.
+
 ## Trade-offs
 
 - int8 on Radiance is the fastest way to run this model here by a wide margin, at a drift that is still small.

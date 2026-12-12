@@ -1382,11 +1382,13 @@ def main():
          "Radiance (int8 and BF16 .rad) against llama.cpp (BF16)",
          "R9700 alone, 256K, greedy, thinking off, timed from the client. Radiance 2.8 serving .rad files converted here "
          "from Google's release with the assistant drafter; llama.cpp the router preset (ggml-org BF16 + MTP head). "
-         "Against llama.cpp BF16: Radiance int8 KLD 0.0053 (98.4% same top token), Radiance BF16 0.0007.",
+         "Against llama.cpp BF16: Radiance int8 KLD 0.0053 (98.4% same top token), Radiance BF16 0.0007. "
+         "Both cards (2026-12-12, Radiance 2.9, the router's setting since): 1.7x the decode at the same 256K.",
          [(("llama-np1.json", "llama-np4.json"), "llama.cpp, BF16, MTP", "llama.cpp"),
           (("rad-bf16.json",), "Radiance 2.8, BF16, drafter", "radiance"),
           (("rad-i8g.json",), "Radiance 2.8, int8, drafter", "radiance"),
-          (("rad-i8g-nd.json",), "Radiance 2.8, int8, no drafter", "radiance")]),
+          (("rad-i8g-nd.json",), "Radiance 2.8, int8, no drafter", "radiance"),
+          (("../run-speed-tp2/rad-i8g-tp2.json",), "Radiance 2.9, int8, drafter, both cards", "radiance")]),
         ("benchmarks/inkling-radiance/run-20261210-2153", "inkling-2-mini-UD-Q8_K_XL", "radiance-inkling.md",
          "Radiance (IQ4R-V4) against llama.cpp (UD-Q8_K_XL)",
          "128K context, greedy, reasoning_effort 0, timed from the client. Not the same weights: Radiance serves "
