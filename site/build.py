@@ -388,6 +388,8 @@ CHAT_KLD_MODELS = {
     "qwen4-UD-IQ4_XS": "qwen4-35B-A3B-UD-IQ4_XS",
     "qwen4-radiance-IQ6R": "qwen4-35B-A3B-radiance-IQ6R",
     "qwen4-radiance-IQ8R": "qwen4-35B-A3B-radiance-IQ8R",
+    "qwen4-radiance-IQ6R-2.9": "qwen4-35B-A3B-radiance-IQ6R-2.9",
+    "qwen4-radiance-IQ6R-2.9-hc-e4m3": "qwen4-35B-A3B-radiance-IQ6R-2.9-hc-e4m3",
     "inkling-UD-Q8_K_XL": "inkling-2-mini-UD-Q8_K_XL",
     "inkling-radiance-IQ4R-V4": "inkling-2-mini-radiance-IQ4R-V4",
     "inkling-radiance-i8-pr586": "inkling-2-mini-radiance-i8-pr586",
@@ -1368,6 +1370,15 @@ def main():
          "vs 0.0280).",
          [(("radiance-tp2/run-20261210-1903-nvme/tp2-nvme.json",), "IQ6R, both cards (router)", "radiance"),
           (("radiance-iq8r/run-20261211-0516-nvme/tp2-nvme-warm.json",), "IQ8R, both cards", "radiance")]),
+        ("benchmarks/radiance-profile/run-20261212-0904", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4-profile.md",
+         "Radiance IQ6R: BF16 against E4M3 hyper-connection weights",
+         "Radiance 2.9.0, greedy, thinking off, 4 prompts x 512 tokens. RADIANCE_HC_QUANT_E4M3=1 quantises the "
+         "hyper-connection mixing weights (BF16 in the IQ6R, ~640 MiB a decode step) to E4M3 at load. KLD against BF16 "
+         "0.0280 default, 0.0283 E4M3 (inside the error).",
+         [(("tp1-nd.json",), "R9700, no drafter, BF16 mix", "radiance"),
+          (("tp1-nd-e4m3.json",), "R9700, no drafter, E4M3 mix", "radiance"),
+          (("tp2-router.json",), "both cards, MTP (router), BF16 mix", "radiance"),
+          (("tp2-router-e4m3.json",), "both cards, MTP (router), E4M3 mix", "radiance")]),
         ("benchmarks/qwen38-27b-radiance", "qwen3.8-27B-Q8_0", "radiance-qwen38-27b.md",
          "Radiance (IQ8R) against llama.cpp (Q8_0)",
          "128K context, greedy, thinking off, timed from the client. Radiance 2.8 serving StillDeadcode's published IQ8R "
@@ -1418,8 +1429,8 @@ def main():
             one, conc = js[0], js[-1]
             arms.append({"label": label, "engine": engine, "path": paths[0],
                          "decode": round(one["decode"]["tps"], 1) if "decode" in one else None,
-                         "depth": [{"tokens": r["prompt_tokens"], "tps": round(r["decode_tps"], 1)} for r in one["depth"]],
-                         "prefill": [{"tokens": r["prompt_tokens"], "tps": round(r["prefill_tps"])} for r in one["prefill"]],
+                         "depth": [{"tokens": r["prompt_tokens"], "tps": round(r["decode_tps"], 1)} for r in one.get("depth", [])],
+                         "prefill": [{"tokens": r["prompt_tokens"], "tps": round(r["prefill_tps"])} for r in one.get("prefill", [])],
                          "conc": [{"streams": c["streams"], "tps": round(c["aggregate_tps"], 1)} for c in conc.get("conc", [])]})
         else:
             measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "title": title,

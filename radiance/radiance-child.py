@@ -143,6 +143,12 @@ def main():
     if n_model != 1:
         log(f"could not find the model key '{mid}' in {a.model}")
         return 1
+    # router-env: {NAME: value, ...} on one top-level line: environment for the container (Radiance's opt-in switches,
+    # docs/GUIDE.md), not a Radiance key, so the line is taken out of the config the container reads
+    env = {str(k): str(v) for k, v in (cfg.get("router-env") or {}).items()}
+    text = re.sub(r"(?m)^router-env:.*\n?", "", text)
+    if env:
+        log("container env: " + " ".join(f"{k}={v}" for k, v in env.items()))
     mounts = {str(Path(mcfg["model"]).parent): "ro"}
     # ngram-placement disk=DIR / ram=DIR: the table's own file lives in DIR (filled on the first start)
     ng = str(mcfg.get("ngram-placement", ""))
@@ -178,6 +184,8 @@ def main():
             pass
     for host, mode in mounts.items():
         cmd += ["-v", f"{host}:{host}:{mode}"]
+    for k, v in env.items():
+        cmd += ["-e", f"{k}={v}"]
     cmd += [IMAGE, "--config", "/etc/radiance/radiance.yaml"]
     # watchdog, started before the container: it waits for EOF on a pipe only this process holds, which comes when this
     # process ends in any way (a SIGKILL included; `kill -0` would not do, a dead child the router has not reaped yet
