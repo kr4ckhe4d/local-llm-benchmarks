@@ -17,7 +17,7 @@ set -u
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/inkling-radiance; O=${OUT:-$D/run-$(date +%Y%m%d-%H%M)}; mkdir -p $O
 EB=$REPO/benchmarks/radiance-q6/engine-bench.py; KW=${KW:-'{"reasoning_effort": 0}'}  # the PR #586 image wants a string: KW='{"reasoning_effort": "none"}' EFFORT=none
 M=$HOME/llama.cpp/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf
-RAD=$HOME/radiance-models/inkling-i8; RADF=inkling2-mini-i8-vl-dspark.rad; IQ4=$HOME/radiance-models/inkling-iq4r; PORT=8099; SRV=""
+RAD=$HOME/radiance-models/inkling-i8; RADF=inkling2-mini-i8-vl-dspark.rad; IQ4=$HOME/radiance-models/inkling-iq4r; U6=/mnt/fast/radiance-out/inkling-u6; U6F=inkling2-mini-i8-u6e-dflash2.rad; PORT=8099; SRV=""
 ( while sleep 0.5; do a=$(awk '/MemAvailable/{print $2}' /proc/meminfo); if (( a < 3145728 )); then echo "MemAvailable ${a}kB, killing" >&2
     [[ -n $SRV ]] && kill -9 $SRV; docker kill radiance-bench >/dev/null 2>&1; fi; done ) & MW=$!
 cleanup() { kill $MW 2>/dev/null; [[ -n $SRV ]] && kill $SRV 2>/dev/null; docker rm -f radiance-bench >/dev/null 2>&1
@@ -53,7 +53,7 @@ models:
     kv-cache-dtype: bf16
     max-model-len: 131072
     max-num-seqs: 4
-    vision-tower-placement: ram
+${VTP-    vision-tower-placement: ram}
     prefix-cache-mib: 0
 $extra
 EOF
@@ -69,12 +69,13 @@ EOF
   echo "   up after ${i}s (ok=$ok); VRAM $(vram); locked $(awk '/Mlocked/{printf "%.1f", $2/1048576}' /proc/meminfo) GiB"
   docker logs radiance-bench > $O/server-$name.log 2>&1
   if (( ok )) && [[ -n ${SMOKE:-} ]]; then
-    # SMOKE_VARIANTS: JSON objects merged into each request, one line each (default: top-level reasoning_effort $EFFORT)
+    # SMOKE_VARIANTS: JSON objects merged into each request, one line each (default: $KW as chat_template_kwargs, as
+    # engine-bench sends it; EFFORT=x sends a top-level reasoning_effort string instead)
     while IFS= read -r v; do [[ -z $v ]] && continue; echo "   variant $v"
     for q in "What is 17 times 23? Answer with the number only." "Name the capital of Australia and one fact about it, in one sentence."; do
       curl -s -m 300 http://127.0.0.1:8060/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; b={"model":"inkling2-mini","messages":[{"role":"user","content":sys.argv[1]}],"max_tokens":200,"temperature":0}; b.update(json.loads(sys.argv[2])); print(json.dumps(b))' "$q" "$v")" \
         | python3 -c 'import json,sys; r=sys.stdin.read(); d=json.loads(r) if r.strip().startswith("{") else {}; m=(d.get("choices") or [{}])[0].get("message"); print("   ->", repr((m.get("content") or "")[:300]), d.get("usage",{}).get("completion_tokens"), "reasoning chars", len(m.get("reasoning_content") or ""), repr((m.get("reasoning_content") or "")[:120])) if m else print("   !! no reply:", r[:600])'
-    done; done <<< "${SMOKE_VARIANTS:-$(python3 -c 'import json,sys; e=sys.argv[1]; print(json.dumps({"reasoning_effort": int(e) if e.isdigit() else e}))' "${EFFORT:-0}")}"
+    done; done <<< "${SMOKE_VARIANTS:-$(python3 -c 'import json,sys; e=sys.argv[1]; print(json.dumps({"reasoning_effort": e} if e else {"chat_template_kwargs": json.loads(sys.argv[2])}))' "${EFFORT:-}" "$KW")}"
     docker logs radiance-bench > $O/server-$name.log 2>&1
   elif (( ok )) && [[ -n ${KLD_REF:-} ]]; then
     PORT=8060 K=20 FORCE_TEMP=0 TEMPLATE_KWARGS="$KW" python3 $REPO/benchmarks/chat-kld.py run $name external $O/kld-$name.json \
@@ -115,6 +116,12 @@ for arm in ${ARMS:-llama rad-tp1 rad-tp1-nd rad-tp2}; do
     ds-tp1-nd) radiance $arm 1 1 "    num-speculative-tokens: 0" ${DS_IMAGE:-radiance:dspark-pr586} ;;
     ds-tp2) radiance $arm 0,1 2 "$DRAFT
     tp-wire: exact" ${DS_IMAGE:-radiance:dspark-pr586} ;;
+    # int8 attention + 6-bit IQR experts (uncalibrated) + DFlash2, converted here for the current release
+    # (convert/convert-u6.sh, 2026-12-12); text only, so no vision-tower-placement (VTP=)
+    u6-tp1) VTP= radiance $arm 1 1 "$DRAFT" "" $U6 $U6F ;;
+    u6-tp1-nd) VTP= radiance $arm 1 1 "    num-speculative-tokens: 0" "" $U6 $U6F ;;
+    u6-tp2) VTP= radiance $arm 0,1 2 "$DRAFT
+    tp-wire: exact" "" $U6 $U6F ;;
     # StillDeadcode's IQ4R-V4 with incoai's DFlash2 drafter, on the current release
     iq4-tp1) radiance $arm 1 1 "$DRAFT" "" $IQ4 inkling-2-mini-iq4r-v4.rad ;;
     iq4-tp1-nd) radiance $arm 1 1 "    num-speculative-tokens: 0" "" $IQ4 inkling-2-mini-iq4r-v4.rad ;;

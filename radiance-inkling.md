@@ -10,7 +10,8 @@ both cards (269), and 7-8x on prefill. But it is a ~4-bit file against an ~8-bit
 BF16 (KLD 0.0072 against 0.0014; same top token 97.5% against 98.9%). The int8 Radiance build, the like-for-like one,
 does not load in any Radiance release. Built from the pull request it was made with (2026-12-12, [below](#the-int8-build-on-the-tree-it-was-made-with)), it does: KLD
 0.0020, near llama.cpp's Q8, at 125 tok/s on one card with its DSpark drafter (94 without), 177 on both, and the same
-prefill as the IQ4R.
+prefill as the IQ4R. A file converted here for the current release ([below](#a-near-int8-file-for-the-current-release)), int8
+attention with 6-bit experts and DFlash2, gets close to both: KLD 0.0027 at 164 tok/s on one card and 230 on both.
 
 ## Which Radiance file
 
@@ -120,12 +121,52 @@ activations (`nvfp4a8i8`, `libr4d/r4d_moe_nvfp4.hip`) and the DSpark drafter. It
 Scored as the others (drafter off). 0.0020 is 1.5x llama.cpp Q8's 0.00135 and less than a third of the IQ4R's
 0.0072; the card's 0.0033 used a reference with the release's NVFP4 experts.
 
+## A near-int8 file for the current release
+
+2026-12-12. 2.9.0 serves the experts only as IQR or bf16, so the int8 build cannot be patched onto it: the NVFP4
+kernel and DSpark were removed, not left behind. Instead [convert/convert-u6.sh](benchmarks/inkling-radiance/convert/convert-u6.sh)
+converts the release with 2.9.0's own `rad-convert`:
+
+- **Attention and head:** rotated int8, gostar77's rules.
+- **Experts:** 6-bit IQR, the trellis form IQ4R-V4 uses at 4 bits ([trial-u6.recipe](benchmarks/inkling-radiance/convert/trial-u6.recipe)).
+  No calibration: GPTQ without Hessians. The release's experts are themselves 4-bit (NVFP4), so 6 bits stay close.
+- **Drafter:** incoai's DFlash2, at the IQ4R-V4 recipe's rules. Text only: the vision tower was not added
+  (`rad-convert --add-vision` would).
+- **Conversion:** 22 minutes on both cards (`--gpus 0,1`), 19.96 GiB. rad-convert's relative error: int8 linears
+  0.63%, experts 2.2%, drafter 7-10%.
+- **Serving:** the same settings as the IQ4R runs; the vision tower line dropped.
+
+| | 6-bit experts, R9700, no drafter | R9700, DFlash2 | both cards, DFlash2 |
+|---|---:|---:|---:|
+| decode, 4 prompts x 2 (tok/s) | 84.3 | 163.7 | 229.5 |
+| prefill ~2K / ~8K (tok/s) | 6,080 / 6,068 | 6,305 / 5,863 | 8,838 / 8,641 |
+| prefill ~32K / ~64K (tok/s) | 5,423 / 4,764 | 5,432 / 4,771 | 7,951 / 7,256 |
+| ~64K prompt, time to first token | 13.6 s | 13.3 s | 8.7 s |
+| decode after ~2K / ~32K / ~64K | 60.0 / 54.5 / 49.9 | 135.8 / 99.3 / 86.1 | 208.0 / 144.7 / 118.7 |
+| 1 / 2 / 4 streams, total (tok/s) | 83.4 / 132.2 / 181.0 | 131.6 / 231.5 / 282.7 | 205.8 / 320.1 / 416.5 |
+| VRAM | 31.5 GB | 31.5 GB | 14.7 + 15.3 GB |
+| locked RAM | 4.6 GiB | 4.7 GiB | 4.6 GiB |
+
+| against BF16, 5,000 positions | mean KLD | median | 99th pct | same top token |
+|---|---:|---:|---:|---:|
+| Radiance 2.9, int8 + 6-bit experts | 0.00272 ± 0.00010 | 0.00021 | 0.035 | 98.62% |
+
+- **Quality:** 0.0027, between the int8 build's 0.0020 and the Q8's 0.0014 on one side and the IQ4R's 0.0072 on the
+  other. It picks BF16's top token as often as the int8 build (98.62%).
+- **Speed:** DFlash2 nearly doubles it on one card (84 to 164 tok/s), so it decodes 31% faster than the int8 build
+  with DSpark and 2.6x llama.cpp. By text on one card: code and the proof 220-235, the explanation 142-144, the
+  story 115-118. It is 18% slower than the IQ4R (199) and 15% slower on both cards (230 against 269).
+- **Without a drafter** it is a little slower than the IQ4R or the int8 build (84 against 92-94): six bits are more
+  bytes per expert than four.
+
 ## Trade-offs
 
 - **For speed, Radiance's IQ4R-V4 is far ahead:**
   - 3-4x the decode with DFlash2.
   - A 64K prompt read in 8-12 s instead of 96 s.
   - 542 tok/s total over 4 streams on both cards, against 79.
+- **The 6-bit file on 2.9.0 is the practical middle:** KLD 0.0027 (2.6x closer to BF16 than the IQ4R) at 164 tok/s
+  on one card, on the release the router runs.
 - **The int8 build sits between them:** close to the Q8's fidelity (0.0020 against 0.0014) at 1.5x its decode
   without a drafter and 2x with DSpark, with Radiance's prefill. But it only runs on an unreleased tree that the
   router's 2.9.0 cannot serve, and with drafters on it is 37% slower than the IQ4R on one card.

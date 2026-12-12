@@ -391,6 +391,7 @@ CHAT_KLD_MODELS = {
     "inkling-UD-Q8_K_XL": "inkling-2-mini-UD-Q8_K_XL",
     "inkling-radiance-IQ4R-V4": "inkling-2-mini-radiance-IQ4R-V4",
     "inkling-radiance-i8-pr586": "inkling-2-mini-radiance-i8-pr586",
+    "inkling-radiance-i8-u6e": "inkling-2-mini-radiance-i8-u6e",
     "gemma4-12B-radiance-i8g": "gemma-4-12B-it-radiance-i8g",
     "gemma4-12B-radiance-bf16": "gemma-4-12B-it-radiance-bf16",
     "qwen3.8-27B-Q8_0-llama": "qwen3.8-27B-Q8_0",
@@ -1392,6 +1393,7 @@ def main():
          "StillDeadcode's ~4-bit IQ4R-V4 (KLD 0.0072 against BF16, 97.5% same top token), llama.cpp the ~8-bit "
          "UD-Q8_K_XL (0.0014, 98.9%). The int8 Radiance build (int8 attention, NVFP4 experts, DSpark drafter) does not "
          "load in any release; built from Codeberg PR #586, the tree its card names, it scores KLD 0.0020 (98.6%). "
+         "Converted here for 2.9 with 6-bit experts and DFlash2: KLD 0.0027 (98.6%). "
          "Drafters: DFlash2 (IQ4R) and DSpark (int8), up to 7 tokens on an adaptive window; llama.cpp has no Inkling drafter.",
          [(("llama-np1.json", "llama-np4.json"), "llama.cpp router build, UD-Q8_K_XL, R9700", "llama.cpp"),
           (("iq4-tp1-nd.json",), "Radiance 2.8, IQ4R-V4, R9700, no drafter", "radiance"),
@@ -1399,7 +1401,10 @@ def main():
           (("iq4-tp2.json",), "Radiance 2.8, IQ4R-V4, both cards, DFlash2", "radiance"),
           (("../run-20261212-0624-ds/ds-tp1-nd.json",), "Radiance PR #586, int8, R9700, no drafter", "radiance"),
           (("../run-20261212-0624-ds/ds-tp1.json",), "Radiance PR #586, int8, R9700, DSpark", "radiance"),
-          (("../run-20261212-0624-ds/ds-tp2.json",), "Radiance PR #586, int8, both cards, DSpark", "radiance")])]
+          (("../run-20261212-0624-ds/ds-tp2.json",), "Radiance PR #586, int8, both cards, DSpark", "radiance"),
+          (("../run-20261212-u6/u6-tp1-nd.json",), "Radiance 2.9, int8 + 6-bit experts, R9700, no drafter", "radiance"),
+          (("../run-20261212-u6/u6-tp1.json",), "Radiance 2.9, int8 + 6-bit experts, R9700, DFlash2", "radiance"),
+          (("../run-20261212-u6/u6-tp2.json",), "Radiance 2.9, int8 + 6-bit experts, both cards, DFlash2", "radiance")])]
     measurements["engines"] = []
     for run, model, doc, title, note, arm_defs in OTHER_ENGINE_RUNS:
         arms = []
