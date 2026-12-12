@@ -13,10 +13,39 @@ model's page linking to its raw logs: [models](https://covfefe.au/models),
 [code quality](https://covfefe.au/code), [write-ups](https://covfefe.au/doc/readme).
 
 **Hardware now:** Ryzen 7 9800X3D, 32 GB DDR5-6000, RX 9070 XT + Radeon AI PRO
-R9700 (48.9 GB VRAM, both PCIe 5.0 x8), CachyOS, ROCm 7.2.4. llama.cpp is the
-router branch: upstream plus the Inkling-2 fusions (`inkling2-strata-ideas`, since 2026-11-23), last rebased
-2026-12-05 (build 13038). **Default model since 2026-12-05: Qwen4-35B-A3B** (`pi-local.sh`, `claude-local.sh`,
-`aider-local.sh`, the Qwen Code template).
+R9700 (48.9 GB VRAM, both PCIe 5.0 x8), CachyOS, ROCm 10.2 (since 2026-12-12; 7.2.4 before). The llama-server
+router serves both engines: llama.cpp presets as llama-server child processes, Radiance presets in a Docker container started by
+[radiance/radiance-child.py](radiance/radiance-child.py). **Default model: Qwen4-35B-A3B on Radiance**
+(`qwen4-35B-A3B-radiance-iq6r-128k`, since 2026-12-10), used by `pi-local.sh`, `claude-local.sh`,
+`aider-local.sh` and the Qwen Code and DeepSeek Harness templates.
+
+## Models in the router (2026-12-12)
+
+Speeds are decode, greedy, from the write-ups; presets and their measurements are in
+[`models-preset.ini`](models-preset.ini) and [radiance/](radiance/).
+
+**Radiance** (2.9.0, Docker image `stilldeadcode/radiance`)
+
+| Preset | Model | Cards | Decode |
+|---|---|---|---:|
+| `qwen4-35B-A3B-radiance-iq6r-128k` (default) | Qwen4 35B-A3B, IQ6R, MTP drafter, E4M3 hyper-connection weights | both | ~366 tok/s |
+| `qwen4-35B-A3B-radiance-iq8r-128k` | Qwen4 35B-A3B, IQ8R, DFlash2 drafter | both | ~309 tok/s |
+| `inkling-2-mini-radiance-u6e-128k` | Inkling 2 Mini: int8 attention, 6-bit experts, DFlash2 drafter, vision | both | ~231 tok/s |
+| `gemma4-12B-radiance-i8g-256k` | Gemma 4 12B, int8, drafter, vision and audio | both | ~196 tok/s |
+| `qwen3.8-27B-radiance-iq8r-128k` | Qwen3.8-27B, IQ8R, DFlash2 drafter, vision | R9700 only | ~93 tok/s |
+
+**llama.cpp** (the fork's `router` branch)
+
+| Preset | Model | Decode |
+|---|---|---:|
+| `huihui-qwen3.8-27B-abliterated-q6-32k` / `-128k` / `-256k` | Huihui Qwen3.8-27B abliterated, UD-Q6_K_XL | ~55 tok/s |
+| `bonsai2.5-27B-ternary-vision-128k` | Ternary Bonsai 2.5 27B, Q2_0 + MTP, vision | ~92 tok/s |
+
+Older preset names (`qwen4-128k`, `qwen3.8-27B-q8-128k`, `inkling-2-mini-q8-128k`,
+`gemma4-12B-bf16-vision-256k` and others) are aliases of the Radiance presets. Write-ups:
+[radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md),
+[radiance-inkling.md](radiance-inkling.md), [radiance-gemma4-12b.md](radiance-gemma4-12b.md),
+[radiance-qwen38-27b.md](radiance-qwen38-27b.md), [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md).
 
 ## Headline results (two cards, 2026-10 to 2026-12)
 
