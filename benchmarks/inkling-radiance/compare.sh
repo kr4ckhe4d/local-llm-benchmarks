@@ -17,7 +17,7 @@ set -u
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/inkling-radiance; O=${OUT:-$D/run-$(date +%Y%m%d-%H%M)}; mkdir -p $O
 EB=$REPO/benchmarks/radiance-q6/engine-bench.py; KW=${KW:-'{"reasoning_effort": 0}'}  # the PR #586 image wants a string: KW='{"reasoning_effort": "none"}' EFFORT=none
 M=$HOME/llama.cpp/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf
-RAD=$HOME/radiance-models/inkling-i8; RADF=inkling2-mini-i8-vl-dspark.rad; IQ4=$HOME/radiance-models/inkling-iq4r; U6=/mnt/fast/radiance-out/inkling-u6; U6F=inkling2-mini-i8-u6e-dflash2.rad; PORT=8099; SRV=""
+RAD=$HOME/radiance-models/inkling-i8; RADF=inkling2-mini-i8-vl-dspark.rad; IQ4=$HOME/radiance-models/inkling-iq4r; U6=/mnt/fast/radiance-models/inkling-u6; U6F=inkling2-mini-i8-u6e-dflash2.rad  # text-only file, deleted 2026-12-12 (the router serves the -vl one); PORT=8099; SRV=""
 ( while sleep 0.5; do a=$(awk '/MemAvailable/{print $2}' /proc/meminfo); if (( a < 3145728 )); then echo "MemAvailable ${a}kB, killing" >&2
     [[ -n $SRV ]] && kill -9 $SRV; docker kill radiance-bench >/dev/null 2>&1; fi; done ) & MW=$!
 cleanup() { kill $MW 2>/dev/null; [[ -n $SRV ]] && kill $SRV 2>/dev/null; docker rm -f radiance-bench >/dev/null 2>&1

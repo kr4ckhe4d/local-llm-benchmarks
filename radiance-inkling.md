@@ -159,6 +159,11 @@ converts the release with 2.9.0's own `rad-convert`:
 - **Without a drafter** it is a little slower than the IQ4R or the int8 build (84 against 92-94): six bits are more
   bytes per expert than four.
 
+**On the router since 2026-12-12** as `inkling-2-mini-radiance-u6e-128k` ([radiance/inkling2-mini-u6e.yaml](radiance/inkling2-mini-u6e.yaml)),
+with the vision tower added (`rad-convert --add-vision`, 22.1 GB), replacing the llama.cpp Q8 presets, whose names
+route to it. Through the router it answers text, a two-colour picture ("Left is red, right is blue.") and the effort
+levels. The Q8 GGUF, the IQ4R-V4 and the int8 .rad were deleted that day.
+
 ## Trade-offs
 
 - **For speed, Radiance's IQ4R-V4 is far ahead:**
