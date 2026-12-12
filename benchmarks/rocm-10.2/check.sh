@@ -10,6 +10,7 @@ set -u
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/rocm-10.2; OUT=${OUT:-$D/run-$(date +%Y%m%d-%H%M)}; mkdir -p $OUT
 OLD=${OLD:-$HOME/llama.cpp-q4dec/build/bin}; NEW=${NEW:-$HOME/llama.cpp/build/bin}
 INK=$HOME/llama.cpp/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf
+# INK and HUI were deleted 2026-12-11 / 2026-12-12 (both models moved to Radiance): download them before a rerun
 HUI=$HOME/llama.cpp/models/Huihui-Qwen3.8-27B-abliterated-UD-Q6_K_XL.gguf
 trap 'curl -sf -m3 http://127.0.0.1:8090/health >/dev/null || $REPO/switch-model.sh router nothink >/dev/null 2>&1; echo "== done $(date -u +%T)"' EXIT
 $REPO/switch-model.sh stop >/dev/null; sleep 3

@@ -103,7 +103,7 @@ matter; Muse does not.
 | **Writing code, default** | `qwen4-35B-A3B-radiance-iq6r-128k` (until 2026-12-11 the GGUF `qwen4-35B-A3B-q6-vision-128k`) | ~316 tok/s on Radiance, best agentic score here (50/63 on [agent-eval](agent-eval.md), 0 false "done" claims), reads screenshots |
 | **Hard problems, second opinion** | `inkling-2-mini-q8-128k` or `qwen3.8-27B-radiance-iq8r-128k` | Inkling: 47/63, also 0 false claims, thinks briefly every turn (twice Qwen4's time). Qwen3.8 IQ8R on Radiance (Q8_0 on llama.cpp until 2026-12-11): dense, near-lossless, 93 tok/s |
 | **Reading, summarising, search** | the default, at 128K | At ~316 tok/s there is no faster model to swap to for map-reduce, and not swapping saves the cold load |
-| **Long single-pass reads** | `huihui-qwen3.8-27B-abliterated-q6-256k` (Qwen4 on Radiance stops at 128K; the 256K GGUF preset was removed 2026-12-11) | Huihui recalled 5/5 at 240K, at 20.9 tok/s |
+| **Long single-pass reads** | `qwen4-35B-A3B-radiance-iq6r-512k` (since 2026-12-12, [radiance-qwen4-long.md](radiance-qwen4-long.md)); `gemma4-12B-radiance-i8g-256k` is the other preset past 128K (the Qwen4 256K GGUF preset went 2026-12-11 and `huihui-qwen3.8-27B-abliterated-q6-256k` on 2026-12-12; its name now routes to the 128K Radiance huihui preset) | Qwen4 recalled 5/5 planted facts up to 500K (and at 1M by hand); a ~500K prompt reads in ~1 min, then ~270 tok/s |
 
 Until 2026-12-05 this table named Gemma 4 26B (default until 2026-10-12), Qwen3.6, gpt-oss-20b and Qwen3.8
 UD-Q6_K; all are removed.

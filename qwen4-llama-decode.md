@@ -38,6 +38,9 @@ there 2,278 -> 3,347).
 | 20 (Q8_0 only) | with Q8_0 routed experts step 18 did not apply: upstream's same-type shared-expert fusion ran instead, 7 launches a MoE layer, and the step 14 q8_1 hand-offs missed | step 18's launches for all-Q8_0 blocks: the shared expert as a routed channel in gate+up (now with the q8_1 copy) and a mixed channel in down; the matcher also takes the graph order upstream's fusion leaves | Q8_0, both cards: 84.7 -> 86.6 **+2.3%** (pp3 184.1 -> 189.9, +3.2%) | Q8_0: 121.3 -> 124.5 **+2.7%** | Q8_0: 1,186 -> 1,030 (3-token pass 1,124 -> 968); Q6 unchanged | bit-identical |
 | 21 (Q3-Q5 quants) | unsloth's smaller quants pair Q4_K/Q5_K/IQ4_XS gate+up with a Q5_K/Q6_K/Q4_K down; step 18 took one routed type, so it never fired there | step 18 with gate/up and down each Q4_K, Q5_K, Q6_K or IQ4_XS (all 8 warps a row at one token on RDNA4, like Q8_0) | UD-Q4_K_XL: 104.6 -> 111.2 **+6.3%** (pp3 +3.3%) | UD-Q4_K_XL: 135.0 -> 137.9 **+2.1%** | UD-Q4_K_XL: 1,127 -> 1,010 | bit-identical |
 | 22 (IQ4_XS, IQ2_M) | those files store the hyper-connection up matmul as Q6_K; step 4's mix kernels took Q8_0 only, so the whole HC fusion was off | the up kernel also reads Q6_K rows of one block (each lane's 8 weights unpacked to int8, d*scale as the factor) | UD-IQ4_XS (with 21): 91.5 -> 116.5 **+27%** (pp3 204 -> 243) | UD-IQ4_XS: 119.6 -> 139.7 **+17%** | UD-IQ4_XS: 1,765 -> 1,010 | KLD vs upstream 0.025 (the rounding floor) |
+| 23 (huihui Qwen3.8) | Qwen3.8's GDN layer end is step 9's pattern with `silu(z)` instead of `sigmoid(z)`, and its graph puts the z projection between the norm and the gate, so step 9 never matched: rms_norm*w, silu*mul and `quantize_q8_1` a layer | step 9's kernel with a silu variant; the fusion runs the z matmul first when the graph placed it inside the pattern | huihui: 23.83 -> 23.98 **+0.6%** (pp3 +0.6%) | huihui, 23-25 together: 46.4 -> 47.2 **+1.6%** | huihui: -96 | bit-identical |
+| 24 (mixed gate/up) | unsloth gives gate and up different types in 27 of huihui's 64 FFN layers (Q6_K/Q8_0, Q8_0/Q6_K, Q5_K/Q6_K, ...); upstream's gate+up+GLU fusion wants one type, so those layers ran 3 launches | one mmvq kernel runs each matrix's K loop with its own type (Q4_K, Q5_K, Q6_K and Q8_0 share RDNA4's block shape), 1-4 columns; it stands aside where either matmul would take few-row MMQ on its own (Q5_K at 3 tokens) | huihui: 23.73 -> 23.98 **+1.1%** (pp3 +0.3%) | (with 23) | huihui: -54 | bit-identical |
+| 25 (dense norms) | each of huihui's 129 rms_norm*w a token fed a quantized matmul that quantized the norm's output again | the norm kernel also writes that q8_1 copy into the step 5 cache when a quantized matmul reads it next | huihui: 23.82 -> 23.98 **+0.7%** (pp3 +0.7%) | (with 23) | huihui: 1,176 -> 870 (3-token pass 1,563 -> 1,276) with 23-24 | bit-identical |
 
 What was done in each step, in short (details in the log below):
 
@@ -155,6 +158,8 @@ Every bit-identical step has an env switch (`GGML_CUDA_*=0`) and was checked wit
 base run's log-probs as 16-bit values, so even an identical build reads 99.9% KLD ~0.00005 and PPL(Q)/PPL(base)
 ~1.002 against its own base: 0.000051 / 0.000047 at `-ub 1` / `-ub 3` in every bit-identical Q6 log at 512 x 8. Identity shows
 as the same PPL(Q) and statistics as the switch-off build in `--kl-divergence` mode, with the same text and drafts.)
+
+**Other models.** On the huihui Qwen3.8-27B (dense GDN hybrid) steps 5, 13 and 19 fire: +1.6% decode, +0.7% 3-token passes, 272 launches a token fewer. Steps 23-25 port the rest (GDN out with silu, gate+up+GLU with mixed types, norms writing the next matmul's q8_1 input): another +2.2% decode (23.46 -> 23.98), +1.6% with MTP (46.4 -> 47.2), 1,176 -> 870 launches a token, bit-identical. The model is bandwidth-bound, so that is about half of what is left (section [Other models](#other-models-huihui-qwen38-27b-2026-12-12) at the end).
 
 ## The improvements in pictures
 
@@ -1730,3 +1735,103 @@ traced on an Inkling model. Its suite passes 23,459/23,460 (the known case).
 Upstream also changed `ggml-cuda/fattn.cu` and `fattn-common.cuh` (`9b2d8001a`, sparse decode for a q8_0 K/V cache);
 that path is NVIDIA-only (Turing tensor cores) and leaves the RDNA4 sparse path of step 17 untouched. No CUDA compile
 was run this time. Backups: `*-pre-rebase-20261208` branches, the old binaries in `~/llama-bins/aeae5dd73`.
+
+### 2026-12-12: rebased onto upstream e578dffa8
+
+Nine upstream commits (the scheduler now grows in place, `ggml-backend.cpp`; Nemotron 3.5 support; mtmd image
+decoding; tokenizer, SYCL, OpenCL and Hexagon work), none in `ggml-cuda/`. qwen4-decode (steps 23-25 included)
+and inkling2-strata-ideas rebased without conflicts: qwen4-decode `00f9ae108`, router `ae07a98f6`,
+inkling2-strata-ideas `faa5b110f`. `rebase-check.sh` now takes `MODEL` (no Qwen4 GGUF is left on disk) and ran on
+huihui's Qwen3.8 ([`rebase-e578dff/`](benchmarks/qwen4-decode/rebase-e578dff/)): test-backend-ops 23,953/23,954
+(the known f16 MUL_MAT), launches equal (1,091 a 1-token pass, 1,164 a 3-token pass), KLD against the pre-rebase
+build 0 at `-ub 1` and `-ub 3`. Router: thinking check 7/7, huihui 128K preset 52.5 tok/s (52.6 before), same
+drafts. inkling2-strata-ideas: test-backend-ops 23,679/23,680 (the same f16 case).
+
+## Other models: huihui Qwen3.8-27B (2026-12-12)
+
+Do the branch's fusions help the other llama.cpp model on the router, the huihui abliterated Qwen3.8-27B
+(UD-Q6_K_XL, arch `qwen35`)? It is a dense GDN hybrid: 48 GDN layers and 16 gated-attention layers, no MoE, no
+hyper-connections, no sparse attention. So steps 2, 4, 6, 10, 12, 14-18 and 20-22 (hyper-connections, MoE, the QSA
+indexer) have nothing to match. The router build (`c141f90e0`, ROCm 10.2) already carries every step and enables
+it on RDNA4 without any model check, so whatever does match is already live on the huihui presets.
+
+A/B on the R9700 alone, `GGML_CUDA_RDNA4_OFF=all` against the default, q8_0 KV as in the presets, alternating twice
+([`huihui/`](benchmarks/qwen4-decode/huihui/)):
+
+| | all off | on | gain |
+|---|---:|---:|---:|
+| tg256 (tok/s) | 23.11 / 23.10 | 23.47 / 23.47 | **+1.6%** |
+| pp3, the MTP verify shape (tok/s) | 63.34 / 63.32 | 63.78 / 63.80 | **+0.7%** |
+| launches a decode token | 1,448 | 1,176 | -272 |
+| launches a 3-token pass | 1,921 | 1,563 | -358 |
+
+What fires (kernel traces, `trace-*.log`):
+
+* **step 5, q8_1 reuse**: `quantize_q8_1` 460 -> 204 a token (471 -> 201 a 3-token pass). The GDN qkv / z / alpha /
+  beta projections and the attention q/k/v all read one normed input.
+* **step 19, attention gate**: `qwen4_attn_gate` in all 16 attention layers. Qwen3.8's gate has the same graph form
+  (CONT of the gate half of the q projection, sigmoid, mul).
+* **glu_multi (step 13)**: fused gate+up+GLU at 3 tokens in 36 FFN layers. It needs gate and up of one type, and
+  unsloth's file mixes them in 27 of 65 layers (Q6_K/Q8_0, Q5_K/Q6_K, ...).
+
+What does not fire, and why:
+
+* **steps 7-9 (GDN prep, conv, out)**: upstream now fuses the first two itself (`ssm_conv_state_f32`, and the
+  gating inside `gated_delta_net_cuda`). Step 9's matcher wants `sigmoid(z)`; Qwen3.8's `build_norm_gated` uses
+  `silu(z)`, so each GDN layer still ends in rms_norm*w, silu*mul and `quantize_q8_1` (3 launches).
+* **step 1 / 11 (small_k)**: every matmul here has K >= 5,120.
+
+Why the gain is small: decode is weight bandwidth. The matmuls take 39.1 of the 40.7 ms GPU time a token
+(23.1 GiB in 39.1 ms, ~635 GB/s, the card's limit), and wall time is 42.6 ms. Everything other than the matmuls,
+small kernels and launch gaps, is ~3.5 ms (~8%), and that bounds any further fusion. HIP graphs and graph reuse
+already work (`huihui-reuse.log`: 198/198 graphs reused, 23.53 tok/s in llama-completion, 23.31 with graphs off).
+
+### Steps 23-25: the three ports
+
+Each has its own `GGML_CUDA_RDNA4_OFF` name (`gdn_out` covers 23 as it covers 9; `glu_mixed`; `norm_q8`) and is
+checked by `test-backend-ops` (QWEN4_GDN_OUT with silu and with the z matmul inside the pattern, 40/40;
+DENSE_FFN_MIXED, rms_norm*w -> mixed gate/up -> swiglu -> down at 1-9 tokens, 36/36). Validation:
+[`huihui/ports.sh`](benchmarks/qwen4-decode/huihui/ports.sh), log `ports.log`.
+
+* **23, GDN out with silu.** Step 9's kernel gains a `silu` template switch. The harder part was the graph:
+  `build_norm_gated` emits the z projection (`wqkv_gate`) after the norm, so the norm's MUL and the SILU are not
+  neighbours. The matcher now accepts one MUL_MAT between them if it produces z and does not read the norm or write
+  its input or weight; the fusion runs that matmul through the regular op first, then the fused kernel. 48 layers,
+  2 launches each.
+* **24, gate+up+GLU with mixed types.** `mul_mat_vec_q` gets a gate weight type: the up rows run their K loop with
+  the up type, then the gate rows with the gate's, each exactly as its own launch would (same warps, same rows a
+  block, same order), so the output is unchanged. Q4_K, Q5_K, Q6_K and Q8_0 share RDNA4's block shape (8 warps on a
+  row at 1 column, 4 warps on 2 rows at 2-4), which is what makes one launch possible. A first version also fused
+  the 3-token passes where upstream sends Q5_K to few-row MMQ: not exact there (PPL at -ub 3 moved 6.6597 ->
+  6.6612), so the fusion now stands aside wherever either matmul would leave mmvq.
+* **25, norms with a q8_1 output.** When the next node reading `rms_norm*w` is a quantized matmul (found the way
+  step 5 finds consumers, up to 32 nodes ahead, which reaches past the GDN layers' conv/state nodes), the norm
+  kernel quantizes its float4 stores to q8_1 in the same pass and commits the copy to the step 5 cache. 129 norms a
+  token. With step 23 writing ssm_out's input, no `quantize_q8_1` launch is left in decode (204 a token before,
+  4 in a 3-token pass).
+
+A/B on the R9700 alone (`llama-bench -p 3 -n 256 -r 5`, q8_0 KV), router build (`c141f90e0`) against the branch,
+alternating twice, then each port off on its own, twice:
+
+| | router build | branch | gdn_out off | glu_mixed off | norm_q8 off |
+|---|---:|---:|---:|---:|---:|
+| tg256 (tok/s) | 23.46 / 23.47 | **23.97 / 23.98 / 23.98** | 23.83 / 23.84 | 23.73 / 23.73 | 23.82 / 23.83 |
+| pp3 (tok/s) | 63.95 / 64.04 | **65.05 / 65.03 / 65.02** | 64.61 / 64.65 | 64.78 / 64.87 | 64.58 / 64.57 |
+| launches a decode token | 1,176 | **870** | | | |
+| launches a 3-token pass | 1,563 | **1,276** | | | |
+
+Against everything off (23.10 tok/s) decode is now **+3.8%**, about half of the ~8% that is not matmul time.
+
+The MTP preset (128K, q8_0 KV, both cards, draft-mtp n-max 2, `llama_bench_match.py --model huihui`, 4 prompts x
+512 tokens, two runs each, alternating twice): router build 46.4 / 46.4 tok/s, branch **47.1 / 47.2** (+1.6%); drafts
+accepted 2,463 of 3,241 (76.0%) in every run.
+
+Output: KLD on wikitext (8 chunks of 512) against a router-build base at `-ub 1`: branch mean 0.000000, 99.9%
+0.000052 (the base file's 16-bit floor), same top token 100%. At `-ub 3` the branch gives exactly the router
+build's numbers (PPL 6.659713, KLD 0.000461, 99.9% 0.008840, same top 98.824%). Greedy text through
+llama-server with the drafter, 4 prompts: identical, with the same drafts accepted per prompt.
+
+On the router since 2026-12-12 (`router` = this commit + the LOCAL router-exec commit, `e5f7040d4`): the 7-request
+thinking check passes on `huihui-qwen3.8-27B-abliterated-q6-128k`, and that preset (its own draft settings, the
+router's sampling off for the bench) gives 52.6 tok/s over 4 prompts x 2 runs, drafts 67.4%
+([`router-after.log`](benchmarks/qwen4-decode/huihui/router-after.log)).

@@ -30,22 +30,27 @@ Speeds are decode, greedy, from the write-ups; presets and their measurements ar
 |---|---|---|---:|
 | `qwen4-35B-A3B-radiance-iq6r-128k` (default) | Qwen4 35B-A3B, IQ6R, MTP drafter, E4M3 hyper-connection weights | both | ~366 tok/s |
 | `qwen4-35B-A3B-radiance-iq8r-128k` | Qwen4 35B-A3B, IQ8R, DFlash2 drafter | both | ~309 tok/s |
+| `qwen4-35B-A3B-radiance-iq6r-512k` | The default with a 512K window: i8 KV, 11.5 GiB locked RAM; a ~500K prompt reads in ~1 min | both | ~271 tok/s at 500K |
 | `inkling-2-mini-radiance-u6e-128k` | Inkling 2 Mini: int8 attention, 6-bit experts, DFlash2 drafter, vision | both | ~231 tok/s |
 | `gemma4-12B-radiance-i8g-256k` | Gemma 4 12B, int8, drafter, vision and audio | both | ~196 tok/s |
 | `qwen3.8-27B-radiance-iq8r-128k` | Qwen3.8-27B, IQ8R, DFlash2 drafter, vision | R9700 only | ~93 tok/s |
+| `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-128k` | Huihui Qwen4 35B-A3B abliterated, IQ8R (converted here), DFlash2 drafter, vision | both | ~294 tok/s |
+| `huihui-inkling-2-mini-abliterated-radiance-u6e-128k` | Huihui Inkling 2 Mini abliterated, the stock preset's recipe (converted here), DFlash2, vision | both | ~239 tok/s |
+| `huihui-qwen3.8-27B-abliterated-radiance-iq8r-128k` | Huihui Qwen3.8-27B abliterated, IQ8R rounded to nearest (converted here), DFlash2, vision | R9700 only | ~92 tok/s |
 
 **llama.cpp** (the fork's `router` branch)
 
 | Preset | Model | Decode |
 |---|---|---:|
-| `huihui-qwen3.8-27B-abliterated-q6-32k` / `-128k` / `-256k` | Huihui Qwen3.8-27B abliterated, UD-Q6_K_XL | ~55 tok/s |
 | `bonsai2.5-27B-ternary-vision-128k` | Ternary Bonsai 2.5 27B, Q2_0 + MTP, vision | ~92 tok/s |
 
 Older preset names (`qwen4-128k`, `qwen3.8-27B-q8-128k`, `inkling-2-mini-q8-128k`,
-`gemma4-12B-bf16-vision-256k` and others) are aliases of the Radiance presets. Write-ups:
-[radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md),
+`gemma4-12B-bf16-vision-256k`, the huihui llama.cpp presets removed 2026-12-12 and others) are aliases of the
+Radiance presets. Write-ups:
+[radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md), [radiance-qwen4-long.md](radiance-qwen4-long.md),
 [radiance-inkling.md](radiance-inkling.md), [radiance-gemma4-12b.md](radiance-gemma4-12b.md),
-[radiance-qwen38-27b.md](radiance-qwen38-27b.md), [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md).
+[radiance-qwen38-27b.md](radiance-qwen38-27b.md), [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md),
+[huihui-qwen4-inkling.md](huihui-qwen4-inkling.md), [huihui-radiance.md](huihui-radiance.md).
 
 ## Headline results (two cards, 2026-10 to 2026-12)
 
@@ -95,6 +100,7 @@ in the linked files.
 | [radiance-inkling.md](radiance-inkling.md) | Inkling-2-Mini on Radiance 2.8 against llama.cpp: StillDeadcode's IQ4R-V4 with the DFlash2 drafter decodes 199 tok/s on the R9700 (269 on both cards) against llama.cpp UD-Q8_K_XL's 62, and prefills 7-8x faster, but drifts 5x as far from BF16 (KLD 0.0072 against 0.0014). The int8 Radiance build does not load: its DSpark drafter is refused |
 | [radiance-gemma4-12b.md](radiance-gemma4-12b.md) | Gemma 4 12B on Radiance 2.8 against llama.cpp, R9700 alone: an int8 .rad converted here from Google's release decodes 112 tok/s against llama.cpp BF16's 41.5 and prefills 13x faster, at KLD 0.0053 against BF16 (a BF16 .rad: 0.0007, 58 tok/s) |
 | [radiance-qwen38-27b.md](radiance-qwen38-27b.md) | Qwen3.8-27B on Radiance 2.8 against llama.cpp: StillDeadcode's published IQ8R + DFlash2 decodes 93 tok/s on the R9700 at 128K against llama.cpp Q8_0 + MTP's 38.6 on both cards, prefills 1.7x faster and holds 53 tok/s after a 60K prompt (28), at the same quality (KLD against BF16 0.00030 vs 0.00023). Both cards reach 163 tok/s but fit only ~25K tokens. Now the router's Qwen3.8 |
+| [radiance-qwen4-long.md](radiance-qwen4-long.md) | Qwen4 on Radiance past 128K: 512K (now a router preset, i8 KV, 11.5 GiB locked RAM) and 1M both load on the two cards. Needle recall 5/5 from 128K to 1,000,377 tokens; a ~500K prompt prefills in 59 s and decodes at 271 tok/s, 1M in 3 min 48 s at 85 tok/s. i8 KV beat bf16 at every depth; 1M is not a preset (20 GiB locked RAM) |
 | [radiance-qwen4-profile.md](radiance-qwen4-profile.md) | Radiance's Qwen4 decode profiled against the llama.cpp fusions: it already has their equivalents (640 launches a token against ~1,010; 120.6 tok/s against 107.8 on the R9700), and the profile found its BF16 hyper-connection weights at 18% of a step. Radiance's own `RADIANCE_HC_QUANT_E4M3=1` takes plain decode to 131 tok/s (+8.7%) and the router setup 316 -> 366 (+16%) at the same KLD against BF16 |
 | [inkling-strata-vs-llama.md](inkling-strata-vs-llama.md) | Inkling-2-Mini on Strata against llama.cpp, same Q8 GGUF: Strata 68 against 53 tok/s because llama.cpp runs 2,138 kernels per token to Strata's 915. Strata's fusions taken onto the branch `inkling2-strata-ideas`: 54 -> 62 tok/s, 1,233 kernels, bit-identical logits, 128K now at `-ub 512` (33K prompt 510 -> 716 tok/s). Strata's no-thinking prefill makes Inkling refuse harmless prompts (6 of 10 against 0 of 10) |
 | [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md) | Huihui-Qwen3.8-27B-abliterated UD-Q6_K_XL against stock Qwen3.8 Q6 from 0 to 120K context (2.5-3.6% slower generation, 8-13% faster prefill), then Huihui alone to 261K: 20.9 tok/s and recall 5/5 at 240K |

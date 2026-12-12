@@ -11,7 +11,10 @@ set -u
 : "${OLD:?OLD=<bin dir before the rebase>}" "${NEW:?NEW=<bin dir after>}"
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/qwen4-decode
 OUT=${OUT:-$D/rebase-$(date +%Y%m%d)}; mkdir -p $OUT /mnt/fast/tbo-full-raw /mnt/fast/kld-tmp
-M=$HOME/llama.cpp/models/Qwen4-35B-A3B/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf
+# MODEL overrides the model. No Qwen GGUF is on the PC since 2026-12-12 (Qwen4 GGUF deleted 2026-12-11, huihui
+# Qwen3.8 UD-Q6_K_XL 2026-12-12, when huihui moved to Radiance): download one first, e.g.
+# hf download huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF Huihui-Qwen3.8-27B-abliterated-UD-Q6_K_XL.gguf, and pass MODEL=.
+M=${MODEL:-$HOME/llama.cpp/models/Qwen4-35B-A3B/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf}
 K=/mnt/fast/kld-tmp/rc
 # failures that upstream has as well, or known flaky outside Qwen4 (see qwen4-llama-decode.md)
 KNOWN='MUL_MAT\(type_a=f16,type_b=f32,m=16,n=2105344|CTRL_BATCH\(n_ctrl=3,n_embd=2304'

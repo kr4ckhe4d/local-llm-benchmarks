@@ -400,6 +400,10 @@ CHAT_KLD_MODELS = {
     "qwen3.8-27B-radiance-iq8r": "qwen3.8-27B-radiance-IQ8R",
     "qwen3.8-27B-radiance-iq8r-tp2": "qwen3.8-27B-radiance-IQ8R-tp2",
     "qwen3.8-27B-radiance-iq8r-tp2-i8kv": "qwen3.8-27B-radiance-IQ8R-tp2-i8kv",
+    "huihui-qwen3.8-UD-Q6_K_XL": "huihui-qwen3.8-27B-abliterated-UD-Q6_K_XL",
+    "huihui-qwen3.8-radiance-iq8r-rtn": "huihui-qwen3.8-27B-abliterated-radiance-IQ8R-rtn",
+    "huihui-inkling-Q8_0": "huihui-inkling-2-mini-abliterated-Q8_0",
+    "huihui-inkling-radiance-i8-u6e": "huihui-inkling-2-mini-abliterated-radiance-i8-u6e",
 }
 
 
@@ -1379,6 +1383,21 @@ def main():
           (("tp1-nd-e4m3.json",), "R9700, no drafter, E4M3 mix", "radiance"),
           (("tp2-router.json",), "both cards, MTP (router), BF16 mix", "radiance"),
           (("tp2-router-e4m3.json",), "both cards, MTP (router), E4M3 mix", "radiance")]),
+        ("benchmarks/radiance-long", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4-long.md",
+         "Radiance IQ6R with a 512K window: i8 against bf16 KV",
+         "Both cards, the router's IQ6R config with a 512K window (Radiance 2.9.0). Each point is one wikitext prompt "
+         "with five facts planted at 5-95% depth: prefill = time to the first token, decode = a 400-token summary of "
+         "the same prompt. Needle recall was 5/5 at every point. i8 is the router preset "
+         "qwen4-35B-A3B-radiance-iq6r-512k (11.5 GiB locked RAM); bf16 needs 17.0 GiB and leaves the experts less VRAM.",
+         [(("run-20261212-needle/512k-i8.json",), "512K window, i8 KV (router preset)", "radiance"),
+          (("run-20261212-needle/512k-bf16.json",), "512K window, bf16 KV", "radiance")]),
+        ("benchmarks/radiance-long", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4-long.md",
+         "Radiance IQ6R with a 1M window",
+         "The same config with a 1M window and i8 KV (20.2 GiB locked RAM, ~5.5 GiB of RAM left, so not a preset). "
+         "Needle recall 5/5 at every point, up to 1,000,377 tokens. Past 256K it is slower than the 512K preset at the "
+         "same depth (decode 136 against 271 tok/s at ~500K): the larger cache leaves the experts 3.5 GiB of VRAM a "
+         "card instead of 7.8, so more of them stream from host RAM.",
+         [(("run-20261212-needle/1m-i8.json",), "1M window, i8 KV", "radiance")]),
         ("benchmarks/qwen38-27b-radiance", "qwen3.8-27B-Q8_0", "radiance-qwen38-27b.md",
          "Radiance (IQ8R) against llama.cpp (Q8_0)",
          "128K context, greedy, thinking off, timed from the client. Radiance 2.8 serving StillDeadcode's published IQ8R "
