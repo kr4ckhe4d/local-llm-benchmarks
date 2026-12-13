@@ -1747,6 +1747,21 @@ huihui's Qwen3.8 ([`rebase-e578dff/`](benchmarks/qwen4-decode/rebase-e578dff/)):
 build 0 at `-ub 1` and `-ub 3`. Router: thinking check 7/7, huihui 128K preset 52.5 tok/s (52.6 before), same
 drafts. inkling2-strata-ideas: test-backend-ops 23,679/23,680 (the same f16 case).
 
+### 2026-12-13: rebased onto upstream e985837fb
+
+27 upstream commits, four in the CUDA/HIP backend: MMVF for F32 matrices of few rows (`87fc32a54`, beside our RDNA4
+mmvf grid padding), signed Q8 values on HIP (`5b6581740`), the RDNA3 mmf cutoff (`e73bdeb34`), and the Qwen4
+hyper-connection norm kept on the layer's device (`60322a5cc`, `qwen4exp.cpp`). The rest are server, UI, Hexagon,
+OpenCL and model fixes. All three branches rebased without conflicts: inkling2-strata-ideas `440aec628`,
+qwen4-decode `075a90e56` (onto the rebased Inkling commits minus the Inkling-only revert), router `edeafa568`.
+Checks on huihui's Qwen3.8 UD-Q6_K_XL ([`rebase-e985837/`](benchmarks/qwen4-decode/rebase-e985837/)):
+test-backend-ops 23,972/23,974 (the known f16 MUL_MAT and CTRL_BATCH cases), launches equal (54,554 dispatches
+over 50 1-token passes, 58,200 over 50 3-token passes), KLD against the pre-rebase build 0 at `-ub 1` and `-ub 3`.
+inkling2-strata-ideas: 23,698/23,700 (the same two). Router: thinking check 7/7 on Bonsai 2.5 (the only llama.cpp
+preset left), Bonsai decode through `throughput-test.py` 78.8 tok/s old against 79.3 new (two alternating
+runs each, draft acceptance 77.2% in all), Radiance IQ6R through `router-exec` answers. No CUDA compile this time.
+Backups: `*-pre-rebase-20261213` branches, the old binaries in `~/llama-bins/ae07a98f6`.
+
 ## Other models: huihui Qwen3.8-27B (2026-12-12)
 
 Do the branch's fusions help the other llama.cpp model on the router, the huihui abliterated Qwen3.8-27B
