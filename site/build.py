@@ -1455,6 +1455,49 @@ def main():
             measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "title": title,
                                             "note": note, "arms": arms})
 
+    # MoE expert count k and Eq. 4 (benchmarks/moe-eq4, moe-eq4.md): math battery rows per arm and seed,
+    # KLD/PPL vs stock k=8 (llama-perplexity), decode tok/s per batch (llama-batched-bench, warm files)
+    measurements["moek"] = []
+    MK = "benchmarks/moe-eq4"
+    MK_ARMS = [("k8", "k=8 (stock)"), ("k16eq4", "k=16 + Eq. 4"), ("k16", "k=16, renormalised"),
+               ("k12eq4", "k=12 + Eq. 4"), ("k4eq4", "k=4 + Eq. 4"), ("k4", "k=4, renormalised")]
+    if f"{MK}/analyze.py" in fileset:
+        arms = []
+        for arm, label in MK_ARMS:
+            a = {"arm": arm, "label": label}
+            runs = [f"{MK}/runs-mi325x/runs/{arm}-high-s{s}.jsonl" for s in (1, 2)]
+            if all(p in fileset for p in runs):
+                rows = [json.loads(l) for p in runs for l in (ROOT / p).read_text().splitlines() if l.strip()]
+                a["acc"] = {pre or "all": round(100 * sum(r["correct"] for r in rows if r["id"].startswith(pre)) /
+                                                max(1, sum(1 for r in rows if r["id"].startswith(pre))), 1)
+                            for pre in ("aime25", "hmmt25", "math5", "")}
+                a["correct"] = [sum(r["correct"] for r in rows if r["seed"] == s) for s in (1, 2)]
+                a["n"] = len(rows) // 2
+                a["tokens"] = sum(r["completion_tokens"] for r in rows)
+                a["trunc"] = sum(r["finish"] == "length" for r in rows)
+                a["runs"] = runs[0]
+            kf = f"{MK}/kld/{arm}.txt"
+            if arm == "k8":
+                a["kld"], a["ppl_ratio"], a["same_top"] = 0.0, 1.0, 100.0
+            elif kf in fileset:
+                t = (ROOT / kf).read_text(errors="replace")
+                mk = re.search(r"Mean\s+KLD:\s+(-?[\d.]+)", t)
+                mp = re.search(r"Mean PPL\(Q\)/PPL\(base\)\s*:\s*([\d.]+)", t)
+                ms = re.search(r"Same top p:\s*([\d.]+)", t)
+                if mk and mp and ms:
+                    a["kld"], a["ppl_ratio"], a["same_top"] = round(float(mk.group(1)), 4), float(mp.group(1)), float(ms.group(1))
+                    a["kld_path"] = kf
+            bf = f"{MK}/bench/{arm}.txt"
+            if bf in fileset:
+                tg = {}
+                for line in (ROOT / bf).read_text(errors="replace").splitlines():
+                    c = [x.strip() for x in line.strip().strip("|").split("|")]
+                    if len(c) >= 8 and c[2].isdigit():
+                        tg[c[2]] = float(c[7])
+                a["tg"], a["bench_path"] = tg, bf
+            arms.append(a)
+        measurements["moek"].append({"model": "qwen4-35B-A3B-UD-IQ4_XS", "doc": doc_slug("moe-eq4.md"), "dir": MK, "arms": arms})
+
     # Arc B580 on ubuntulocal (arc-b580-bench.sh): llama-bench -o json, one file per backend + label
     measurements["arc"] = []
     for e in tree:
@@ -1565,6 +1608,7 @@ def main():
           f"cdn={len(measurements['cdn'])} tools={len(measurements['tools'])} fit={len(measurements['fit'])} "
           f"spec={sum(len(x['rows']) for x in measurements['spec'])} "
           f"engineab={sum(len(x['arms']) for x in measurements['engineab'])} "
+          f"moek={sum(len(x['arms']) for x in measurements['moek'])} "
           f"engines={sum(len(x['arms']) for x in measurements['engines'])} "
           f"arc={len(measurements['arc'])} rpc={len(measurements['rpc'])} depth={len(measurements['depthsweep'])} "
           f"agent={sum(x['runs'] for x in measurements['agent'])} "

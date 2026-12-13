@@ -484,6 +484,7 @@
     const runs = [...m.code].sort((a, b) => b.pass - a.pass);
     const spec = (D.m.spec || []).find(x => x.model === name);
     const eng = (D.m.engines || []).filter(x => x.model === name && x.arms.length);
+    const mk = (D.m.moek || []).find(x => x.model === name);
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><div class="eyebrow"><a href="/models">Models</a> / ${esc(m.family)}</div><h1 style="word-break:break-word">${esc(name)}</h1>
       <p>${t?.gguf || b?.gguf ? `<span class="mono">${esc(t?.gguf || b?.gguf)}</span>` : ''}${t?.flags ? ` · flags <code>${esc(t.flags)}</code>` : ''}${t?.ctx ? ` · ctx ${esc(t.ctx)}` : ''}</p></div>
@@ -498,6 +499,10 @@
       ${name.endsWith('-strata') ? `<div class="note">Runs on the Strata engine, not llama.cpp. ${t?.probe ? esc(t.probe) + '. ' : ''}<a href="/strata">Strata tuning, card split and expert-mode results →</a></div>` : ''}
       ${spec ? `<div class="card"><h3>Speculative decoding: drafter comparison</h3><p class="sub">Generation tok/s on the same target, 700 tokens, temp 0, thinking off; hover for draft acceptance and tokens per step. <a href="${fileHref(spec.path)}">${esc(spec.path)}</a></p><div class="legend">${SPEC_TASKS.map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-spec"></div></div>` : ''}
       ${eng.length ? eng.map((e, j) => `<div class="card"><h3>${esc(e.title)}</h3><p class="sub">${esc(e.note)} Write-up: <a href="/doc/${esc(e.doc)}">${esc(e.doc)}</a> · <a href="/files/${esc(e.run)}/">${esc(e.run)}/</a></p><div class="legend">${e.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${esc(a.label)}</span>`).join('')}</div><div id="c-eng-tg-${j}"></div><div id="c-eng-pp-${j}"></div></div>`).join('') : ''}
+      ${mk ? `<div class="card"><h3>Active experts k and Eq. 4 (2026-12-13)</h3><p class="sub">Stock is 8 of 256 experts per token. Eq. 4 (arXiv:2612.13386) keeps the trained top-8 router mass as the denominator. Accuracy: AIME 2025, HMMT Feb 2025 and MATH-500 level 5 (194 problems), thinking on, seeds 1 and 2 pooled, on an MI325X. KLD and speed: wikitext-2 and llama-batched-bench on the local cards. Write-up: <a href="/doc/${esc(mk.doc)}">${esc(mk.doc)}</a> · <a href="/files/${esc(mk.dir)}/">${esc(mk.dir)}/</a></p>
+        <div class="grid2"><div><div class="legend">${['all', 'AIME 2025', 'HMMT 2025', 'MATH L5'].map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-mk-acc"></div></div>
+        <div><div id="c-mk-tok"></div><div id="c-mk-kld"></div></div></div>
+        <div class="legend">${['1 sequence', '8', '32'].map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-mk-tg"></div></div>` : ''}
       ${m.depth ? `<div class="card"><h3>Speed as the context grows</h3><p class="sub">Code-shaped filler of the given depth before the 700-token throughput prompt, temp 0, thinking off, prompt cache off, ${[...new Set(m.depth.pts.map(p => p.runs))].length > 1 ? 'runs per point in the tooltip' : `mean of ${m.depth.pts[0].runs} runs`}; every model with a depth sweep is drawn for comparison, this one in bold. ${m.depth.recall.map(r => `<a href="${fileHref(r.path)}">${r.kind === 'needle' ? 'Verbatim' : 'Semantic'} recall ${r.pass}/${r.total} at ${fmtInt(r.tokens)} tokens</a>`).join(' · ')} · <a href="${fileHref(m.depth.txt)}">${esc(m.depth.txt)}</a></p>
         <div class="legend">${(D.m.depthsweep || []).map((d, i) => `<span><i style="background:var(--s${i % 4 + 1})"></i>${d.model === name ? `<b>${esc(d.model)}</b>` : esc(d.model)}</span>`).join('')}</div>
         <div id="c-depth-tg"></div><div id="c-depth-pp"></div></div>` : ''}
@@ -528,6 +533,23 @@
       const pp = e.arms[0].prefill.map((d, k) => grp(`prefill ${kib(d.tokens)}`, a => a.prefill[k] && { v: a.prefill[k].tps, n: a.prefill[k].tokens }));
       hbar($(`#c-eng-pp-${j}`), pp.flat(), { title: 'prefill tok/s', dec: 0, rowH: 18, labW: 170 });
     });
+    if (mk) {
+      const tip = a => tipRows(a.label, [['correct, seed 1 / 2', a.correct ? `${a.correct[0]} / ${a.correct[1]} of ${a.n}` : null], ['all', a.acc ? a.acc.all + '%' : null],
+        ['tokens, both seeds', a.tokens != null ? fmtInt(a.tokens) : null], ['answers cut off', a.trunc != null ? String(a.trunc) : null],
+        ['KLD vs k=8', a.kld != null ? a.kld.toFixed(3) : null], ['PPL vs k=8', a.ppl_ratio != null ? (a.ppl_ratio >= 1 ? '+' : '') + fmt((a.ppl_ratio - 1) * 100, 1) + '%' : null],
+        ['same top token', a.same_top != null ? a.same_top + '%' : null], ...Object.entries(a.tg || {}).map(([b, v]) => [`decode, ${b} seq`, fmt(v, 1) + ' tok/s'])]);
+      const acc = mk.arms.filter(a => a.acc), sets = ['all', 'aime25', 'hmmt25', 'math5'];
+      hbar($('#c-mk-acc'), acc.flatMap(a => sets.map((k, i) => ({ label: i === 0 ? a.label : '', value: a.acc[k], text: fmt(a.acc[k], 1) + '%', cls: COLCLS[i], href: fileHref(a.runs), tip: tip(a) }))),
+        { title: 'accuracy, % correct', max: 100, step: 25, rowH: 16, labW: 150, tickFmt: v => v + '%' });
+      const k8 = acc.find(a => a.arm === 'k8');
+      hbar($('#c-mk-tok'), acc.map(a => ({ label: a.label, value: a.tokens / 1e6, text: fmt(a.tokens / 1e6, 2) + 'M' + (k8 && a !== k8 ? ` (${a.tokens >= k8.tokens ? '+' : ''}${fmt((a.tokens / k8.tokens - 1) * 100, 0)}%)` : ''), href: fileHref(a.runs), tip: tip(a) })),
+        { title: 'tokens written, both seeds (millions)', dec: 2, rowH: 18, labW: 150 });
+      hbar($('#c-mk-kld'), mk.arms.filter(a => a.kld != null && a.arm !== 'k8').map(a => ({ label: a.label, value: a.kld, text: `${a.kld.toFixed(3)} · PPL ${a.ppl_ratio >= 1 ? '+' : ''}${fmt((a.ppl_ratio - 1) * 100, 1)}%`, href: fileHref(a.kld_path), tip: tip(a) })),
+        { title: 'KLD vs stock k=8 (wikitext-2)', dec: 3, rowH: 18, labW: 150 });
+      const tgA = mk.arms.filter(a => a.tg && Object.keys(a.tg).length);
+      hbar($('#c-mk-tg'), tgA.flatMap(a => ['1', '8', '32'].map((b, i) => ({ label: i === 0 ? a.label : '', value: a.tg[b] ?? null, cls: COLCLS[i], href: fileHref(a.bench_path), tip: tip(a) }))),
+        { title: 'decode tok/s, R9700 + 9070 XT', dec: 1, rowH: 16, labW: 150 });
+    }
     if (m.depth) for (const [id, k, lab] of [['#c-depth-tg', 'tg', 'generation tok/s'], ['#c-depth-pp', 'pp', 'prefill tok/s']]) {
       const pp = k === 'pp';
       scatter($(id), (D.m.depthsweep || []).map((d, i) => ({ name: d.model, cls: 's' + (i % 4 + 1), line: true,

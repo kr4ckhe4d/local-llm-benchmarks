@@ -1,0 +1,36 @@
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index 1125f6c08..b92f01239 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -2586,6 +2586,31 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+     //call early so that topk-moe can be used
+     ggml_build_forward_expand(gf, weights);
+ 
++    // experiment: LLAMA_MOE_NORM_K=k_train keeps the trained top-k_train denominator when n_expert_used differs
++    // w = renorm(top_r(p)) * sum(top_r(p)) / sum(top_k_train(p)), Eq. 4 of arXiv:2612.13386
++    static const int moe_norm_k = [] {
++        const char * env = getenv("LLAMA_MOE_NORM_K");
++        return env ? atoi(env) : 0;
++    }();
++    if (moe_norm_k > 0 && norm_w && gating_op == LLAMA_EXPERT_GATING_FUNC_TYPE_SOFTMAX && probs_in == nullptr &&
++            exp_probs_b == nullptr && n_expert == hparams.n_expert && moe_norm_k <= n_expert) {
++        const int64_t k_max = std::max<int64_t>(moe_norm_k, n_expert_used);
++
++        // own softmax and sort, so the fused top-k path above is not changed
++        ggml_tensor * p_eq4  = ggml_soft_max(ctx0, logits);
++        ggml_tensor * id_eq4 = ggml_argsort_top_k(ctx0, p_eq4, k_max);
++        ggml_tensor * w_eq4  = ggml_get_rows(ctx0, ggml_reshape_3d(ctx0, p_eq4, 1, n_expert, n_tokens), id_eq4);
++        w_eq4 = ggml_reshape_2d(ctx0, w_eq4, k_max, n_tokens);
++
++        ggml_tensor * s_used  = ggml_sum_rows(ctx0, ggml_cont(ctx0, ggml_view_2d(ctx0, w_eq4, n_expert_used, n_tokens, w_eq4->nb[1], 0)));
++        ggml_tensor * s_train = ggml_sum_rows(ctx0, ggml_cont(ctx0, ggml_view_2d(ctx0, w_eq4, moe_norm_k,    n_tokens, w_eq4->nb[1], 0)));
++        ggml_tensor * alpha   = ggml_div(ctx0, s_used, ggml_clamp(ctx0, s_train, 6.103515625e-5, INFINITY));
++        cb(alpha, "ffn_moe_eq4_alpha", il);
++
++        weights = ggml_mul(ctx0, weights, ggml_reshape_3d(ctx0, alpha, 1, 1, n_tokens));
++        cb(weights, "ffn_moe_weights_eq4", il);
++    }
++
+     // benchmark only: the expert GEMMs use random ids, the router above is not changed
+     if (cparams.moe_random_routing && n_expert == hparams.n_expert && n_expert_used <= hparams.n_expert_used_max() && n_tokens <= ubatch.n_tokens) {
+         // fused top-k kernels write the router ids together with the weights, so keep the ids alive until here
