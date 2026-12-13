@@ -4,6 +4,10 @@ Two more abliterated models from huihui-ai, installed next to the huihui Qwen3.8
 (converted here from the BF16 release) and Inkling 2 Mini on llama.cpp (Q8_0 quantized here from the BF16 GGUF).
 The BF16 sources are kept on barracuda, not on this PC.
 
+**Download:** the huihui Qwen4 IQ8R is on Hugging Face as
+[kr4ckhe4d/huihui-qwen4-35b-a3b-abliterated-iq8r-dflash2-radiance](https://huggingface.co/kr4ckhe4d/huihui-qwen4-35b-a3b-abliterated-iq8r-dflash2-radiance)
+(uploaded 2026-12-13, with its recipes and a config to run it). All the quants built here: the [landing page](https://huggingface.co/spaces/kr4ckhe4d/research).
+
 | Preset | Engine | File | Cards | Decode |
 |---|---|---|---|---:|
 | `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-128k` (alias `huihui-qwen4-128k`) | Radiance 2.9.0 | IQ8R + DFlash2, 54.19 GiB | both (tp 2) | 293.5 tok/s |

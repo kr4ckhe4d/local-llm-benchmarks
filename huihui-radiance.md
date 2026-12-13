@@ -6,6 +6,10 @@ versions stay; their names route to them, so `-q6-256k` now stops at 128K). With
 ([huihui-qwen4-inkling.md](huihui-qwen4-inkling.md)) every huihui model now has a Radiance preset. Every abliterated
 preset's name says so since the same day; the older names are aliases.
 
+**Download:** both files are on Hugging Face (uploaded 2026-12-13), each with its recipe and a config to run it:
+[huihui Inkling u6e](https://huggingface.co/kr4ckhe4d/huihui-inkling-2-mini-abliterated-i8-u6e-dflash2-radiance) and
+[huihui Qwen3.8-27B IQ8R](https://huggingface.co/kr4ckhe4d/huihui-qwen3.8-27b-abliterated-iq8r-dflash2-radiance). All the quants built here: the [landing page](https://huggingface.co/spaces/kr4ckhe4d/research).
+
 | Preset | Build | Cards | Decode | KLD vs its BF16 | Same top token |
 |---|---|---|---:|---:|---:|
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-128k` | int8 attention, 6-bit experts, DFlash2, vision; 22.07 GB | both | **238.6 tok/s** | 0.00266 ± 0.00009 | 98.23% |
@@ -62,6 +66,7 @@ IQ8R (GPTQ) 0.00030 at 92.6 tok/s on the R9700.
 
 ## Files
 
-Built files are kept here only (`/mnt/fast/radiance-models/huihui-inkling-u6/`, `~/radiance-models/huihui-qwen38-27b/`).
+Built files are kept here (`/mnt/fast/radiance-models/huihui-inkling-u6/`, `~/radiance-models/huihui-qwen38-27b/`) and on
+Hugging Face (links above), not on barracuda.
 The sources are on barracuda (`llm-models/huihui/Qwen3.8-27B-abliterated-bf16`, `Inkling-2-Mini-abliterated-src`,
 each with SHA256SUMS) and deleted here.

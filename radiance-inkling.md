@@ -13,6 +13,10 @@ does not load in any Radiance release. Built from the pull request it was made w
 prefill as the IQ4R. A file converted here for the current release ([below](#a-near-int8-file-for-the-current-release)), int8
 attention with 6-bit experts and DFlash2, gets close to both: KLD 0.0027 at 164 tok/s on one card and 230 on both.
 
+**Download:** the 6-bit file (int8 attention, 6-bit experts, DFlash2, vision; 20.55 GiB) is on Hugging Face as
+[kr4ckhe4d/inkling-2-mini-i8-u6e-dflash2-radiance](https://huggingface.co/kr4ckhe4d/inkling-2-mini-i8-u6e-dflash2-radiance), with its recipe
+and a config to run it (uploaded 2026-12-13; all the quants built here are on the [landing page](https://huggingface.co/spaces/kr4ckhe4d/research)).
+
 ## Which Radiance file
 
 There are two Radiance builds of Inkling on Hugging Face:
