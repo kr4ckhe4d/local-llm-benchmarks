@@ -43,9 +43,10 @@ Speeds are decode, greedy, from the write-ups; presets and their measurements ar
 | Preset | Model | Decode |
 |---|---|---:|
 | `bonsai2.5-27B-ternary-vision-128k` | Ternary Bonsai 2.5 27B, Q2_0 + MTP, vision | ~92 tok/s |
+| `huihui-qwen3.8-27B-abliterated-q6-128k` | Huihui Qwen3.8-27B abliterated, UD-Q6_K_XL + MTP (back 2026-12-16) | ~61 tok/s |
 
 Older preset names (`qwen4-128k`, `qwen3.8-27B-q8-128k`, `inkling-2-mini-q8-128k`,
-`gemma4-12B-bf16-vision-256k`, the huihui llama.cpp presets removed 2026-12-12 and others) are aliases of the
+`gemma4-12B-bf16-vision-256k`, the huihui llama.cpp presets removed 2026-12-12 except `-q6-128k`, which is back, and others) are aliases of the
 Radiance presets. Write-ups:
 [radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md), [radiance-qwen4-long.md](radiance-qwen4-long.md),
 [radiance-inkling.md](radiance-inkling.md), [radiance-gemma4-12b.md](radiance-gemma4-12b.md),

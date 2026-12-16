@@ -1762,6 +1762,62 @@ preset left), Bonsai decode through `throughput-test.py` 78.8 tok/s old against 
 runs each, draft acceptance 77.2% in all), Radiance IQ6R through `router-exec` answers. No CUDA compile this time.
 Backups: `*-pre-rebase-20261213` branches, the old binaries in `~/llama-bins/ae07a98f6`.
 
+### 2026-12-14: rebased onto upstream 10c750111
+
+52 upstream commits, including the `ggml-cuda/` split (`6b6061a68`, `#34513`, moving matrix dispatch to `mm.cu`/`mm.cuh`
+and Inkling 2 matching to `inkling2.cu`), `RMS_NORM*w` writing `q8_1` rows into a graph-allocated convert scratch
+(`8d406b03c`, `#34122`, which `mmvq.cu` and `moe9` now check ahead of the step 5 `q8_1` cache while `norm_q8` stands
+aside when a convert scratch is attached), BF16 matmul results (`77e37107f`, `#33024`), `mm_ids_helper` specialization
+for `n_expert_used == 1` (`1e9833634`, `#34581`), and `q4_0`/`q8_0` K/V in the FA tile kernel (`fe1563f36`, `#31234`).
+Rebased: `inkling2-strata-ideas` `5559fa22a`, `qwen4-decode` `bfc155361` (onto `bff16b1d2`, the rebased Inkling commits
+minus the Inkling-only revert), `router` `b6231c837`. Checks on huihui's Qwen3.8 UD-Q6_K_XL
+([`rebase-10c7501/`](benchmarks/qwen4-decode/rebase-10c7501/)): `test-backend-ops` 24,075/24,076 (only the known f16
+`MUL_MAT` `n=2105344` case), launches equal (54,554 dispatches over 50 1-token passes, 58,200 over 50 3-token passes),
+KLD against the pre-rebase build 0.000000 (`100%` same top token) at `-ub 1` and `-ub 3`. Router: thinking check 7/7 on
+Bonsai 2.5, Bonsai decode through `throughput-test.py` 79.5 tok/s old against 79.1 new (two alternating runs each,
+draft acceptance 77.2% in all), Radiance IQ6R through `router-exec` answers. No CUDA compile or Inkling suite run this
+time. Backups: `*-pre-rebase-20261214` branches, the old binaries in `~/llama-bins/edeafa568`.
+
+### 2026-12-15: rebased onto upstream 557d16642
+
+113 upstream commits. The one that mattered is `ca230f755` (`#34725`), which splits `common.cuh` into `common-arch`,
+`-context`, `-fastdiv`, `-float`, `-launch`, `-math` and `-reduce` headers: the six branch commits that edit
+`common.cuh` (the step 5 `q8_1` cache and its later changes) now edit `common-context.cuh`, and the `GGML_CUDA_RDNA4_OFF`
+switch list stays in `common.cuh` beside `ggml_cuda_get_device()`. Two new commits restore the includes: the Inkling 2
+kernel files include `common-context.cuh`, `common-reduce.cuh` and `common-math.cuh` (on `inkling2-strata-ideas`), and
+`dsv4-hc.cu` includes `common-math.cuh` and `common-reduce.cuh` (on `qwen4-decode`). Other conflicts were add-only:
+upstream's QSA `kv_rows` flash-attention test cases beside the Inkling rel-bias batch case, an RDNA2 rows-per-block
+table beside the RDNA4 `small_k` case in `mmvq.cu`, and a renamed parameter beside the k-pool declaration in `rope.cuh`.
+Rebased: `inkling2-strata-ideas` `6f0dfb714`, `qwen4-decode` `b1de20378`, `router` `3c68abb6c`.
+
+Checks on huihui's Qwen3.8 UD-Q6_K_XL ([`rebase-557d166/`](benchmarks/qwen4-decode/rebase-557d166/)): `test-backend-ops`
+24,116/24,117 (only the known f16 `MUL_MAT` `n=2105344` case), Inkling branch 23,842/23,843 (the same case), KLD against
+the pre-rebase build 0.000000 (`100%` same top token) at `-ub 1` and `-ub 3`, a CUDA build of `ggml-cuda` and
+`test-backend-ops` for sm 75/86/89/120 compiles. Launches went up by 3 a pass (54,554 -> 54,704 over 50 1-token
+passes, 58,200 -> 58,350 over 50 3-token passes). The cause is upstream `4b6414fa9` (`#34046`), which moves the last
+layer's `inp_out_ids` crop in `qwen35`/`qwen35moe` ahead of the attention gate: `get_rows` now sits between the
+attention output and `sigmoid(gate) * attn`, so step 19's `attn_gate` fusion matches 15 of the 16 attention layers.
+That layer runs a sigmoid, a `q8_1` quantize, one more `get_rows` and a copy instead (traces `ktrace-ub1-*.log`). Its
+GPU time doesn't change (41.42 against 41.41 ms a pass), nor does throughput: llama-bench, alternating twice, tg256
+24.05 / 24.05 old against 24.04 / 24.04 new, pp3 65.45 / 65.21 against 65.19 / 65.18. With MTP on, upstream skips the
+early crop, so the router's MTP presets keep the old graph. Router: thinking check 7/7 on Bonsai 2.5, Bonsai decode
+through `throughput-test.py` 79.5 / 78.8 tok/s old against 78.9 / 78.6 new (draft acceptance 77.2% in all), Radiance
+IQ6R through `router-exec` answers (280 tok/s). Backups: `*-pre-rebase-20261215` branches, the old binaries in
+`~/llama-bins/b6231c837`.
+
+**2026-12-16: `rdna4-mtp-verify` rebased, and the router now carries it.** `rdna4-mtp-verify` (steps 26-27 and the
+draft vocabulary) moved onto the new `qwen4-decode`: `7ab1078f8`. Step 26's new `GGML_CUDA_RDNA4_OFF` names went into
+the switch list in `common.cuh` by hand; the rest applied cleanly. Checks against its pre-rebase build `4f6429e75`
+([`rebase-557d166/rdna4-mtp-verify/`](benchmarks/qwen4-decode/rebase-557d166/rdna4-mtp-verify/)): `test-backend-ops`
+24,184/24,185 (the known case), KLD 0.000000 at `-ub 1` and `-ub 3`, launches +3 a pass as above (upstream `#34046`),
+3-token pass 56,904 -> 57,054 against 58,350 without step 26-27, GPU time unchanged. `router` is now `rdna4-mtp-verify`
++ the `router-exec` LOCAL commit (`8b81d25a7`, history kept linear), so the daily router has every step. Router A/B
+against `3c68abb6c`, alternating twice, `throughput-test.py` ([`router-mtp-verify/`](benchmarks/qwen4-decode/rebase-557d166/router-mtp-verify/)):
+Bonsai 2.5 79.25 / 78.99 -> 80.47 / 80.41 tok/s (+1.7%), huihui Qwen3.8 UD-Q6_K_XL (the restored
+`huihui-qwen3.8-27B-abliterated-q6-128k` preset: both cards, q8_0 KV, MTP) 60.13 / 60.14 -> 60.98 / 61.00 (+1.4%),
+draft acceptance unchanged (77.2%, 85.4%). Thinking check 7/7 on both, Radiance IQ6R through `router-exec` answers.
+`--spec-draft-vocab` stays off in the presets.
+
 ## Other models: huihui Qwen3.8-27B (2026-12-12)
 
 Do the branch's fusions help the other llama.cpp model on the router, the huihui abliterated Qwen3.8-27B
@@ -1850,3 +1906,130 @@ On the router since 2026-12-12 (`router` = this commit + the LOCAL router-exec c
 thinking check passes on `huihui-qwen3.8-27B-abliterated-q6-128k`, and that preset (its own draft settings, the
 router's sampling off for the bench) gives 52.6 tok/s over 4 prompts x 2 runs, drafts 67.4%
 ([`router-after.log`](benchmarks/qwen4-decode/huihui/router-after.log)).
+
+### Steps 26-27: the MTP verify pass (2026-12-15)
+
+With the drafter (`draft-mtp`, n-max 2) most of the GPU time is 3-token verify passes, so these two steps target that
+shape. Both are on `qwen4-decode` with their own `GGML_CUDA_RDNA4_OFF` names, and each was checked against itself switched
+off in the same build: huihui's Qwen3.8 UD-Q6_K_XL, q8_0 KV, R9700 alone for llama-bench, both cards for the MTP server
+preset (`llama_bench_match.py --model huihui`, 4 prompts x 512 tokens, two runs, alternating twice).
+Scripts and logs: [`step26/`](benchmarks/qwen4-decode/step26/), [`step27/`](benchmarks/qwen4-decode/step27/).
+
+* **26, HIP graphs for 2-8 token batches** (`hip_graph_verify`, `d0fbd7c4c`). `f4ba4eec1` captured one-token batches
+  only, because `hipGraphExecUpdate` crashed on long-prompt graphs. Batches whose attention has 2-8 queries are now
+  captured too, under their own graph key (so one-token and verify graphs do not evict each other), and they
+  re-instantiate instead of calling `hipGraphExecUpdate` when a property changes. Prompt batches over 8 tokens stay
+  uncaptured. Prompts of 7K, 15K and 22K tokens followed by MTP generation run clean.
+* **27, the residual add inside the matmul at 2-4 columns** (`add_multi`, `bc9f2bf18`). `mul_mat_vec_q` took the
+  residual (`x_bias`) at one column only, so a verify pass ran 127 separate `k_bin_bcast<op_add>`. It now takes it at
+  2-4 columns wherever `ggml_cuda_mul_mat` would pick mmvq anyway. Through the general fused kernel the Q6_K matmuls
+  got ~4% slower and the gain was gone (first try, [`step27/first-try/`](benchmarks/qwen4-decode/step27/first-try/));
+  a `bias_only` template flag drops the unused gate partial sums and their shared memory, and the matmuls are back
+  to their unfused times. A 3-token pass: `op_add` 127 -> 7, 1,339 -> 1,219 dispatches, GPU time 43.36 -> 43.18 ms.
+
+| | off | on | gain |
+|---|---:|---:|---:|
+| step 26: pp3 (tok/s) | 64.92 / 65.07 | 65.47 / 65.49 | **+0.7%** |
+| step 26: pp2 / pp8 | 44.77 / 159.87 | 45.11 / 161.21 | +0.8% / +0.9% |
+| step 26: MTP preset (tok/s) | 47.4 / 47.5 | 47.8 / 47.8 | **+0.8%** |
+| step 27: pp3 (tok/s) | 65.48 / 65.44 | 65.97 / 65.98 | **+0.8%** |
+| step 27: pp2 / pp8 | 45.12 / 161.32 | 45.53 / 161.22 | +0.9% / 0 |
+| step 27: MTP preset (tok/s) | 47.7 / 47.8 | 48.2 / 48.1 | **+0.8%** |
+| tg256 (both steps) | 23.92 / 23.90 | 23.91 / 23.91 | 0 |
+
+The MTP preset was 47.1 / 47.2 tok/s after steps 23-25, so the branch is now at 48.1-48.2 (+2%). Output is unchanged:
+with each step off and on, PPL at `-ub 3` is 6.662920 both times (`-ub 4`: 6.663157, `-ub 8`: 6.658649), mean KLD
+0.000000 with a maximum of 0.000054 (the base file's 16-bit floor) and the same top token 100%, and greedy text through
+the server with the drafter is identical, with the same drafts accepted on every prompt (2,472 of 3,224).
+`test-backend-ops`: the new `MUL_MAT_ADD` cases (Q4_K, Q5_K, Q6_K, Q8_0 at 2-5 columns, the residual on either side,
+in place, and a broadcast row that must stay unfused) pass, and so does `MUL_MAT_FUSION`.
+
+Both gains are smaller than planned. Graphs save little in llama-bench because the GPU queue already runs ahead of the
+host. What is left in a 3-token pass (trace `step27/trace-pp3-on.log`): matmuls 40.66 ms against 38.94 ms in a 1-token
+pass over the same weights (+1.7 ms), other kernels 2.53 ms against 1.35 ms (the GDN rollback `GET_ROWS`/`FILL` staging,
+Hadamard and q8_0 KV writes in attention, norms), and ~2.3 ms between GPU time and wall time. Next on the list:
+reusing each unpacked weight block across the 2-4 columns in mmvq (the +1.7 ms), then the GDN rollback staging
+(~0.8 ms of kernels in 194 launches). Each is worth 1-3% on the verify pass at most.
+
+### Step 28 (no gain) and a smaller draft head (2026-12-15)
+
+Steps 26-27 and this work are on a new branch, `rdna4-mtp-verify` on the fork (`qwen4-decode` stays at `bfc155361`).
+
+**Step 28, the 3-token Q6_K matmuls: two ideas, neither faster** ([`step28/`](benchmarks/qwen4-decode/step28/), patch
+`step28-experiments.patch`). At 3 columns the unfused Q6_K matmuls take 69.3 us a call against 65.0 at one column
+(+6.6%), Q8_0 about +4%. The roadmap's premise, that each weight block is unpacked once per column, is wrong: the ISA
+of `mul_mat_vec_q<Q6_K, 3>` has the same ~37 shift/mask/or instructions for its 2 rows x 3 columns, the compiler
+already shares them; what grows is `v_dot4` (8 -> 48) and VGPRs (27 -> 56, no spills, occupancy not the limit).
+
+* Block shape at 2-4 columns (now 4 warps x 2 rows), llama-bench pp3 over two rounds: 4x2 66.4 / 65.9, 4x1 65.4 /
+  65.2, 8x2 65.2 / 65.1, 8x1 64.1 / 64.0, 4x4 62.9 / 62.8 (pp4 84.8 against 68-81). The current shape is the
+  fastest; more waves in flight do not help, so latency hiding is not what is missing.
+* Half of Q6_K's dot products subtract 32 per weight with `dp4a(0xE0E0E0E0, u)`, which depends on the q8_1 column only.
+  Summing those once per column and sharing them across the block's rows (exact: integer adds regroup) removes 12 of
+  the 48 `v_dot4`: 86.0 us a call against 85.4, pp3 66.0 / 66.0 against 66.3 / 66.0. Not ALU-bound either.
+
+What is left is probably the q8_1 activations read from L2 by every block (3 columns x K per block), which needs
+hardware counters to confirm. Dropped.
+
+**Where the MTP server spends its time.** A kernel trace of the real server (one 512-token answer, R9700 alone,
+[`step28/server-trace.sh`](benchmarks/qwen4-decode/step28/server-trace.sh)) differs from llama-bench's 3-token pass:
+GPU time is 19.3 ms a generated token and the untraced server runs at 50.3 tok/s (19.9 ms), so the host loop costs
+~3% and the server is GPU-bound; the GDN rollback `GET_ROWS`/`FILL` staging that llama-bench shows (194 launches) is
+almost absent (`GET_ROWS` 1.5 us a call, no `FILL`), so the roadmap's step 30 has little to win. The largest single
+item is the LM head: `output.weight` is a 1.35 GB Q8_0 matrix, read once per draft token by the MTP head (~2.1 ms,
+~8% of decode with n-max 2).
+
+**A draft head over a vocabulary prefix** (`9fb4a8731`, opt-in `LLAMA_MTP_DRAFT_VOCAB=N`). The drafter only needs its
+top guess, so it can score a subset of the vocabulary; the target's verify pass keeps the full head, so a draft
+outside the subset is just rejected. The subset is the first N token ids, a view of the head with no copy (ids below
+~65K are English and code here, 100K+ mostly CJK and other scripts). MTP server preset, both cards, 4 prompts x 512,
+two runs ([`draft-vocab/`](benchmarks/qwen4-decode/draft-vocab/)):
+
+| draft vocabulary | tok/s | drafts accepted |
+|---|---:|---:|
+| full (248,320) | 48.1 / 48.1 | 2,472 / 3,224 (76.7%) |
+| 131,072 | 49.6 | 2,458 / 3,252 (75.6%) |
+| **65,536** | **49.8 (+3.5%)** | 2,430 / 3,308 (73.5%) |
+| 32,768 | 49.1 | 2,381 / 3,402 (70.0%) |
+| 16,384 | 46.5 | 2,279 / 3,606 (63.2%) |
+
+Unlike steps 26-27 the greedy text changes: with other drafts the verify batches have other shapes, and on this model a
+1-, 2- or 3-token batch rounds differently, so near-tie words flip ("fit the hash into the table's size" against "the
+array bounds"). The drafter itself does the same: plain decoding without it differs from the MTP text earlier still
+(at character 16 and 81 of two answers, against 280-945 for the reduced heads). The model's distribution is
+unchanged; only which equally-likely word wins a near tie moves. Bonsai 2.5's head is a 358 MB Q2_0 matrix (4.5% of the
+file), so there the gain would be ~1-2%. A frequency-ranked subset (built from token counts instead of the id prefix)
+would keep more drafts at 32K; it needs the head's rows gathered into a new tensor at load.
+
+**Quality check, and the option** (`4f6429e75`, `--spec-draft-vocab N`, 0 = the whole vocabulary, the default). The
+greedy text changing is not by itself a loss, so two checks ([`draft-vocab/`](benchmarks/qwen4-decode/draft-vocab/)):
+
+* **Every emitted token is the model's own choice** ([`force-check.py`](benchmarks/qwen4-decode/draft-vocab/force-check.py)).
+  Each arm answers 8 prompts greedily (512 tokens each), then a plain server (no drafter) teacher-forces those tokens
+  one at a time and records its top-5 log-probs. No drafter: 0 of 3,562 tokens differ from its argmax. MTP full head:
+  17 of 3,580 (0.47%), gaps 0.003-0.086 nats. MTP 64K head: 17 of 3,627 (0.47%), gaps 0.001-0.132 nats. So both
+  heads flip the same number of near ties (the emitted token had at least 88% of the top token's probability) and
+  nothing else.
+* **Coding scores** ([`code-quality-test.py`](benchmarks/code-quality-test.py), 50 checks over 7 tasks). Greedy, one
+  answer per task, is too noisy to compare: no drafter 46, full head 40, 64K head 32, the losses being greedy
+  failure modes (a comment repeated 75 times to the token cap, the model rewriting its code mid-answer) that start at
+  whichever near tie flips; the full and 64K MTP answers already diverge from the no-drafter one at the same word.
+  Greedy with thinking loops to the 12,288-token cap on this model, so it was not run. Sampled instead (temperature
+  0.7, top-p 0.8, top-k 20; under sampling speculative decoding keeps the target's distribution whatever the drafter),
+  8 seeds each: full head 40.38 (sd 4.6), 64K head 40.25 (sd 3.8), difference -0.12 +- 2.1.
+
+Speed on the option build, alternating arms: full 48.1 / 48.2, `--spec-draft-vocab 65536` 49.9 / 50.0 (**+3.7%**),
+same drafts as the env-var screen (2,430 / 3,308).
+
+**On Bonsai 2.5, the router's llama.cpp MTP model** ([`draft-vocab/bonsai/`](benchmarks/qwen4-decode/draft-vocab/bonsai/),
+router preset: both cards, 128K, q8_0 KV, draft-mtp at the default n-max 3; greedy, 4 prompts x 512, two rounds).
+Steps 26-27 carry over: router build 73.6 / 74.0 tok/s, `rdna4-mtp-verify` 74.8 / 75.4 (+1.8%), the same drafts
+(2,703 / 4,143) and the same tokens (forced through the plain model: the same 9 near ties in both). The draft
+vocabulary first broke there: Bonsai's weights carry a folded Hadamard rotation that `build_lora_mm` applies to the
+input by looking the weight up, and the reduced head is a view, another tensor, so it read an unrotated input (0 of
+12,216 drafts accepted, 25 tok/s; [`broken-rotation/`](benchmarks/qwen4-decode/draft-vocab/bonsai/broken-rotation/)).
+Fixed in `aa2a69c69` (the rotation, scales and precision are taken from the whole head); `--spec-draft-vocab 248319`,
+the reduced path one row short, then gives the full head's drafts and tokens exactly, and Qwen3.8 at 64K is unchanged
+(2,430 / 3,308, 49.9 tok/s, the same text). At 64K Bonsai does not gain: 74.1 / 74.1 against 74.8 / 74.6, drafts
+62.4% against 65.2%. Its head is a 358 MB Q2_0 matrix (Qwen3.8's is 1.35 GB Q8_0), too cheap to win back the lost
+drafts, so the option suits models with a large head and stays off for Bonsai.

@@ -276,7 +276,7 @@
           <dt>GPUs</dt><dd>RX 9070 XT 16 GB + Radeon AI PRO R9700 32 GB</dd>
           <dt>Architecture</dt><dd>RDNA4 / gfx1201, PCIe 5.0 x8 each</dd>
           <dt>Host</dt><dd>Ryzen 7 9800X3D, 32 GB DDR5-6000</dd>
-          <dt>Stack</dt><dd>CachyOS, ROCm 7.2.4, llama.cpp router build (upstream + local fixes)</dd>
+          <dt>Stack</dt><dd>CachyOS, ROCm 10.2, llama.cpp router build (upstream + local fixes)</dd>
         </dl></div>
       </section>
       <div class="tiles">
