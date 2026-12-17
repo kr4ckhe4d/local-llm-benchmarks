@@ -1,0 +1,75 @@
+diff --git a/src/hyperloom/common/outside_facts/packs/default.yaml b/src/hyperloom/common/outside_facts/packs/default.yaml
+index 0622db056..22e856b38 100644
+--- a/src/hyperloom/common/outside_facts/packs/default.yaml
++++ b/src/hyperloom/common/outside_facts/packs/default.yaml
+@@ -1162,16 +1162,10 @@ facts:
+       - "*.co"
+       - "*.hsaco"
+       - "*.cubin"
++    # LOCAL (not upstream): C, C++, CUDA and HIP sources and headers are patchable here, because the operator's
++    # entrypoint (local-llm-benchmarks benchmarks/hyperloom-radiance) rebuilds the test's copy before every run.
++    # Build definitions stay refused.
+     native:
+-      - "*.c"
+-      - "*.cc"
+-      - "*.cpp"
+-      - "*.cxx"
+-      - "*.h"
+-      - "*.hpp"
+-      - "*.cu"
+-      - "*.cuh"
+-      - "*.hip"
+       - "*.pyx"
+       - "*.pxd"
+       - "CMakeLists.txt"
+@@ -1188,9 +1182,6 @@ facts:
+         - "run.py -> tree:run.py"
+         - "third_party/lib/ops.py -> tree:third_party/lib/ops.py"
+       refuse:
+-        - "csrc/attention.cu"
+-        - "csrc/ops.cpp"
+-        - "include/ops.h"
+         - "model/_C.cpython-312-x86_64-linux-gnu.so"
+         - "CMakeLists.txt"
+         - "setup.py"
+diff --git a/src/hyperloom/measure/runner/hardware.py b/src/hyperloom/measure/runner/hardware.py
+index b65523179..283630772 100644
+--- a/src/hyperloom/measure/runner/hardware.py
++++ b/src/hyperloom/measure/runner/hardware.py
+@@ -19,6 +19,7 @@ from __future__ import annotations
+ import json
+ import logging
+ import math
++import os
+ import re
+ import shutil
+ import subprocess
+@@ -274,7 +275,11 @@ def check_hardware(
+     problems = []
+     if len(facts) < gpu_count:
+         problems.append(f"{len(facts)} GPUs visible, {gpu_count} needed")
++    # LOCAL (not upstream): see HYPERLOOM_ALLOW_SAME_ARCH_CARDS in hyperloom_common/gpu_card.py:one_kind
++    same_arch = os.environ.get("HYPERLOOM_ALLOW_SAME_ARCH_CARDS") == "1"
+     for gpu in facts:
++        if same_arch and card is not None and (gpu.card.gfx, gpu.card.compute_units) == (card.gfx, card.compute_units):
++            continue
+         if card is not None and not gpu.card.same_kind(card):
+             problems.append(f"GPU {gpu.index} is {gpu.card.describe()}, not {card.describe()}")
+     return problems
+diff --git a/src/hyperloom_common/gpu_card.py b/src/hyperloom_common/gpu_card.py
+index aa4f3fd0f..c29b82efd 100644
+--- a/src/hyperloom_common/gpu_card.py
++++ b/src/hyperloom_common/gpu_card.py
+@@ -221,6 +221,12 @@ def one_kind(cards: Iterable[GpuCard]) -> GpuCard:
+     unless there is exactly one."""
+     cards = list(cards)
+     kinds = [card for index, card in enumerate(cards) if not any(card.same_kind(seen) for seen in cards[:index])]
++    # LOCAL (not upstream): HYPERLOOM_ALLOW_SAME_ARCH_CARDS=1 lets cards of one arch and compute-unit count but
++    # different memory sizes run as one session (here an RX 9070 XT 16 GB + Radeon AI PRO R9700 32 GB, both gfx1201,
++    # serving Radiance with tp 2); the largest stands for them.
++    if (len(kinds) > 1 and os.environ.get("HYPERLOOM_ALLOW_SAME_ARCH_CARDS") == "1"
++            and len({(k.gfx, k.compute_units) for k in kinds}) == 1):
++        return max(cards, key=lambda card: card.memory_mib)
+     if len(kinds) != 1:
+         counted = "; ".join(f"{sum(map(kind.same_kind, cards))}x {kind.describe()}" for kind in kinds)
+         raise ValueError(f"the GPUs are not one kind of card: {counted or 'there is none'}")
