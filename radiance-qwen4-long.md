@@ -2,6 +2,9 @@
 
 Measured 2026-12-12. Question: can anything on this PC practically use a context far past 128K?
 
+*Update 2026-12-18: with 128 GB of RAM, 1M is a router preset too, `qwen4-35B-A3B-radiance-iq6r-1m`; re-measured with the
+same numbers, and KV streaming from RAM tried and dropped: [radiance-128gb-ram.md](radiance-128gb-ram.md).*
+
 **Answer: Qwen4-35B-A3B (the router's Radiance IQ6R) can. 512K is now a router preset,
 `qwen4-35B-A3B-radiance-iq6r-512k` (aliases `qwen4-512k`, `qwen4-35b-a3b-512k`), and 1M loads and answers too, with
 too little RAM to spare to make it a preset.** Needle recall was 5/5 at every size from 128K to 1,000,377 tokens. A

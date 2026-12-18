@@ -1393,11 +1393,28 @@ def main():
           (("run-20261212-needle/512k-bf16.json",), "512K window, bf16 KV", "radiance")]),
         ("benchmarks/radiance-long", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4-long.md",
          "Radiance IQ6R with a 1M window",
-         "The same config with a 1M window and i8 KV (20.2 GiB locked RAM, ~5.5 GiB of RAM left, so not a preset). "
+         "The same config with a 1M window and i8 KV (20.2 GiB locked RAM; with 30 GiB of RAM ~5.5 GiB was left, so it "
+         "became a router preset, qwen4-35B-A3B-radiance-iq6r-1m, only on 2026-12-18 with 128 GB). "
          "Needle recall 5/5 at every point, up to 1,000,377 tokens. Past 256K it is slower than the 512K preset at the "
          "same depth (decode 136 against 271 tok/s at ~500K): the larger cache leaves the experts 3.5 GiB of VRAM a "
          "card instead of 7.8, so more of them stream from host RAM.",
          [(("run-20261212-needle/1m-i8.json",), "1M window, i8 KV", "radiance")]),
+        ("benchmarks/radiance-long", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-128gb-ram.md",
+         "Radiance IQ6R, 128K: KV cache in VRAM against KV streaming (2026-12-18)",
+         "The router's 128K IQ6R config against the same with kv-resident 32768 (raised to 57,456 by Radiance): the KV "
+         "cache lives in pinned RAM (5.5 GiB) with a ring in VRAM, so the experts get 10.8 GiB of VRAM a card instead of "
+         "8.6 and the host pool drops to 2 GiB. Needle prompts as above, recall 5/5 everywhere. Prefill is unchanged, "
+         "decode loses at depth: streaming is not used.",
+         [(("run-20261218-128k/128k-base.json",), "KV in VRAM (router preset)", "radiance"),
+          (("run-20261218-128k/128k-s32-p2k.json",), "KV streamed from RAM", "radiance")]),
+        ("benchmarks/radiance-long", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-128gb-ram.md",
+         "Radiance IQ6R, 1M: the new router preset against KV streaming (2026-12-18)",
+         "With 128 GB of RAM the 1M config became a router preset (qwen4-35B-A3B-radiance-iq6r-1m: i8 KV, 17 GiB host "
+         "pool, 20 GiB locked plus the 16 GiB prefix tier). Streaming the KV cache from RAM still needs 5 GiB of VRAM "
+         "for one 1M sequence (indexer and stage), so it saves the experts little, locks 62 GiB, and prefills 258K "
+         "40% slower. Recall 5/5 at every point.",
+         [(("run-20261218-1m/1m-i8.json",), "1M, KV in VRAM (router preset)", "radiance"),
+          (("run-20261218-1m/1m-i8-s32.json",), "1M, KV streamed from RAM", "radiance")]),
         ("benchmarks/qwen38-27b-radiance", "qwen3.8-27B-Q8_0", "radiance-qwen38-27b.md",
          "Radiance (IQ8R) against llama.cpp (Q8_0)",
          "128K context, greedy, thinking off, timed from the client. Radiance 2.8 serving StillDeadcode's published IQ8R "
@@ -1454,6 +1471,26 @@ def main():
         else:
             measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "title": title,
                                             "note": note, "arms": arms})
+
+    # Radiance's pinned prefix tier (benchmarks/radiance-prefix/prefix.py, radiance-128gb-ram.md): time to first token
+    # of a ~60-100K conversation sent, pushed out of VRAM by others, then sent back; one JSON per preset and tier size
+    measurements["prefixtier"] = []
+    PT = "benchmarks/radiance-prefix/run-20261218"
+    PT_MODELS = [("qwen4-35B-A3B-radiance-iq6r-128k", "qwen4-35B-A3B-UD-Q6_K_XL", "Qwen4-35B-A3B IQ6R, both cards"),
+                 ("qwen3.8-27B-radiance-iq8r-128k", "qwen3.8-27B-Q8_0", "Qwen3.8-27B IQ8R, R9700"),
+                 ("inkling-2-mini-radiance-u6e-128k", "inkling-2-mini-UD-Q8_K_XL", "Inkling-2-Mini U6E, both cards")]
+    for preset, model, label in PT_MODELS:
+        arms = []
+        for mib in (0, 16384):
+            f = f"{PT}/{preset}-p{mib}.json"
+            if f in fileset:
+                js = json.loads((ROOT / f).read_text())
+                arms.append({"mib": mib, "path": f, "size": js["size"],
+                             "steps": [{"name": x["name"], "tokens": x["prompt_tokens"], "ttft": round(x["ttft"], 2),
+                                        "cached": x.get("cached")} for x in js["steps"]]})
+        if len(arms) == 2:
+            measurements["prefixtier"].append({"model": model, "preset": preset, "label": label, "dir": PT,
+                                               "doc": doc_slug("radiance-128gb-ram.md"), "arms": arms})
 
     # MoE expert count k and Eq. 4 (benchmarks/moe-eq4, moe-eq4.md): math battery rows per arm and seed,
     # KLD/PPL vs stock k=8 (llama-perplexity), decode tok/s per batch (llama-batched-bench, warm files)

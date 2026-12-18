@@ -28,7 +28,8 @@ GPUS_FOR_TP = {1: "1", 2: "0,1"}                  # ROCm device indices: 1 = R97
 FREE_VRAM_MIB = {"0000:07:00.0": 1024,              # R9700: nothing else uses it
                  "0000:03:00.0": 2048}              # RX 9070 XT: drives the display, ~0.8 GiB at idle
 # RAM to have available before starting: token embedding + vision encoder + staging ~2-3 GiB, Radiance's 4 GiB
-# reserve, and the pinned host pool (host-pool-mib, added in main); the n-gram table is read from disk
+# reserve, and the pinned host pool and prefix tier (host-pool-mib + prefix-cache-mib, added in main); the n-gram
+# table is read from disk
 NEED_RAM_GIB = 8
 LOAD_TIMEOUT = 900
 
@@ -134,7 +135,7 @@ def main():
         log(f"tp {tp} needs {tp} cards; set RADIANCE_GPUS (have '{gpus}')")
         return 1
     CARDS = ["0000:07:00.0"] if gpus == "1" else list(FREE_VRAM_MIB)
-    need_ram = NEED_RAM_GIB + float(mcfg.get("host-pool-mib", 0)) / 1024
+    need_ram = NEED_RAM_GIB + (float(mcfg.get("host-pool-mib", 0)) + float(mcfg.get("prefix-cache-mib", 0))) / 1024
     text, n_server = re.subn(r"(?m)^server:.*$", f"server: {{host: 127.0.0.1, port: {a.port}}}", text)
     if not n_server:
         text = f"server: {{host: 127.0.0.1, port: {a.port}}}\n" + text
