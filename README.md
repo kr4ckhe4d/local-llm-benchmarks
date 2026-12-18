@@ -36,7 +36,9 @@ Speeds are decode, greedy, from the write-ups; presets and their measurements ar
 | `gemma4-12B-radiance-i8g-256k` | Gemma 4 12B, int8, drafter, vision and audio | both | ~196 tok/s |
 | `qwen3.8-27B-radiance-iq8r-128k` | Qwen3.8-27B, IQ8R, DFlash2 drafter, vision | R9700 only | ~93 tok/s |
 | `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-128k` | Huihui Qwen4 35B-A3B abliterated, IQ8R (converted here), DFlash2 drafter, vision | both | ~294 tok/s |
+| `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-512k` | The huihui IQ8R with a 512K window (since 2026-12-18): i8 KV, ~19 GiB locked RAM; recall 5/5 to 503K | both | ~142 tok/s at 500K |
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-128k` | Huihui Inkling 2 Mini abliterated, the stock preset's recipe (converted here), DFlash2, vision | both | ~239 tok/s |
+| `huihui-inkling-2-mini-abliterated-radiance-u6e-512k` | The huihui Inkling with a 512K window (since 2026-12-18): bf16 KV, 11 GiB host pool; recall 5/5 to 496K, slow past ~250K | both | ~34 tok/s at 500K |
 | `huihui-qwen3.8-27B-abliterated-radiance-iq8r-128k` | Huihui Qwen3.8-27B abliterated, IQ8R rounded to nearest (converted here), DFlash2, vision | R9700 only | ~92 tok/s |
 
 **llama.cpp** (the fork's `router` branch)

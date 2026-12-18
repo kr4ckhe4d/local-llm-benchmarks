@@ -1415,6 +1415,19 @@ def main():
          "40% slower. Recall 5/5 at every point.",
          [(("run-20261218-1m/1m-i8.json",), "1M, KV in VRAM (router preset)", "radiance"),
           (("run-20261218-1m/1m-i8-s32.json",), "1M, KV streamed from RAM", "radiance")]),
+        ("benchmarks/radiance-long", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-128gb-ram.md",
+         "Huihui Qwen4 abliterated IQ8R with a 512K window (2026-12-18)",
+         "Router preset huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-512k: the huihui 128K IQ8R config with i8 KV and a "
+         "16 GiB host pool (~19 GiB locked plus the 16 GiB prefix tier), measured through the router with the needle "
+         "prompts above. Recall 5/5 at every point.",
+         [(("run-20261218-huihui-512k/huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-512k.json",), "huihui IQ8R, 512K, i8 KV", "radiance")]),
+        ("benchmarks/radiance-long", "huihui-inkling-2-mini-abliterated-radiance-i8-u6e", "radiance-128gb-ram.md",
+         "Huihui Inkling with a 512K window (2026-12-18)",
+         "Router preset huihui-inkling-2-mini-abliterated-radiance-u6e-512k: bf16 KV and an 11 GiB host pool, both cards, "
+         "measured through the router (wikitext needle prompt: prefill = time to first token, decode = a 400-token summary). "
+         "Recall 5/5 at both sizes. With i8 KV (2 GiB pool) it decoded 59 tok/s at 505K but recalled only 2 of 5 facts, "
+         "so the preset keeps bf16.",
+         [(("run-20261218-huihui-512k/huihui-inkling-2-mini-abliterated-radiance-u6e-512k.json",), "huihui Inkling, 512K, bf16 KV", "radiance")]),
         ("benchmarks/qwen38-27b-radiance", "qwen3.8-27B-Q8_0", "radiance-qwen38-27b.md",
          "Radiance (IQ8R) against llama.cpp (Q8_0)",
          "128K context, greedy, thinking off, timed from the client. Radiance 2.8 serving StillDeadcode's published IQ8R "

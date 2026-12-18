@@ -10,8 +10,9 @@ which router settings were sized to save RAM, and what do they gain now that RAM
    again: a ~100K-token conversation picked up again after three others starts in **1.5 s instead of 8.5 s on Qwen4,
    0.6 s instead of 15.7 s on Inkling**, and a 60K one in 8.7 s instead of 26.3 s on Qwen3.8-27B. Decode and
    prefill are unchanged on all five models checked.
-2. **Qwen4 IQ6R has a 1M router preset**, `qwen4-35B-A3B-radiance-iq6r-1m` (aliases `qwen4-1m`, `qwen4-35b-a3b-1m`).
-   On 2026-12-12 it loaded but left ~5.5 GiB of RAM free; it now locks ~36 GiB with the prefix tier, of 123.
+2. **Qwen4 IQ6R has a 1M router preset** (`qwen4-35B-A3B-radiance-iq6r-1m`), and the huihui Qwen4 and Inkling
+   have 512K presets ([below](#huihui-qwen4-and-inkling-at-512k)). The 1M preset's aliases are `qwen4-1m` and
+   `qwen4-35b-a3b-1m`. On 2026-12-12 it loaded but left ~5.5 GiB of RAM free; it now locks ~36 GiB with the prefix tier, of 123.
    Needle recall 5/5 to 989K tokens. Up to 500K the 512K preset is faster; use 1M only beyond that.
 3. **KV streaming** (Radiance's `kv-resident`: the KV cache in pinned RAM, a ring of it in VRAM) works on Qwen4 but
    lost at both 128K and 1M, so no preset uses it.
@@ -109,6 +110,31 @@ The same as on 2026-12-12 (23.5 s / 290, 69.4 s / 136, 228.5 s / 85 at ~1,000K).
 embedding and vision encoder, plus the 16 GiB prefix tier; 81 GiB stayed available. The 512K preset decodes 271
 tok/s at 500K against 132 here (its smaller KV pool leaves the experts more VRAM), so it stays the long-context
 default up to 500K.
+
+## Huihui Qwen4 and Inkling at 512K
+
+Added the same day at the user's request: first 1M, then 512K ("maybe 512 is enough"), as the stock Qwen4 presets
+showed 512K decoding about twice as fast as 1M at ~500K. Both 1M configs loaded and answered (huihui Qwen4 IQ8R: i8 KV,
+24 GiB host pool, 43 GiB locked, 317 tok/s short; huihui Inkling: i8 KV, 12 GiB pool, 228 tok/s short) but are not
+presets. Huihui Qwen3.8-27B is trained to 262K and, dense, holds only 128K on the R9700, so it has no long preset.
+
+Measured through the router with `needle.py` (benchmarks/radiance-long/run-20261218-huihui-512k):
+
+| preset | prompt | prefill | decode at that depth | recall |
+|---|---|---|---|---|
+| `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-512k` (i8 KV, 16 GiB pool) | 131,424 | 16.0 s | 196.6 | 5/5 |
+| | 258,717 | 32.8 s | 191.0 | 5/5 |
+| | 503,467 | 76.0 s | 141.7 | 5/5 |
+| `huihui-inkling-2-mini-abliterated-radiance-u6e-512k` (bf16 KV, 11 GiB pool) | 131,607 | 21.8 s | 97.2 | 5/5 |
+| | 495,703 | 178.7 s | 33.7 | 5/5 |
+| same, i8 KV, 2 GiB pool (not kept) | 131,607 | 22.6 s | 102.9 | 5/5 |
+| | 259,499 | 60.7 s | 78.4 | 5/5 |
+| | 505,073 | 177.0 s | 59.0 | **2/5** |
+
+- Huihui Qwen4 needed 16 GiB of host pool: 14 GiB was 0.64 GiB a card short. Its IQ8R experts are larger than the
+  stock IQ6R's, so it decodes slower at depth than the stock 512K preset (142 vs 271 tok/s at ~500K).
+- Inkling's i8 KV cache lost three of five facts at 505K, so the preset keeps bf16 and pays with an 11 GiB pool and a
+  slow decode past ~250K. Its 128K preset stays the one for everyday use.
 
 ## KV streaming: tried, not used
 
