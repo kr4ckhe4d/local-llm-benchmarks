@@ -17,6 +17,15 @@ which router settings were sized to save RAM, and what do they gain now that RAM
 3. **KV streaming** (Radiance's `kv-resident`: the KV cache in pinned RAM, a ring of it in VRAM) works on Qwen4 but
    lost at both 128K and 1M, so no preset uses it.
 
+**RAM speed.** The new kit (2x64 GB, rated DDR5-6000 CL32) came up at the 4800 default, and every measurement in
+this file was taken at 4800. EXPO at 6000 would not train at UCLK=MEMCLK; the PC now runs 5600 at 1:1, which
+measures 50.4 GB/s on a triad against 43.5 at 4800 and 53.0 for the old 32 GB kit at 6000
+([benchmarks/ram-bandwidth/](benchmarks/ram-bandwidth/results-20261218.md)). The presets that keep most experts on the
+cards barely depend on it. Re-measured the same evening: no router preset moved beyond run-to-run noise at 5600, and
+Strata IQ3_XXS gained about 3% (88.4 -> ~91.5 tok/s), [results](benchmarks/ram-bandwidth/results-20261218.md#the-models-at-5600-2026-12-18-evening).
+The 512K and 1M presets' host pools went up 512 MiB a card the same evening, after a larger desktop footprint on the
+RX 9070 XT left them ~90 MiB a card short.
+
 Earlier the same day, before the RAM arrived, the two IQ8R presets stopped loading: the Plasma desktop held 1.18 GiB
 of the RX 9070 XT, and the experts came up 50 MiB short of VRAM. Their host pool went from 11 to 12 GiB (commit
 59c453e). The IQ6R presets have more VRAM to spare and loaded throughout.
@@ -177,3 +186,4 @@ RAM. Not worth a preset.
 - [benchmarks/radiance-long/run.sh](benchmarks/radiance-long/run.sh): optional `kv-resident`, `prefix-cache-mib` and
   extra model keys per arm.
 - [benchmarks/radiance-prefix/](benchmarks/radiance-prefix/): `prefix.py`, `run.sh`, `verify.sh` and their results.
+- [benchmarks/ram-bandwidth/](benchmarks/ram-bandwidth/): `triad.c` and the 4800 vs 5600 bandwidth results.

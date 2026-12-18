@@ -12,7 +12,7 @@ logs are in [`benchmarks/`](benchmarks/).
 model's page linking to its raw logs: [models](https://covfefe.au/models),
 [code quality](https://covfefe.au/code), [write-ups](https://covfefe.au/doc/readme).
 
-**Hardware now:** Ryzen 7 9800X3D, 32 GB DDR5-6000, RX 9070 XT + Radeon AI PRO
+**Hardware now:** Ryzen 7 9800X3D, 128 GB DDR5-5600 (2x64 GB, since 2026-12-18; a 6000 kit that trains only to 5600 at 1:1), RX 9070 XT + Radeon AI PRO
 R9700 (48.9 GB VRAM, both PCIe 5.0 x8), CachyOS, ROCm 10.2 (since 2026-12-12; 7.2.4 before). The llama-server
 router serves both engines: llama.cpp presets as llama-server child processes, Radiance presets in a Docker container started by
 [radiance/radiance-child.py](radiance/radiance-child.py). **Default model: Qwen4-35B-A3B on Radiance**
