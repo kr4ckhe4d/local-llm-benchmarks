@@ -70,8 +70,14 @@ models() {
 # last such group rather than anchoring at end-of-string, so suffixed presets
 # like qwen3.8-27B-16k-mtp report 16k instead of falling through to zero.
 ctx_of() {
-  n=$(printf '%s' "$1" | grep -oE '[0-9]+k' | tail -1 | tr -d 'k')
-  [ -n "$n" ] && echo $(( n * 1024 )) || echo 0
+  # the last -NNNk or -Nm in the name (-1m since 2026-12-18: 1M = 1,048,576)
+  t=$(printf '%s' "$1" | grep -oE '[0-9]+[km]' | tail -1)
+  n=${t%?}
+  case "$t" in
+    *k) echo $(( n * 1024 )) ;;
+    *m) echo $(( n * 1048576 )) ;;
+    *)  echo 0 ;;
+  esac
 }
 
 # Presets Claude Code can actually use. Anything under MIN_CTX cannot answer a
