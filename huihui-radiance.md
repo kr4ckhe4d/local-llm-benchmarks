@@ -46,8 +46,9 @@ IQ8R (GPTQ) 0.00030 at 92.6 tok/s on the R9700.
   22 minutes. Its 2-bit drafter head shows a 0.43 relative error, as every IQ8R build's does (the engine rescores
   its top 32 against the real head).
 - Serving: [radiance/huihui-inkling2-mini-u6e.yaml](radiance/huihui-inkling2-mini-u6e.yaml) and
-  [radiance/huihui-qwen38-27B-iq8r.yaml](radiance/huihui-qwen38-27B-iq8r.yaml), the stock configs with the new files
-  (own GDN checkpoint folder for Qwen3.8).
+  `radiance/huihui-qwen38-27B-iq8r.yaml`, the stock configs with the new files (own GDN checkpoint folder for
+  Qwen3.8). The Qwen3.8 preset was removed on 2026-12-19 (yaml in git history); its .rad and recipe are on barracuda
+  `llm-models/huihui/Qwen3.8-27B-abliterated-radiance-iq8r/`.
 - Decode: [engine-bench.py](benchmarks/radiance-q6/engine-bench.py) through the router, 4 prompts x 512 tokens, two
   runs, greedy, thinking off. Both answer `17*23` and name a red and a blue image.
 - Quality: [chat-kld.py](benchmarks/chat-kld.py), the usual 32 chat prompts, top-20, against references made from

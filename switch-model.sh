@@ -135,8 +135,8 @@ Usage: $(basename "$0") router [nothink]  serve ALL presets, switchable from the
 Models:
   None pinned since 2026-12-11: every model is router-only.
 
-  Router ('$(basename "$0") router'): Qwen4-35B-A3B, Qwen3.8-27B and Gemma 4-12B on Radiance;
-  Inkling-2-Mini, Huihui-Qwen3.8-27B and Ternary-Bonsai-2.5-27B on llama.cpp. See models-preset.ini.
+  Router ('$(basename "$0") router'): Qwen4-35B-A3B, Inkling, Gemma 4-12B and Mistral 5 Nano on Radiance;
+  Ternary-Bonsai-2.5-27B on llama.cpp. See models-preset.ini.
 
 Context: 32k 64k 128k 256k  (only sizes within each model's native trained
 range. Two cards since 2026-10-05, a 9070 XT and an R9700, 48.9 GB that

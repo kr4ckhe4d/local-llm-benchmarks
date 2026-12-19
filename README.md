@@ -41,12 +41,10 @@ on it. `latest` on this PC is retagged to 2.9.0; 2.10.1 stays pulled. Results:
 | `qwen4-35B-A3B-radiance-iq6r-1m` | The default with its full 1M window (since 2026-12-18, 128 GB RAM): i8 KV, ~20 GiB locked RAM; a ~1M prompt reads in ~3 min 48 s | both | ~83 tok/s at 1M |
 | `inkling-2-mini-radiance-u6e-128k` | Inkling 2 Mini: int8 attention, 6-bit experts, DFlash2 drafter, vision | both | ~231 tok/s |
 | `gemma4-12B-radiance-i8g-256k` | Gemma 4 12B, int8, drafter, vision and audio | both | ~196 tok/s |
-| `qwen3.8-27B-radiance-iq8r-128k` | Qwen3.8-27B, IQ8R, DFlash2 drafter, vision | R9700 only | ~93 tok/s |
 | `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-128k` | Huihui Qwen4 35B-A3B abliterated, IQ8R (converted here), DFlash2 drafter, vision | both | ~294 tok/s |
 | `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-512k` | The huihui IQ8R with a 512K window (since 2026-12-18): i8 KV, ~19 GiB locked RAM; recall 5/5 to 503K | both | ~142 tok/s at 500K |
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-128k` | Huihui Inkling 2 Mini abliterated, the stock preset's recipe (converted here), DFlash2, vision | both | ~239 tok/s |
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-512k` | The huihui Inkling with a 512K window (since 2026-12-18): bf16 KV, 11 GiB host pool; recall 5/5 to 496K, slow past ~250K | both | ~34 tok/s at 500K |
-| `huihui-qwen3.8-27B-abliterated-radiance-iq8r-128k` | Huihui Qwen3.8-27B abliterated, IQ8R rounded to nearest (converted here), DFlash2, vision | R9700 only | ~92 tok/s |
 | `mistral5-nano-radiance-iq8r-128k` | Mistral 5 Nano (95B, 6.7B active, preview), 8-bit trunk + MXFP4 experts, MTP, vision; a fork build of the unmerged port with an uneven expert split, its own image (since 2026-12-19, [mistral5-nano-radiance.md](mistral5-nano-radiance.md)) | both | ~124 tok/s |
 
 **llama.cpp** (the fork's `router` branch)
@@ -54,12 +52,11 @@ on it. `latest` on this PC is retagged to 2.9.0; 2.10.1 stays pulled. Results:
 | Preset | Model | Decode |
 |---|---|---:|
 | `bonsai2.5-27B-ternary-vision-128k` | Ternary Bonsai 2.5 27B, Q2_0 + MTP, vision | ~92 tok/s |
-| `huihui-qwen3.8-27B-abliterated-q6-128k` | Huihui Qwen3.8-27B abliterated, UD-Q6_K_XL + MTP (back 2026-12-16) | ~61 tok/s |
-| `mistral5-nano-q8-128k` | Mistral 5 Nano (95B, 6.7B active, preview of 2026-12-17), UD-Q8_K_XL, vision; ~12 GiB of experts in RAM, prefill ~690 tok/s; the short names go to the Radiance preset ([mistral5-nano.md](mistral5-nano.md)) | ~31.5 tok/s |
 
-Older preset names (`qwen4-128k`, `qwen3.8-27B-q8-128k`, `inkling-2-mini-q8-128k`,
-`gemma4-12B-bf16-vision-256k`, the huihui llama.cpp presets removed 2026-12-12 except `-q6-128k`, which is back, and others) are aliases of the
-Radiance presets. Write-ups:
+Older preset names (`qwen4-128k`, `inkling-2-mini-q8-128k`, `gemma4-12B-bf16-vision-256k` and others) are aliases of the
+Radiance presets. The llama.cpp Mistral 5 Nano preset (`mistral5-nano-q8-128k`) was removed on 2026-12-19 for the Radiance one.
+Qwen3.8-27B is off the router since 2026-12-19: the stock IQ8R was deleted, and the two huihui
+abliterated builds (Radiance IQ8R and llama.cpp UD-Q6_K_XL) moved to barracuda (`llm-models/huihui/`). Write-ups:
 [radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md), [radiance-qwen4-long.md](radiance-qwen4-long.md), [hyperloom-radiance.md](hyperloom-radiance.md), [radiance-128gb-ram.md](radiance-128gb-ram.md),
 [radiance-inkling.md](radiance-inkling.md), [radiance-gemma4-12b.md](radiance-gemma4-12b.md),
 [radiance-qwen38-27b.md](radiance-qwen38-27b.md), [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md),

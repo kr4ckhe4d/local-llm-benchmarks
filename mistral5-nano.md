@@ -111,6 +111,7 @@ at `-ub 512`:
 
 ## Preset
 
-`mistral5-nano-q8-128k` (aliases `mistral5-nano`, `mistral-5-nano`, `nemochonk-nano`) in
+Removed on 2026-12-19 with its files, in favour of the Radiance preset ([mistral5-nano-radiance.md](mistral5-nano-radiance.md)),
+which holds the short names; the settings are in git history. It was `mistral5-nano-q8-128k` in
 [models-preset.ini](models-preset.ini): UD-Q8_K_XL + mmproj, `n-gpu-layers = auto`, 128K, `-ub 2048 -b 2048`,
 flash attention, the model card's sampling, `reasoning-budget = 1024` like the other llama.cpp presets.

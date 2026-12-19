@@ -53,8 +53,8 @@ answers, top-20.
 
 ## In the router
 
-Since 2026-12-11 as `qwen3.8-27B-radiance-iq8r-128k` ([radiance/qwen38-27B-iq8r.yaml](radiance/qwen38-27B-iq8r.yaml),
-started by radiance-child.py like the Qwen4 and Gemma presets). Loads in ~56 s and locks ~7 GiB of RAM.
+From 2026-12-11 to 2026-12-19 as `qwen3.8-27B-radiance-iq8r-128k` (`radiance/qwen38-27B-iq8r.yaml`, started by
+radiance-child.py like the Qwen4 and Gemma presets). Removed on 2026-12-19 with its .rad; the yaml is in git history. Loads in ~56 s and locks ~7 GiB of RAM.
 
 - **llama.cpp presets removed:** the five Qwen3.8 Q8_0 presets (`-32k`, `-128k`, `-128k-nothink`, `-32k-kvf16`,
   `-32k-nomtp`) and their GGUF. Their names are aliases of the new preset. `-nothink` no longer turns thinking off by

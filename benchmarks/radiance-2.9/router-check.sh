@@ -5,7 +5,7 @@
 set -u
 REPO=$HOME/code/local-llm-benchmarks; D=$REPO/benchmarks/radiance-2.9; O=${OUT:-$D/run-$(date +%Y%m%d-%H%M)}; mkdir -p $O
 EB=$REPO/benchmarks/radiance-q6/engine-bench.py
-for m in ${MODELS:-qwen4-35B-A3B-radiance-iq6r-128k qwen3.8-27B-radiance-iq8r-128k gemma4-12B-radiance-i8g-256k qwen4-35B-A3B-radiance-iq8r-128k}; do
+for m in ${MODELS:-qwen4-35B-A3B-radiance-iq6r-128k gemma4-12B-radiance-i8g-256k qwen4-35B-A3B-radiance-iq8r-128k}; do
   echo "== $m $(date -u +%T)"
   t0=$(date +%s)
   curl -s -m 600 http://127.0.0.1:8090/v1/chat/completions -H 'Content-Type: application/json' \
