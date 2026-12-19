@@ -20,7 +20,7 @@ It is on the router as `mistral5-nano-radiance-iq8r-128k`, with the short names 
 ## Build
 
 - **Source:** hazyumps' branch `mistrallarge5` at `8883f39b` (on Radiance 2.10.1), plus two local commits on the fork
-  branch `mistral5-expert-split` in `~/code/radiance` (worktree `~/code/radiance-m5`, not pushed):
+  branch `mistral5-expert-split` in `~/code/radiance` (worktree `~/code/radiance-m5`; pushed to kr4ckhe4d/radiance on GitHub):
   - `934cb9dd` `mistrallarge5: honour expert-split`: `NemoChonkMoe::expert_window` takes the setting and calls
     `rad_expert_split` (even counts, as the MoE GEMM's two parity tables need) instead of always dividing 512 by the
     card count. The shared MoE block it feeds already handles uneven runs (GLM uses it).
