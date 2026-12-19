@@ -26,6 +26,12 @@ Speeds are decode, greedy, from the write-ups; presets and their measurements ar
 
 **Radiance** (2.9.0, Docker image `stilldeadcode/radiance`)
 
+Radiance 2.10.1 (2026-12-16) was tried on 2026-12-18 and rolled back: it refuses the Qwen4 IQ6R containers (no
+kernel for their 6-bit experts on its new int8-activation MoE path, `moe_gemm_q_gated ... dtype=i8a8h`), serves the
+IQ8R ones as garbage (needle recall 0/5, 149 tok/s), and drops `checkpoint-dir`. Qwen3.8, Inkling and Gemma were fine
+on it. `latest` on this PC is retagged to 2.9.0; 2.10.1 stays pulled. Results:
+[benchmarks/radiance-prefix/verify-20261218-r2101/](benchmarks/radiance-prefix/verify-20261218-r2101/README.md).
+
 | Preset | Model | Cards | Decode |
 |---|---|---|---:|
 | `qwen4-35B-A3B-radiance-iq6r-128k` (default) | Qwen4 35B-A3B, IQ6R, MTP drafter, E4M3 hyper-connection weights | both | ~366 tok/s |
