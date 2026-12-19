@@ -24,7 +24,8 @@ router serves both engines: llama.cpp presets as llama-server child processes, R
 Speeds are decode, greedy, from the write-ups; presets and their measurements are in
 [`models-preset.ini`](models-preset.ini) and [radiance/](radiance/).
 
-**Radiance** (2.9.0, Docker image `stilldeadcode/radiance`)
+**Radiance** (2.9.0, Docker image `stilldeadcode/radiance`; Mistral 5 Nano runs a fork build of its own, named by
+`router-image:` in its yaml)
 
 Radiance 2.10.1 (2026-12-16) was tried on 2026-12-18 and rolled back: it refuses the Qwen4 IQ6R containers (no
 kernel for their 6-bit experts on its new int8-activation MoE path, `moe_gemm_q_gated ... dtype=i8a8h`), serves the
@@ -46,6 +47,7 @@ on it. `latest` on this PC is retagged to 2.9.0; 2.10.1 stays pulled. Results:
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-128k` | Huihui Inkling 2 Mini abliterated, the stock preset's recipe (converted here), DFlash2, vision | both | ~239 tok/s |
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-512k` | The huihui Inkling with a 512K window (since 2026-12-18): bf16 KV, 11 GiB host pool; recall 5/5 to 496K, slow past ~250K | both | ~34 tok/s at 500K |
 | `huihui-qwen3.8-27B-abliterated-radiance-iq8r-128k` | Huihui Qwen3.8-27B abliterated, IQ8R rounded to nearest (converted here), DFlash2, vision | R9700 only | ~92 tok/s |
+| `mistral5-nano-radiance-iq8r-128k` | Mistral 5 Nano (95B, 6.7B active, preview), 8-bit trunk + MXFP4 experts, MTP, vision; a fork build of the unmerged port with an uneven expert split, its own image (since 2026-12-19, [mistral5-nano-radiance.md](mistral5-nano-radiance.md)) | both | ~124 tok/s |
 
 **llama.cpp** (the fork's `router` branch)
 
@@ -53,7 +55,7 @@ on it. `latest` on this PC is retagged to 2.9.0; 2.10.1 stays pulled. Results:
 |---|---|---:|
 | `bonsai2.5-27B-ternary-vision-128k` | Ternary Bonsai 2.5 27B, Q2_0 + MTP, vision | ~92 tok/s |
 | `huihui-qwen3.8-27B-abliterated-q6-128k` | Huihui Qwen3.8-27B abliterated, UD-Q6_K_XL + MTP (back 2026-12-16) | ~61 tok/s |
-| `mistral5-nano-q8-128k` | Mistral 5 Nano (95B, 6.7B active, preview of 2026-12-17), UD-Q8_K_XL, vision; ~12 GiB of experts in RAM, prefill ~690 tok/s ([mistral5-nano.md](mistral5-nano.md)) | ~31.5 tok/s |
+| `mistral5-nano-q8-128k` | Mistral 5 Nano (95B, 6.7B active, preview of 2026-12-17), UD-Q8_K_XL, vision; ~12 GiB of experts in RAM, prefill ~690 tok/s; the short names go to the Radiance preset ([mistral5-nano.md](mistral5-nano.md)) | ~31.5 tok/s |
 
 Older preset names (`qwen4-128k`, `qwen3.8-27B-q8-128k`, `inkling-2-mini-q8-128k`,
 `gemma4-12B-bf16-vision-256k`, the huihui llama.cpp presets removed 2026-12-12 except `-q6-128k`, which is back, and others) are aliases of the

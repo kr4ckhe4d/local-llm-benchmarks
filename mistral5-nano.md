@@ -26,7 +26,9 @@ not pay off. For scale, the 6B-active Qwen3.8-Flash-Next on Strata (IQ3_XXS) dec
 llama.cpp support: upstream `80ca635e1` (`#35028`, 2026-12-17) and the built-in MTP head `3ea58b123` (`#35052`,
 2026-12-18). Still open upstream: tensor-parallel support (`#35165`) and a replay fix for the GDP layers' recurrent state
 (`#35025`). The fork's router branch was rebased onto `e922afc6e` for this (see the 2026-12-19 entry in
-[qwen4-llama-decode.md](qwen4-llama-decode.md)). Radiance and Strata do not support the model yet.
+[qwen4-llama-decode.md](qwen4-llama-decode.md)). Strata does not support the model. Stock Radiance does not either, but
+an unmerged port does, and with an uneven expert split across the two cards it runs ~4x faster than llama.cpp here:
+see [mistral5-nano-radiance.md](mistral5-nano-radiance.md).
 
 ## Files
 

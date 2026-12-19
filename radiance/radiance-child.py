@@ -8,6 +8,8 @@ llama-server's arguments; it uses --model (a Radiance yaml, see qwen4-35B-A3B-iq
   stdin   cmd_router_to_child:exit, or EOF (the router went away)
 The router proxies requests to 127.0.0.1:<port>, which is where Radiance listens (host network).
 
+Image: RADIANCE_IMAGE or the release, unless the yaml has a top-level `router-image:` line (a fork build).
+
 Cards: `tp: 1` runs on the R9700 (ROCm device 1), `tp: 2` on both cards (devices 0,1: the RX 9070 XT is rank 0);
 RADIANCE_GPUS overrides.
 
@@ -150,6 +152,12 @@ def main():
     text = re.sub(r"(?m)^router-env:.*\n?", "", text)
     if env:
         log("container env: " + " ".join(f"{k}={v}" for k, v in env.items()))
+    # router-image: one top-level line naming the Docker image for this preset (a fork build for a model the release
+    # cannot serve), instead of RADIANCE_IMAGE / the release; taken out like router-env
+    image = str(cfg.get("router-image") or IMAGE)
+    text = re.sub(r"(?m)^router-image:.*\n?", "", text)
+    if image != IMAGE:
+        log(f"image {image} (this preset's router-image)")
     mounts = {str(Path(mcfg["model"]).parent): "ro"}
     # ngram-placement disk=DIR / ram=DIR: the table's own file lives in DIR (filled on the first start)
     ng = str(mcfg.get("ngram-placement", ""))
@@ -187,7 +195,7 @@ def main():
         cmd += ["-v", f"{host}:{host}:{mode}"]
     for k, v in env.items():
         cmd += ["-e", f"{k}={v}"]
-    cmd += [IMAGE, "--config", "/etc/radiance/radiance.yaml"]
+    cmd += [image, "--config", "/etc/radiance/radiance.yaml"]
     # watchdog, started before the container: it waits for EOF on a pipe only this process holds, which comes when this
     # process ends in any way (a SIGKILL included; `kill -0` would not do, a dead child the router has not reaped yet
     # still answers it), then removes the container so it cannot keep the card and the RAM
