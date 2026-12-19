@@ -1852,6 +1852,23 @@ before), draft acceptance 85.4% (unchanged). Not covered: no Qwen4 GGUF is on di
 mix, the sparse MMA tiles) ran in `test-backend-ops` only. Backups: `*-pre-rebase-20261219` branches, the old binaries
 in `~/llama-bins/8b81d25a7`.
 
+### 2026-12-19 (evening): router rebased onto upstream 8f3abefc7
+
+20 upstream commits, among them the two Muse Glimmer mtmd fixes (`998b40928` video frame sampling, `d01252fb5` BF16
+accumulation). The user asked to stop rebasing `qwen4-decode`, `rdna4-mtp-verify` and `inkling2-strata-ideas`, as they
+are not in active use: those stay at `7fc4e6944`, `f315f0d43` and `73033e54d` on the fork, and only `router` moves
+(`a4bae841f`, it still carries all of their commits). No conflicts.
+
+Upstream `79513e8fb` (`#35118`) drops the `cont` of the attention output gate in `qwen35`, `qwen35moe`, `qwen3next` and
+`qwen4exp`: the sigmoid reads the strided gate view. Step 19's `qwen4_attn_gate` keys on that `cont`, so it no longer
+fires. It costs nothing measurable: checks on Ternary Bonsai 2.5 27B (`qwen35`, the llama.cpp preset with gated
+attention; [`rebase-8f3abef/`](benchmarks/qwen4-decode/rebase-8f3abef/)) give a GPU time per step of 17.88 ms old vs 17.90
+ms new for one token and 25.14 vs 25.14 ms for three, launches 1,914 vs 1,912 a pass, KLD against the old build
+0.000000 at `-ub 1` and `-ub 3`. `test-backend-ops` 25,033/25,035: the known f16 `MUL_MAT` case and
+`CTRL_BATCH(n_ctrl=1, ...)` at 0.00059 against a 0.0005 tolerance, which passed three reruns (random-input flake, like
+the known `n_ctrl=3` one). Router: Bonsai 80.8 tok/s (81.3 before), 77.2% drafts accepted; Glimmer vision and tools
+unchanged, 85.1 tok/s; Cascade 3 97.5 tok/s. Old binaries in `~/llama-bins/00f1ebd2d`, backups `*-pre-rebase-20261219b`.
+
 ## Other models: huihui Qwen3.8-27B (2026-12-12)
 
 Do the branch's fusions help the other llama.cpp model on the router, the huihui abliterated Qwen3.8-27B

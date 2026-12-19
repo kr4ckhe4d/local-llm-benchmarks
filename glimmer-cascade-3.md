@@ -57,8 +57,9 @@ Thinking: the template knows only low / medium / high / xhigh and defaults to xh
 the effort level, and the template falls back to its default. The preset's 1,024-token thinking budget caps it.
 `thinking-check.py` shows those three rows as wrong by design ([thinking-check.txt](benchmarks/glimmer-1.5/thinking-check.txt)).
 
-The router build lacks two later upstream mtmd fixes for Glimmer (video frame sampling, BF16 accumulation in the vision
-graph); the image test passed without them.
+The first tests ran on a router build without two later upstream mtmd fixes for Glimmer (video frame sampling, BF16
+accumulation in the vision graph). The image test passed without them, and again on the router rebased onto upstream
+`8f3abefc7` the same evening, which has both (85.1 tok/s, Cascade 3 97.5).
 
 ## Nemotron Cascade 3
 
@@ -68,7 +69,8 @@ in any of the 6,243 source tensors or in the dequantized GGUF. llama.cpp has no 
 it splits by layers: llama-bench 104.9 tok/s decode, 5,198 prefill (pp2048).
 
 Thinking: the template thinks unless told not to. `none`, Anthropic thinking off and the effort levels all work
-(`thinking-check.py` 6/7); only a request with no field thinks where the router's other presets do not. Setting
+(`thinking-check.py` 6/7). A request with no field thinks: the router runs in its default mode, not `nothink`, so
+Bonsai does the same there. Setting
 `chat-template-kwargs = {"enable_thinking":false}` on the preset fixed that row but beat requests that ask for
 thinking (4 of 7 wrong), so it is not set.
 
