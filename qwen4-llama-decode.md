@@ -1818,6 +1818,40 @@ Bonsai 2.5 79.25 / 78.99 -> 80.47 / 80.41 tok/s (+1.7%), huihui Qwen3.8 UD-Q6_K_
 draft acceptance unchanged (77.2%, 85.4%). Thinking check 7/7 on both, Radiance IQ6R through `router-exec` answers.
 `--spec-draft-vocab` stays off in the presets.
 
+### 2026-12-19: rebased onto upstream e922afc6e
+
+146 upstream commits, for Mistral 5 Nano (`80ca635e1`, `#35028`, and its MTP head `3ea58b123`, `#35052`). Upstream
+`ef5421c58` (`#35075`) split `tests/test-backend-ops.cpp` into one file per op group (`tests/test-backend-ops/*.cpp`),
+and 40 branch commits add cases to the old file. The rebase dropped those edits commit by commit; each branch then got
+one commit that adds its cases to the new files: the Inkling cases (845 lines) and the Qwen4 cases (761) to
+`fusion.cpp`, the `REL_BIAS` op test and the Qwen4 QSA flash-attention shapes to `attention.cpp`, step 27's
+`add_multi` cases beside the other `MUL_MAT_ADD` ones. `GGML_OP_REL_BIAS` joins the attention group
+(`test_op_group`, and the op-count assert goes to 102); `test-backend-ops --check-groups` passes on both builds.
+
+Code conflicts:
+- `ssm-conv.cu`: upstream `3f4c934b9` (`#34215`) made the conv kernels generic over F32/BF16; the Inkling conv-residual
+  fusion was re-applied to the generic kernels (F32 only, asserted).
+- `fusion.cu`: upstream's own Inkling 2 depth-mix alloc deps (`ad745b609`) sit beside the branch's single-token ones;
+  both kept.
+- `fattn.cu` / `fattn-tile.cuh`: upstream `9eb67f8fe` (`#32741`) compiles the sparse tile kernel for RDNA2/3/4 and CDNA
+  and tunes when to use it per card. That replaces step 17's tile part (upstream's version taken, with the
+  `fa_sparse` switch of `GGML_CUDA_RDNA4_OFF` added to its RDNA4 branch). Step 17's MMA part (2- and 4-query sparse
+  tiles for RDNA4 verify passes) stays: upstream's index launcher now takes 2 and 4 queries as well.
+- `mmvq.cu`: upstream `8142a9c76` (`#33019`) reads the gate weights of small-K matrix-vector products in a separate
+  loop. Step 18's mixed-type shared channel reads its gate in `mmvq_k_loop` already, so the separate loop is skipped
+  there. Upstream also added a `nrows_dst` kernel argument: the mixed-gate, MoE9 and `add_multi` launches pass it
+  (two "rebase fixups" commits).
+- `mm.cuh`: add-only (upstream's `x_bias_type` beside the branch's fields).
+
+Rebased: `inkling2-strata-ideas` `73033e54d`, `qwen4-decode` `7fc4e6944`, `rdna4-mtp-verify` `f315f0d43`, `router`
+`00f1ebd2d`. Checks on huihui's Qwen3.8 UD-Q6_K_XL ([`rebase-20261219/`](benchmarks/qwen4-decode/rebase-20261219/)):
+`test-backend-ops` 25,002/25,003 on the router build and 24,660/24,661 on the Inkling branch (only the known f16
+`MUL_MAT` `n=2105344` case), launches equal (54,704 over 50 1-token passes, 57,054 over 50 3-token passes), KLD against the
+pre-rebase build 0.000000 at `-ub 1` and `-ub 3`. Router: thinking check 7/7, huihui Qwen3.8 Q6 60.94 tok/s (61.0
+before), draft acceptance 85.4% (unchanged). Not covered: no Qwen4 GGUF is on disk, so the Qwen4-only paths (MoE9, HC
+mix, the sparse MMA tiles) ran in `test-backend-ops` only. Backups: `*-pre-rebase-20261219` branches, the old binaries
+in `~/llama-bins/8b81d25a7`.
+
 ## Other models: huihui Qwen3.8-27B (2026-12-12)
 
 Do the branch's fusions help the other llama.cpp model on the router, the huihui abliterated Qwen3.8-27B

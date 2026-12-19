@@ -53,6 +53,7 @@ on it. `latest` on this PC is retagged to 2.9.0; 2.10.1 stays pulled. Results:
 |---|---|---:|
 | `bonsai2.5-27B-ternary-vision-128k` | Ternary Bonsai 2.5 27B, Q2_0 + MTP, vision | ~92 tok/s |
 | `huihui-qwen3.8-27B-abliterated-q6-128k` | Huihui Qwen3.8-27B abliterated, UD-Q6_K_XL + MTP (back 2026-12-16) | ~61 tok/s |
+| `mistral5-nano-q8-128k` | Mistral 5 Nano (95B, 6.7B active, preview of 2026-12-17), UD-Q8_K_XL, vision; ~12 GiB of experts in RAM, prefill ~690 tok/s ([mistral5-nano.md](mistral5-nano.md)) | ~31.5 tok/s |
 
 Older preset names (`qwen4-128k`, `qwen3.8-27B-q8-128k`, `inkling-2-mini-q8-128k`,
 `gemma4-12B-bf16-vision-256k`, the huihui llama.cpp presets removed 2026-12-12 except `-q6-128k`, which is back, and others) are aliases of the
