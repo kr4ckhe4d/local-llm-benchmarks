@@ -59,7 +59,7 @@ Older preset names (`qwen4-128k`, `inkling-2-mini-q8-128k`, `gemma4-12B-bf16-vis
 Radiance presets. The llama.cpp Mistral 5 Nano preset (`mistral5-nano-q8-128k`) was removed on 2026-12-19 for the Radiance one.
 Qwen3.8-27B is off the router since 2026-12-19: the stock IQ8R was deleted, and the two huihui
 abliterated builds (Radiance IQ8R and llama.cpp UD-Q6_K_XL) moved to barracuda (`llm-models/huihui/`). Write-ups:
-[radiance-256k.md](radiance-256k.md), [glimmer-cascade-3.md](glimmer-cascade-3.md), [radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md), [radiance-qwen4-long.md](radiance-qwen4-long.md), [hyperloom-radiance.md](hyperloom-radiance.md), [radiance-128gb-ram.md](radiance-128gb-ram.md),
+[radiance-256k.md](radiance-256k.md), [glimmer-cascade-3.md](glimmer-cascade-3.md), [video-input.md](video-input.md), [radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md), [radiance-qwen4-long.md](radiance-qwen4-long.md), [hyperloom-radiance.md](hyperloom-radiance.md), [radiance-128gb-ram.md](radiance-128gb-ram.md),
 [radiance-inkling.md](radiance-inkling.md), [radiance-gemma4-12b.md](radiance-gemma4-12b.md),
 [radiance-qwen38-27b.md](radiance-qwen38-27b.md), [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md),
 [huihui-qwen4-inkling.md](huihui-qwen4-inkling.md), [huihui-radiance.md](huihui-radiance.md).
