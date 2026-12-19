@@ -17,6 +17,7 @@ ap.add_argument("--model", required=True)
 ap.add_argument("--sizes", default="131072,262144,393216,500000")
 ap.add_argument("--text", default=str(pathlib.Path.home() / "llama.cpp/kld/wikitext-2-raw/wiki.train.raw"))
 ap.add_argument("--summary-tokens", type=int, default=400)
+ap.add_argument("--recall-tokens", type=int, default=200)  # models that cannot turn thinking off (Mistral 5) need more
 ap.add_argument("--json")
 a = ap.parse_args()
 WIKI = pathlib.Path(a.text).read_text()
@@ -86,7 +87,7 @@ for size in [int(s) for s in a.sizes.split(",")]:
     hay = f"[{rng.getrandbits(64):x}] The following is a long document.\n\n" + haystack(int((size - 300) * cpt), rng)
     q = (hay + "\n\n---\n\nUsing only the NOTE lines in the document above, answer each item on its own line, "
          "starting with its letter, in a few words:\n" + qs)
-    r1 = chat(q, 200)
+    r1 = chat(q, a.recall_tokens)
     lines = {m.group(1): m.group(2).lower() for m in re.finditer(r"^\W*([A-E])\W+(.*)$", r1["text"], re.M)}
     hits = [bool(re.search(r"(?<!\d)" + re.escape(key) + r"(?!\d)", re.sub(r"[,*`]", "", lines.get(lab, ""))))
             for lab, _, _, key in NEEDLES]

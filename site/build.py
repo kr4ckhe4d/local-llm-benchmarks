@@ -1428,6 +1428,14 @@ def main():
          "Recall 5/5 at both sizes. With i8 KV (2 GiB pool) it decoded 59 tok/s at 505K but recalled only 2 of 5 facts, "
          "so the preset keeps bf16.",
          [(("run-20261218-huihui-512k/huihui-inkling-2-mini-abliterated-radiance-u6e-512k.json",), "huihui Inkling, 512K, bf16 KV", "radiance")]),
+        ("benchmarks/radiance-256k", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-256k.md",
+         "Qwen4 router presets at 256K (2026-12-19)",
+         "One 256K preset per model since 2026-12-19 (bf16 KV, host pools raised: IQ6R 9.5 GiB, IQ8R 16 GiB), measured "
+         "through the router with the needle prompt above at ~246K tokens: prefill = time to the first token, decode = a "
+         "400-token summary. Recall 5/5 on all three.",
+         [(("run-20261219-1817/qwen4-35B-A3B-radiance-iq6r-256k.json",), "IQ6R, 256K (default)", "radiance"),
+          (("run-20261219-1817/qwen4-35B-A3B-radiance-iq8r-256k.json",), "IQ8R, 256K", "radiance"),
+          (("run-20261219-1817/huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-256k.json",), "huihui IQ8R, 256K", "radiance")]),
         ("benchmarks/qwen38-27b-radiance", "qwen3.8-27B-Q8_0", "radiance-qwen38-27b.md",
          "Radiance (IQ8R) against llama.cpp (Q8_0)",
          "128K context, greedy, thinking off, timed from the client. Radiance 2.8 serving StillDeadcode's published IQ8R "
