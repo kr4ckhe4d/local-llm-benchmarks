@@ -28,7 +28,7 @@ It is on the router as `mistral5-nano-radiance-iq8r-128k`, with the short names 
     refusals (a list that does not sum to 512, an odd count).
 - **Image:** `docker/build.sh -t gfx1201` gives `radiance:80d85ae191e2`. All 221 host tests passed. The build fetches
   ffmpeg's source from ffmpeg.org, which reset the connection three times; a retry got it.
-- **Container:** Mistral's own release (`mistralai/NemoChonk-Nano-95B-A7B-Preview`, 59 GB in `~/hf-src/nemochonk-nano`),
+- **Container:** Mistral's own release (`mistralai/NemoChonk-Nano-95B-A7B-Preview`, 59 GB, downloaded to `~/hf-src/nemochonk-nano` and deleted on 2026-12-19 after the conversion),
   tokenizer from `tools/tekken_to_hf.py`, converted with the port's `nemochonk-nano-iq8r-head.recipe` (8-bit trunk and LM
   head, experts kept as Mistral's MXFP4 bytes, vision tower and MTP head included): 59.5 GB in
   `/mnt/fast/models/mistral5-nano-rad/`, converted in under 3 minutes.

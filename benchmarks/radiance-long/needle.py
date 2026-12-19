@@ -17,7 +17,8 @@ ap.add_argument("--model", required=True)
 ap.add_argument("--sizes", default="131072,262144,393216,500000")
 ap.add_argument("--text", default=str(pathlib.Path.home() / "llama.cpp/kld/wikitext-2-raw/wiki.train.raw"))
 ap.add_argument("--summary-tokens", type=int, default=400)
-ap.add_argument("--recall-tokens", type=int, default=200)  # models that cannot turn thinking off (Mistral 5) need more
+ap.add_argument("--recall-tokens", type=int, default=200)
+ap.add_argument("--effort", default="none")  # models with no thinking-off level (Glimmer: none falls back to the template's xhigh) need "low"  # models that cannot turn thinking off (Mistral 5) need more
 ap.add_argument("--json")
 a = ap.parse_args()
 WIKI = pathlib.Path(a.text).read_text()
@@ -36,10 +37,10 @@ DEPTHS = [0.05, 0.25, 0.50, 0.75, 0.95]
 def chat(text, max_tokens):
     body = {"model": a.model, "messages": [{"role": "user", "content": text}], "max_tokens": max_tokens,
             "temperature": 0.0, "top_p": 1.0, "seed": 0, "stream": True, "stream_options": {"include_usage": True},
-            "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none"}
+            **({"chat_template_kwargs": {"enable_thinking": False}} if a.effort == "none" else {}), "reasoning_effort": a.effort}
     req = urllib.request.Request(a.host + "/v1/chat/completions", json.dumps(body).encode(),
                                  {"Content-Type": "application/json", "Authorization": "Bearer none"})
-    t0 = time.perf_counter(); t_first = t_last = None; usage = {}; chunks = 0; out = []
+    t0 = time.perf_counter(); t_first = t_last = None; usage = {}; chunks = 0; out = []; content = []
     with urllib.request.urlopen(req, timeout=7200) as r:
         for line in r:
             line = line.strip()
@@ -56,10 +57,13 @@ def chat(text, max_tokens):
                 piece = (d.get("content") or "") + (d.get("reasoning_content") or "")
                 if piece:
                     now = time.perf_counter(); t_first = t_first or now; t_last = now; chunks += 1; out.append(piece)
+                if d.get("content"):
+                    content.append(d["content"])
     n = usage.get("completion_tokens") or chunks
     dec = (n - 1) / (t_last - t_first) if t_first and t_last and t_last > t_first and n > 1 else None
     return dict(prompt_tokens=usage.get("prompt_tokens"), completion_tokens=n,
-                ttft=(t_first or time.perf_counter()) - t0, decode_tps=dec, text="".join(out))
+                ttft=(t_first or time.perf_counter()) - t0, decode_tps=dec, text="".join(out),
+                content="".join(content))
 
 
 def haystack(n_chars, rng):
@@ -88,7 +92,9 @@ for size in [int(s) for s in a.sizes.split(",")]:
     q = (hay + "\n\n---\n\nUsing only the NOTE lines in the document above, answer each item on its own line, "
          "starting with its letter, in a few words:\n" + qs)
     r1 = chat(q, a.recall_tokens)
-    lines = {m.group(1): m.group(2).lower() for m in re.finditer(r"^\W*([A-E])\W+(.*)$", r1["text"], re.M)}
+    lines = {m.group(1): m.group(2).lower() for m in re.finditer(r"^\W*([A-E])\W+(.*)$", r1["content"] or r1["text"], re.M)}
+    # graded on the answer alone when the server separates it from the thinking (thinking that quotes
+    # the question would otherwise shadow the answer lines)
     hits = [bool(re.search(r"(?<!\d)" + re.escape(key) + r"(?!\d)", re.sub(r"[,*`]", "", lines.get(lab, ""))))
             for lab, _, _, key in NEEDLES]
     print(f"{r1['prompt_tokens']:8d} tok  prefill {r1['ttft']:7.1f} s ({r1['prompt_tokens'] / r1['ttft']:6.0f} tok/s)  "
