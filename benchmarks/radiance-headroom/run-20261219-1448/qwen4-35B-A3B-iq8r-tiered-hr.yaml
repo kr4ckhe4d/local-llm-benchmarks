@@ -1,0 +1,47 @@
+# Radiance config for the router preset qwen4-35B-A3B-radiance-iq8r-128k (started by radiance-child.py).
+# StillDeadcode's IQ8R: every linear and expert as rotated int8 (RTN, data-free) with the RadixArk DFlash2 drafter,
+# 54.2 GiB, sha256 0d1e5635... as published (an earlier copy with one corrupt 4 MiB block gave flat logits; see
+# radiance-qwen4.md, "8-bit (IQ8R)"). The same router config as the IQ6R (qwen4-35B-A3B-iq6r.yaml: tp 2, 128K, bf16 KV,
+# vision in RAM, n-gram table read from the NVMe, GDN snapshots on disk, no default thinking kwargs), except:
+# - host-pool-mib 12288: tp 2 sizes both ranks to the 16 GB RX 9070 XT, and 8 and 10 GiB are refused at startup.
+#   11264 loaded until 2026-12-18, when a Plasma session on the 9070 XT held 1.18 GiB (earlier loads saw 0.66-1.06)
+#   and the experts came up 50 MiB short: out of memory. 12 GiB leaves 256 MiB a rank for the desktop to grow.
+#   Locks ~14.9 GiB of RAM (IQ6R 9.4), leaving ~9 GiB available.
+# - the drafter is DFlash2, up to 7 tokens on an adaptive window (its model card's settings).
+# - the n-gram table: /mnt/fast/radiance-ngram/ngram-024b24a1b3ee2ed2.bin, a HARD LINK to the IQ6R's identical copy (no
+#   extra space). Its name comes from the .rad's path, size and mtime: if the .rad is moved or touched, Radiance
+#   copies the table again (19 GiB); benchmarks/radiance-iq8r/tabid.py prints the expected name.
+# - reasoning-effort-budgets: caps on thinking a reply, by effort (no effort in the request = high); see the IQ6R yaml.
+# Measured (radiance-qwen4.md): decode 309 tok/s, prefill ~5.5-6K tok/s, 4 streams 534; KLD 0.0265 against BF16
+# (IQ6R 0.0280: no measurable difference).
+# - prefix-cache-mib 16384 (since 2026-12-18, with the 128 GB RAM; was 0 to keep locked RAM small): a finished
+#   conversation's KV is copied to a 16 GiB pinned host tier, so one pushed out of VRAM comes back from RAM instead
+#   of being prefilled again. ~100K-token conversation sent back after three others (benchmarks/radiance-prefix):
+#   Qwen4 IQ6R 8.5 -> 1.5 s to first token, Inkling 15.7 -> 0.6 s, Qwen3.8-27B (60K) 26.3 -> 8.7 s. Locks 16 GiB more.
+server: {host: 127.0.0.1, port: 8060}
+memory: {gpu-headroom-mib: 512, card-headroom-mib: {0: 512}}
+models:
+  qwen4-iq8r:
+    aliases: [qwen4-35B-A3B-radiance-iq8r]
+    model: /home/nipuna/radiance-models/iq8r/qwen4-35b-a3b-iq8r-df2.rad
+    placement: expert_tiered
+    tp: 2
+    host-pool-mib: 12288
+    ngram-placement: disk=/mnt/fast/radiance-ngram
+    vision-tower-placement: ram
+    kv-cache-dtype: bf16
+    max-num-seqs: 4
+    max-model-len: 131072
+    prefix-cache-mib: 0
+    checkpoint-dir: /home/nipuna/radiance-models/checkpoints
+    num-speculative-tokens: 7
+    draft-window: adaptive
+    reasoning-effort-map: {medium: high}
+    reasoning-effort-budgets:
+      low: {max-tokens: 2048}
+      high: {max-tokens: 8192}
+      xhigh: {max-tokens: 12288}
+    temp: 1.0
+    top-p: 0.95
+    top-k: 20
+    min-p: 0.0

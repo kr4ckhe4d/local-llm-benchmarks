@@ -98,6 +98,32 @@ runs the fork image while the others stay on the 2.9.0 release. Through the rout
   `thinking-check.py` therefore marks the three "thinking off" rows (no field, `none`, Anthropic without thinking) as
   thinking (~66 characters); on llama.cpp the router's zero thinking budget cuts the thinking off instead.
 
+## The other Radiance presets
+
+Only the headroom half applies elsewhere. Qwen4 and Inkling cut every expert across both cards (by column blocks, so a
+token's picks never leave one card waiting on the other), so `expert-split` does nothing for them. Inkling at 128K and
+Gemma 4 12B already fit in VRAM, and Qwen3.8-27B is dense on the R9700 alone. That leaves the Qwen4 presets, which
+keep experts in a host pool. Their `auto` placement resolves to `expert_tiered`, but the headroom code checks the
+setting as written, so the placement has to be named as well as the `card-headroom-mib` line (with only the headroom
+line, the router's IQ8R logged the card headroom and left the R9700 at 15 GB). Test: [run.sh](benchmarks/radiance-headroom/run.sh),
+the router's own yaml through `radiance-child.py`, prefix cache off, engine-bench with two runs:
+
+| Preset | Setup | R9700 VRAM | Decode | Prefill at 30K | Decode at 30K deep |
+|---|---|---:|---:|---:|---:|
+| Qwen4 IQ6R | as served | 14.9 GB | 366.0 | 10,623 | 345.2 |
+| | as served, placement named | 14.9 GB | 365.9 | 11,464 | 347.0 |
+| | + card headroom | 18.2 GB | 365.7 | 11,432 | 325.4 |
+| Qwen4 IQ8R | as served | 14.9 GB | 309.2 | 8,520 | 236.1 |
+| | as served, placement named | 14.9 GB | 309.1 | 8,561 | 230.4 |
+| | + card headroom | 21.1 GB | 314.8 | 8,643 | 258.3 |
+
+The R9700 took all of its own expert halves (3.3 GB more on the IQ6R, 6.1 GB on the IQ8R), but the 9070 XT still reads
+its halves of the same off-card experts from RAM, and every layer waits for it. Decode: no change on the IQ6R, +1.8% on
+the IQ8R. The 30K-deep column is noisy (the model stopped at 98-256 tokens). Prefill moved within run-to-run noise.
+Not adopted for the IQ6R. Adopted on 2026-12-19 for the two 128K IQ8R presets (`qwen4-35B-A3B-radiance-iq8r-128k` and
+the huihui one, same shape): through the router the R9700 then holds 21.1 GB, and `throughput-test.py` read 405.6 against
+401.6 tok/s (huihui 430.2 against 425.9), inside that test's ±30 spread. The 512K presets were not tested.
+
 ## Not done
 
 - Not tested past 128K, and nothing at 2-4 streams.

@@ -1,0 +1,65 @@
+# Radiance config for the router preset qwen4-35B-A3B-radiance-iq6r-128k (started by radiance-child.py).
+# Cards: tp 2, tensor parallel over the RX 9070 XT (rank 0) and the R9700 (rank 1); radiance-child.py sets
+# ROCR_VISIBLE_DEVICES from tp (tp 1 = the R9700 alone). Qwen4 slices every expert evenly between the ranks
+# (expert-split does nothing for it), so the 16 GB card cannot hold its half: host-pool-mib keeps the rest in pinned
+# RAM. 6656 is about the smallest that starts at 128K. Measured (radiance-qwen4.md, "Both cards"): decode 253 vs
+# 190 tok/s on the R9700 alone, 254 vs 205 after a ~118K prompt; locked RAM 9.4 GiB vs 2.0.
+# RAM: the 19 GiB PLE n-gram table is read on demand from its own copy on the NVMe (ngram-placement: disk=DIR;
+# Radiance filled /mnt/fast/radiance-ngram/ngram-<id>.bin from the .rad on the first start), with direct reads into
+# Radiance's own 80 MiB row cache, not pinned and not through the page cache, so loading this cannot run the 30 GB
+# PC out of RAM. Locked: the host pool, token embedding, vision encoder and staging, ~9.4 GiB. From the .rad on
+# the SATA SSD (24K random reads/s) a ~118K prompt took 72 s; from the NVMe (392K/s) 15.7 s, as fast as the
+# table pinned in RAM. radiance-child.py mounts DIR. Deleting the .bin only costs a 41 s refill on the next start.
+# radiance-child.py sets server host/port and renames the model to the preset name; the model path is on the host
+# and is mounted into the container.
+# - 128K with bf16 KV: the vision encoder in host RAM and 512 MiB of VRAM headroom (needed on one card; kept for tp 2).
+# - prefix-cache-mib 16384 (since 2026-12-18, with the 128 GB RAM; was 0 to keep locked RAM small): a finished
+#   conversation's KV is copied to a 16 GiB pinned host tier, so one pushed out of VRAM comes back from RAM instead
+#   of being prefilled again. ~100K-token conversation sent back after three others (benchmarks/radiance-prefix):
+#   Qwen4 IQ6R 8.5 -> 1.5 s to first token, Inkling 15.7 -> 0.6 s, Qwen3.8-27B (60K) 26.3 -> 8.7 s. Locks 16 GiB more.
+# - checkpoint-dir: Qwen4's linear-attention state snapshots go to a file on the SSD instead of pinned RAM; without
+#   snapshots every prefix hit (each agent turn) prefills from the start.
+# - No default chat-template-kwargs: Radiance merges them with the request's, and Qwen4's template refuses
+#   enable_thinking=false next to any reasoning_effort but off. With neither in the request it thinks at "high".
+# - aliases: the router preset's aliases (models-preset.ini), the names of the removed llama.cpp Qwen4 presets. The
+#   router forwards whichever name a client sent, and Radiance answers only to its ids and aliases.
+# - reasoning-effort-budgets: caps on thinking a reply, by effort (no effort in the request = high). Without them
+#   "low" is only a hint to the model: in DSH it thought through the whole 16384-token reply budget and wrote nothing.
+#   At the cap Radiance closes the thinking and the model answers. Qwen4's template takes only low, high and xhigh (a
+#   budget for medium stops startup), so medium maps to high; DSH sends low / high / xhigh for its Low / Medium / High.
+# Host paths (model, checkpoint-dir) are mounted at the same paths inside the container.
+# Benchmarks: radiance-qwen4.md.
+# RADIANCE_HC_QUANT_E4M3=1 (since 2026-12-12, radiance-qwen4-profile.md): the hyper-connection mixing weights, BF16 in
+# this file (~640 MiB a decode step), quantised to E4M3 rows at load and read by hc_write_read_e4m3. Router setup
+# 316 -> 366 tok/s, KLD against BF16 0.0280 -> 0.0283 (inside +/- 0.0016). The IQ8R stores them as E4M3 already.
+router-env: {RADIANCE_HC_QUANT_E4M3: "1"}
+server: {host: 127.0.0.1, port: 8060}
+memory: {gpu-headroom-mib: 512}
+models:
+  qwen4-iq6r:
+    aliases: [qwen4-35B-A3B-radiance-iq6r, qwen4-35B-A3B-q6-vision-128k, qwen4-128k, qwen4-35b-a3b-128k, qwen4-35B-A3B-q6-vision-256k, qwen4-256k, qwen4-35b-a3b-256k]
+    model: /home/nipuna/radiance-models/iq6r/qwen4-35b-a3b-iq6r-mtp-ple8.rad
+    placement: expert_tiered
+    tp: 2
+    host-pool-mib: 6656
+    ngram-placement: disk=/mnt/fast/radiance-ngram
+    vision-tower-placement: ram
+    kv-cache-dtype: bf16
+    max-num-seqs: 4
+    max-model-len: 131072
+    prefix-cache-mib: 0
+    checkpoint-dir: /home/nipuna/radiance-models/checkpoints
+    num-speculative-tokens: 6
+    draft-window: fixed
+    draft-depth: adaptive
+    draft-depth-load: on
+    draft-coupling: on
+    reasoning-effort-map: {medium: high}
+    reasoning-effort-budgets:
+      low: {max-tokens: 2048}
+      high: {max-tokens: 8192}
+      xhigh: {max-tokens: 12288}
+    temp: 1.0
+    top-p: 0.95
+    top-k: 20
+    min-p: 0.0
