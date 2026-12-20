@@ -181,7 +181,9 @@ IQ4R-V4 in [router/](benchmarks/cascade3-radiance/router/) and [run-cascade3/](b
 
 ## Files
 
-- Radiance builds in `/mnt/fast/radiance-models/cascade-3/`: `cascade3-iq6r.rad` (served). IQ4R-V4 (deleted after the
+- Radiance builds in `/mnt/fast/radiance-models/cascade-3/`: `cascade3-iq6r.rad` (served). Published 2026-12-20 (user: "Push huggingface") as
+  [kr4ckhe4d/Nemotron-Labs-Cascade-3-30B-A3B-Radiance-IQ6R](https://huggingface.co/kr4ckhe4d/Nemotron-Labs-Cascade-3-30B-A3B-Radiance-IQ6R)
+  with the plugin `.so` for the 2.11.0 image, its Dockerfile, the recipe, a sample config and the OpenMDW 1.1 license. IQ4R-V4 (deleted after the
   switch), IQ8R, W4I8 and the calibration Grams were deleted for space; their recipes are kept. IQ8R and W4I8 rebuild
   in ~13 minutes each, the calibrated builds in about an hour with the Grams ([chain3.sh](benchmarks/cascade3-radiance/chain3.sh)).
 - The plugin build is `/mnt/fast/cascade3-build/home/architectures/nemotronh.so`, and the router image is

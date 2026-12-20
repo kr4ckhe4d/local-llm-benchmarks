@@ -54,11 +54,11 @@ is at a short prompt.
 | Preset | Model | Decode |
 |---|---|---:|
 | `bonsai2.5-27B-ternary-vision-256k` | Ternary Bonsai 2.5 27B, Q2_0 + MTP, vision | ~92 tok/s |
-| `muse-glimmer-1.5-30B-int4-256k` | Muse Glimmer 1.5 30B (dense, Meta, 2026-12-18), Meta's INT4 QAT GGUF + DFlash-2 drafter, vision; R9700 alone; on test ([glimmer-cascade-3.md](glimmer-cascade-3.md)) | ~85 tok/s |
 
 Older preset names (`qwen4-128k`, `inkling-2-mini-q8-128k`, `gemma4-12B-bf16-vision-256k` and others) are aliases of the
 Radiance presets. The llama.cpp Mistral 5 Nano preset (`mistral5-nano-q8-128k`) was removed on 2026-12-19 for the Radiance one, and the
-llama.cpp Cascade 3 preset (`nemotron-cascade-3-30B-A3B-q8-256k`) on 2026-12-20.
+llama.cpp Cascade 3 preset (`nemotron-cascade-3-30B-A3B-q8-256k`) on 2026-12-20, as was the stock Muse Glimmer 1.5
+(`muse-glimmer-1.5-30B-int4-256k`, deleted with its files; the uncensored Glimmer stays on Radiance).
 Qwen3.8-27B is off the router since 2026-12-19: the stock IQ8R was deleted, and the two huihui
 abliterated builds (Radiance IQ8R and llama.cpp UD-Q6_K_XL) moved to barracuda (`llm-models/huihui/`). Write-ups:
 [radiance-256k.md](radiance-256k.md), [glimmer-cascade-3.md](glimmer-cascade-3.md), [glimmer-uncensored-radiance.md](glimmer-uncensored-radiance.md), [video-input.md](video-input.md), [radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md), [radiance-qwen4-long.md](radiance-qwen4-long.md), [hyperloom-radiance.md](hyperloom-radiance.md), [radiance-128gb-ram.md](radiance-128gb-ram.md),

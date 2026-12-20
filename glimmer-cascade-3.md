@@ -5,6 +5,10 @@ cascade 3"). Both run on the router's llama.cpp build (fork `router` branch, ups
 every other preset since that morning ([radiance-256k.md](radiance-256k.md)). This page covers speed, long-context
 recall, the thinking switch, tool calls and vision. Answer quality (agent and code tests) is not measured yet.
 
+Both presets were removed on 2026-12-20. Cascade 3 moved to Radiance ([cascade3-radiance.md](cascade3-radiance.md)),
+and the stock Glimmer preset and Meta's GGUFs were deleted (user: "delete muse-glimmer-1.5-30B-int4-256k"). The
+uncensored Glimmer runs on Radiance ([glimmer-uncensored-radiance.md](glimmer-uncensored-radiance.md)).
+
 | | Muse Glimmer 1.5 | Nemotron Cascade 3 |
 |---|---|---|
 | Release | meta-models/Muse-Glimmer-1.5-30B, Apache 2.0 | nvidia/Nemotron-Labs-Cascade-3-30B-A3B, OpenMDW 1.1 |
@@ -12,7 +16,7 @@ recall, the thinking switch, tool calls and vision. Answer quality (agent and co
 | Inputs | text, image, video | text |
 | Thinking | effort low / medium / high / xhigh, no off level | on / off (`enable_thinking`) |
 | File here | Meta's own GGUF of its INT4 quantization-aware model (Q4_K, 15.7 GB) + DFlash-2 drafter (1.9 GB) + INT4 mmproj | Q8_0 converted here from the BF16 release (33.6 GB) |
-| Router preset | `muse-glimmer-1.5-30B-int4-256k` | `nemotron-cascade-3-30B-A3B-q8-256k` (removed 2026-12-20 for the Radiance preset) |
+| Router preset | `muse-glimmer-1.5-30B-int4-256k` (removed 2026-12-20 with its files) | `nemotron-cascade-3-30B-A3B-q8-256k` (removed 2026-12-20 for the Radiance preset) |
 | Cards | R9700 alone (22.5 GB at 256K) | both, split by layers |
 | Decode, short prompt (router) | **85.3 tok/s** (DFlash-2, 15 drafted, 21% accepted) | **97.6 tok/s** |
 | Recall, five facts | 5/5 at 6K, 32K, 248K | 5/5 at 33K, 243K |
