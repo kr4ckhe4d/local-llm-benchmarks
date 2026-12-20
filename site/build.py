@@ -404,6 +404,19 @@ CHAT_KLD_MODELS = {
     "huihui-qwen3.8-radiance-iq8r-rtn": "huihui-qwen3.8-27B-abliterated-radiance-IQ8R-rtn",
     "huihui-inkling-Q8_0": "huihui-inkling-2-mini-abliterated-Q8_0",
     "huihui-inkling-radiance-i8-u6e": "huihui-inkling-2-mini-abliterated-radiance-i8-u6e",
+    "glimmer-unc-Q4_K_M": "glimmer-1.5-uncensored-Q4_K_M",
+    "glimmer-unc-radiance-W4A8": "glimmer-1.5-uncensored-radiance-W4A8",
+    "glimmer-unc-radiance-W4A8-i8head": "glimmer-1.5-uncensored-radiance-W4A8-i8head",
+    "glimmer-unc-radiance-IQ8R": "glimmer-1.5-uncensored-radiance-IQ8R",
+    "glimmer-unc-radiance-IQ4R-V4": "glimmer-1.5-uncensored-radiance-IQ4R-V4",
+    "glimmer-unc-radiance-IQ4R-V4-i8head": "glimmer-1.5-uncensored-radiance-IQ4R-V4-i8head",
+    "cascade3-radiance-IQ8R": "cascade-3-radiance-IQ8R",
+    "cascade3-radiance-W4I8": "cascade-3-radiance-W4I8",
+    "cascade3-radiance-IQ4R-V4": "cascade-3-radiance-IQ4R-V4",
+    "cascade3-radiance-IQ4R-V4-tp2": "cascade-3-radiance-IQ4R-V4-tp2",
+    "cascade3-radiance-IQ6R": "cascade-3-radiance-IQ6R",
+    "cascade3-radiance-IQ6R-tp2": "cascade-3-radiance-IQ6R-tp2",
+    "cascade3-Q4_K_M": "cascade-3-Q4_K_M",
 }
 
 
@@ -1446,6 +1459,41 @@ def main():
           (("run-speed/rad-tp1.json",), "Radiance 2.8, IQ8R, R9700, int8 KV (router)", "radiance"),
           (("run-speed/rad-tp2.json",), "Radiance 2.8, IQ8R, both cards, bf16 KV", "radiance"),
           (("run-speed-hp/rad-tp2-hp.json",), "Radiance 2.8, IQ8R, both cards, int8 KV", "radiance")]),
+        ("benchmarks/glimmer-uncensored-radiance", "glimmer-1.5", "glimmer-uncensored-radiance.md",
+         "Muse Glimmer 1.5 Uncensored: Radiance against llama.cpp (2026-12-20)",
+         "AtomicChat's abliterated GGUF; the Radiance builds were converted here from its Q8_0 (Radiance 2.9.0, Meta's "
+         "DFlash2 drafter). 128K context, greedy, reasoning effort low, timed from the client. Quality against the Q8_0 "
+         "(chat KLD, top-20): Q4_K_M 0.036 (93.8% same top token), Radiance IQ4R-V4 0.025 (94.5%; GPTQ, MLP calibrated "
+         "here), Radiance W4A8 0.111 (88.9%; data-free int4 rounding), Radiance IQ8R 0.0013 (98.9%; does not fit the "
+         "cards with its drafter, so it is not charted). The two-card IQ4R-V4 runs keep the vision tower in host RAM.",
+         [(("run-w4a8/llama-q8-df-np1.json", "run-w4a8/llama-q8-df-np4.json"), "llama.cpp, Q8_0, DFlash-2, both cards", "llama.cpp"),
+          (("run-q4/llama-q4-df-np1.json", "run-q4/llama-q4-df-np4.json"), "llama.cpp, Q4_K_M, DFlash-2, R9700", "llama.cpp"),
+          (("run-w4a8b/rad-w4a8-tp1-nd.json",), "Radiance, W4A8, R9700, no drafter", "radiance"),
+          (("run-w4a8b/rad-w4a8-tp1.json",), "Radiance, W4A8, R9700, DFlash2", "radiance"),
+          (("run-w4a8h8/rad-w4a8h8-tp1.json",), "Radiance, W4A8 + int8 head, R9700, DFlash2", "radiance"),
+          (("run-w4a8h8/rad-w4a8h8-tp1-ad.json",), "Radiance, W4A8 + int8 head, adaptive window", "radiance"),
+          (("run-q4/rad-w4a8h8-tp1-kv8-ad.json",), "Radiance, W4A8 + int8 head, adaptive, int8 KV", "radiance"),
+          (("run-iq4r/rad-iq4r-v4-tp1-ad.json",), "Radiance, IQ4R-V4, R9700, adaptive", "radiance"),
+          (("run-iq4r/rad-iq4r-v4h8-tp1-ad.json",), "Radiance, IQ4R-V4 + int8 head, R9700, adaptive", "radiance"),
+          (("run-iq4r/rad-iq4r-v4-tp2-vr-ad.json",), "Radiance, IQ4R-V4, both cards, adaptive", "radiance"),
+          (("run-iq4r/rad-iq4r-v4h8-tp2-vr-ad.json",), "Radiance, IQ4R-V4 + int8 head, both cards, adaptive", "radiance")]),
+        ("benchmarks/cascade3-radiance", "cascade-3", "cascade3-radiance.md",
+         "Nemotron Cascade 3 on Radiance (a plugin port) against llama.cpp (2026-12-20)",
+         "No Radiance release serves Cascade 3 (a plain MoE, 1,856-wide experts); the nemotronh plugin was extended on a "
+         "fork branch and built against the 2.11.0 image. Builds converted here from the BF16 release. 128K context, "
+         "greedy, thinking off, timed from the client. Quality against the llama.cpp Q8_0 (chat KLD, top-20): Radiance "
+         "IQ6R 0.029 (95.9%; 6-bit experts, calibrated), "
+         "IQ4R-V4 0.045 (94.6% same top token; GPTQ, experts calibrated here), llama.cpp Q4_K_M 0.095 (91.7%; no "
+         "imatrix), Radiance W4I8 0.079 (92.9%; data-free int4 rounding), Radiance IQ8R 0.022 (96.3%; does not fit the "
+         "two cards, served with experts in host RAM only for this check).",
+         [(("run-speed/llama-q8-np1.json", "run-speed/llama-q8-np4.json"), "llama.cpp, Q8_0, both cards (router)", "llama.cpp"),
+          (("run-speed/llama-q4-np1.json", "run-speed/llama-q4-np4.json"), "llama.cpp, Q4_K_M, both cards", "llama.cpp"),
+          (("run-speed/llama-q4-r9700-np1.json", "run-speed/llama-q4-r9700-np4.json"), "llama.cpp, Q4_K_M, R9700", "llama.cpp"),
+          (("run-speed/rad-iq4r-v4-tp1.json",), "Radiance, IQ4R-V4, R9700", "radiance"),
+          (("run-speed/rad-iq4r-v4-tp2.json",), "Radiance, IQ4R-V4, both cards", "radiance"),
+          (("run-speed-iq6r/rad-iq6r-tp1.json",), "Radiance, IQ6R, R9700", "radiance"),
+          (("run-speed-iq6r/rad-iq6r-tp2.json",), "Radiance, IQ6R, both cards", "radiance"),
+          (("run-speed/rad-w4i8-tp2.json",), "Radiance, W4I8, both cards", "radiance")]),
         ("benchmarks/gemma4-12b-radiance/run-speed", "gemma-4-12B-it-BF16", "radiance-gemma4-12b.md",
          "Radiance (int8 and BF16 .rad) against llama.cpp (BF16)",
          "R9700 alone, 256K, greedy, thinking off, timed from the client. Radiance 2.8 serving .rad files converted here "

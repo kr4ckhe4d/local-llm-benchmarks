@@ -12,7 +12,7 @@ recall, the thinking switch, tool calls and vision. Answer quality (agent and co
 | Inputs | text, image, video | text |
 | Thinking | effort low / medium / high / xhigh, no off level | on / off (`enable_thinking`) |
 | File here | Meta's own GGUF of its INT4 quantization-aware model (Q4_K, 15.7 GB) + DFlash-2 drafter (1.9 GB) + INT4 mmproj | Q8_0 converted here from the BF16 release (33.6 GB) |
-| Router preset | `muse-glimmer-1.5-30B-int4-256k` | `nemotron-cascade-3-30B-A3B-q8-256k` |
+| Router preset | `muse-glimmer-1.5-30B-int4-256k` | `nemotron-cascade-3-30B-A3B-q8-256k` (removed 2026-12-20 for the Radiance preset) |
 | Cards | R9700 alone (22.5 GB at 256K) | both, split by layers |
 | Decode, short prompt (router) | **85.3 tok/s** (DFlash-2, 15 drafted, 21% accepted) | **97.6 tok/s** |
 | Recall, five facts | 5/5 at 6K, 32K, 248K | 5/5 at 33K, 243K |
@@ -86,6 +86,11 @@ Results: [benchmarks/glimmer-1.5/](benchmarks/glimmer-1.5/), [benchmarks/cascade
 
 - Answer quality: neither model has been through the agent or code-quality tests.
 - Radiance: it has `museglimmer` and `nemotronh` architectures, and both could be converted from BF16 (Glimmer's BF16
-  is not downloaded).
+  is not downloaded). AtomicChat's uncensored Glimmer was converted from its Q8_0 GGUF on 2026-12-20:
+  [glimmer-uncensored-radiance.md](glimmer-uncensored-radiance.md) (W4A8 ~104 tok/s on the R9700, but more drift).
+  Cascade 3 turned out not to fit `nemotronh` (plain MoE, 1,856-wide experts); a port on the fork serves it
+  (2026-12-20): [cascade3-radiance.md](cascade3-radiance.md), IQ4R-V4 172 tok/s on both cards, KLD 0.045 against the
+  Q8_0. That Radiance preset replaced the llama.cpp one the same day: the Q8_0 preset and file are removed, and its
+  name is an alias of the Radiance preset.
 - Glimmer Q8_0 against Meta's INT4 (KLD against BF16): skipped at the user's request for now.
 - Client lists (pi picks the presets up from the router; Qwen Code and DSH templates do not list them yet).

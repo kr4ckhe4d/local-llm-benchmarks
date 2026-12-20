@@ -46,6 +46,8 @@ is at a short prompt.
 | `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-256k` | Huihui Qwen4 35B-A3B abliterated, IQ8R (converted here), DFlash2 drafter, vision | both | ~294 tok/s |
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-256k` | Huihui Inkling 2 Mini abliterated, the stock preset's recipe (converted here), DFlash2, vision | both | ~239 tok/s |
 | `mistral5-nano-radiance-iq8r-256k` | Mistral 5 Nano (95B, 6.7B active, preview), 8-bit trunk + MXFP4 experts, MTP, vision; a fork build of the unmerged port with an uneven expert split, its own image (since 2026-12-19, [mistral5-nano-radiance.md](mistral5-nano-radiance.md)) | both | ~124 tok/s |
+| `muse-glimmer-1.5-uncensored-radiance-iq4r-256k` | Muse Glimmer 1.5 30B Uncensored (AtomicChat's abliterated release), IQ4R-V4 converted here (GPTQ, calibrated MLP) + int8 head, DFlash2 drafter, vision tower in RAM (since 2026-12-20, [glimmer-uncensored-radiance.md](glimmer-uncensored-radiance.md)) | both | ~141 tok/s |
+| `nemotron-cascade-3-30B-A3B-radiance-iq6r-256k` | Nemotron Cascade 3 30B-A3B, IQ6R converted here (GPTQ, calibrated 6-bit experts), text only; a 2.11.0 image with the nemotronh plugin ported on the fork, since no release serves it (since 2026-12-20, [cascade3-radiance.md](cascade3-radiance.md)); the llama.cpp Q8_0 and Radiance IQ4R-V4 presets were removed for it, their names are aliases | both | ~165 tok/s |
 
 **llama.cpp** (the fork's `router` branch)
 
@@ -53,13 +55,13 @@ is at a short prompt.
 |---|---|---:|
 | `bonsai2.5-27B-ternary-vision-256k` | Ternary Bonsai 2.5 27B, Q2_0 + MTP, vision | ~92 tok/s |
 | `muse-glimmer-1.5-30B-int4-256k` | Muse Glimmer 1.5 30B (dense, Meta, 2026-12-18), Meta's INT4 QAT GGUF + DFlash-2 drafter, vision; R9700 alone; on test ([glimmer-cascade-3.md](glimmer-cascade-3.md)) | ~85 tok/s |
-| `nemotron-cascade-3-30B-A3B-q8-256k` | Nemotron Cascade 3 30B-A3B (NVIDIA, 2026-12-18), Q8_0 converted here, text only; both cards; on test | ~98 tok/s |
 
 Older preset names (`qwen4-128k`, `inkling-2-mini-q8-128k`, `gemma4-12B-bf16-vision-256k` and others) are aliases of the
-Radiance presets. The llama.cpp Mistral 5 Nano preset (`mistral5-nano-q8-128k`) was removed on 2026-12-19 for the Radiance one.
+Radiance presets. The llama.cpp Mistral 5 Nano preset (`mistral5-nano-q8-128k`) was removed on 2026-12-19 for the Radiance one, and the
+llama.cpp Cascade 3 preset (`nemotron-cascade-3-30B-A3B-q8-256k`) on 2026-12-20.
 Qwen3.8-27B is off the router since 2026-12-19: the stock IQ8R was deleted, and the two huihui
 abliterated builds (Radiance IQ8R and llama.cpp UD-Q6_K_XL) moved to barracuda (`llm-models/huihui/`). Write-ups:
-[radiance-256k.md](radiance-256k.md), [glimmer-cascade-3.md](glimmer-cascade-3.md), [video-input.md](video-input.md), [radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md), [radiance-qwen4-long.md](radiance-qwen4-long.md), [hyperloom-radiance.md](hyperloom-radiance.md), [radiance-128gb-ram.md](radiance-128gb-ram.md),
+[radiance-256k.md](radiance-256k.md), [glimmer-cascade-3.md](glimmer-cascade-3.md), [glimmer-uncensored-radiance.md](glimmer-uncensored-radiance.md), [video-input.md](video-input.md), [radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md), [radiance-qwen4-long.md](radiance-qwen4-long.md), [hyperloom-radiance.md](hyperloom-radiance.md), [radiance-128gb-ram.md](radiance-128gb-ram.md),
 [radiance-inkling.md](radiance-inkling.md), [radiance-gemma4-12b.md](radiance-gemma4-12b.md),
 [radiance-qwen38-27b.md](radiance-qwen38-27b.md), [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md),
 [huihui-qwen4-inkling.md](huihui-qwen4-inkling.md), [huihui-radiance.md](huihui-radiance.md).

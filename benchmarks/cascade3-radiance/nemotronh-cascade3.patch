@@ -1,0 +1,413 @@
+diff --git a/arch/common/rad_block_moe_q.h b/arch/common/rad_block_moe_q.h
+index f693130f..51e18d47 100644
+--- a/arch/common/rad_block_moe_q.h
++++ b/arch/common/rad_block_moe_q.h
+@@ -171,6 +171,10 @@ struct MoeQ {
+          * routing weight scales each partial and the all-reduce sums them. Rounding differs (two
+          * partial sums), so this is checked by agreement, not bytes. */
+         int64_t ff_lo[2] = { 0, 0 }, ff_hi[2] = { 0, 0 };
++        /* Above 0, ungated per-expert experts are zero-padded to this intermediate width at
++         * conversion: up_proj's rows and down_proj's columns (Nemotron Cascade 3's 1856 to 1920,
++         * whole 128-column blocks). Exact for relu^2: the extra activations are zero. */
++        int64_t pad_ff = 0;
+         /* Or by number mod 4 when four ranks split each expert: expert e's columns
+          * [ff_lo4[e % 4], ff_hi4[e % 4]), served by `moe_gemm_q_mod4`, taking precedence over the
+          * parity slices. hi 0 offers none.
+@@ -926,6 +930,9 @@ inline int moe_map_gate_up(RadBuilder* b, Names& nm, const MoeQ::Src& src, const
+     if (src.experts_gate && src.experts_up)
+         return map_slice_concat(b, guw, {src.experts_gate, src.experts_up}, (int)ge);
+     /* Ungated experts (Nemotron-H) have no gate_proj: the first GEMM is up_proj alone. */
++    if (ungated && src.cfg.pad_ff > 0)
++        return map_pad(b, guw, nm.ckpt("%s.%lld.%s.weight", src.experts, ge, src.expert_up), 0,
++                       src.cfg.pad_ff);
+     if (ungated) return map_copy(b, guw, nm.ckpt("%s.%lld.%s.weight", src.experts, ge, src.expert_up));
+     return map_concat(b, guw, {nm.ckpt("%s.%lld.%s.weight", src.experts, ge, src.expert_gate),
+                                 nm.ckpt("%s.%lld.%s.weight", src.experts, ge, src.expert_up)});
+@@ -936,6 +943,9 @@ inline int moe_map_expert(RadBuilder* b, Names& nm, const MoeQ::Src& src, const
+     if (gate_up) RAD_ARCH_TRY(moe_map_gate_up(b, nm, src, guw, ge, src.cfg.ungated));
+     if (src.experts_gate_up || src.experts_gate)
+         return map_slice(b, dnw, src.experts_down, (int)ge);
++    if (src.cfg.ungated && src.cfg.pad_ff > 0)
++        return map_pad(b, dnw, nm.ckpt("%s.%lld.%s.weight", src.experts, ge, src.expert_down), 1,
++                       src.cfg.pad_ff);
+     return map_copy(b, dnw, nm.ckpt("%s.%lld.%s.weight", src.experts, ge, src.expert_down));
+ }
+ 
+diff --git a/arch/nemotronh/nemotronh.cpp b/arch/nemotronh/nemotronh.cpp
+index cc16daae..ae136d77 100644
+--- a/arch/nemotronh/nemotronh.cpp
++++ b/arch/nemotronh/nemotronh.cpp
+@@ -70,9 +70,18 @@ enum Kind { kMamba, kMoe, kAttn };
+ struct Shape {
+     int64_t n_embd = 0, n_layer = 0, heads = 0, head_dim = 0, state = 0, groups = 0, conv = 0,
+             latent = 0, ff_shared = 0;
++    /* The gated norm's group: the Mamba inner width over n_groups (Bolt 1024, Cascade 3 512). */
++    int64_t norm_group = 0;
+     double route_scale = 1;
++    /* Checkpoint name prefix: "language_model." for the Omni/Puzzle wrapper, empty for a plain
++     * nemotron_h text checkpoint (Nemotron Cascade 3). */
++    std::string lm;
+     std::vector<Kind> kind;
+     std::vector<int64_t> experts, ff, top_k;   /* per layer; 0 off the routed layers */
++    /* The checkpoint's expert width where it is not whole 128-column blocks (Cascade 3's 1856):
++     * `ff` is then the next multiple of 128, and the experts are zero-padded to it (exact for
++     * relu^2: zero up rows give zero activations, which meet zero down columns). 0: unpadded. */
++    std::vector<int64_t> ff_ckpt;
+ };
+ 
+ static int64_t cfg(const RadModelMeta* m, const char* key, int64_t fallback) {
+@@ -115,7 +124,7 @@ struct Mamba {
+     rad_op op_conv = 0, op_prefill = 0, op_verify = 0, op_gate = 0, op_norm = 0, op_gain = 0,
+            op_ar = 0;
+ 
+-    static constexpr int64_t kNormGroup = 1024;
++    int64_t ng = 0;   /* the gated norm's group, Shape::norm_group */
+ 
+     int declare(RadBuilder* b, Names& nm, const Geom& geom, const Shape& s, int l,
+                 const Wire& wire, const char* pre, rad_kvgroup st, rad_kvgroup cv) {
+@@ -130,6 +139,7 @@ struct Mamba {
+         G = s.groups / g.world;
+         W = H * P;
+         GN = G * N;
++        ng = s.norm_group;
+         const int64_t Wa = s.heads * s.head_dim, GNa = s.groups * s.state;
+         const auto grp = grp_layer(l);
+         RAD_ARCH_TRY(rad_bind_layer_kv(b, l, st));
+@@ -195,8 +205,8 @@ struct Mamba {
+             else
+                 op_prefill = op;
+         }
+-        /* RMSNormGated: norm(y * silu(z)) * gain, normed over groups of 1024 (whole groups on a
+-         * rank; read as rows of 1024 of the contiguous plane). */
++        /* RMSNormGated: norm(y * silu(z)) * gain, normed over groups of `ng` (whole groups on a
++         * rank; read as rows of `ng` of the contiguous plane). */
+         op_gate = rw(b,
+                      RAD_OP(b, "act_mul",
+                             RAD_PARAMS(RAD_RANGE("M", 1, g.max_tok), RAD_INT("n", W),
+@@ -205,8 +215,8 @@ struct Mamba {
+                      { w.z, w.y }, { w.core_out.x });
+         op_norm = rw(b,
+                      RAD_OP(b, "rmsnorm",
+-                            RAD_PARAMS(RAD_RANGE("M", 1, g.max_tok * (W / kNormGroup)),
+-                                       RAD_INT("n", kNormGroup), RAD_F64("eps", g.eps),
++                            RAD_PARAMS(RAD_RANGE("M", 1, g.max_tok * (W / ng)),
++                                       RAD_INT("n", ng), RAD_F64("eps", g.eps),
+                                        RAD_STR("dtype", "bf16")),
+                             RAD_NOWEIGHTS),
+                      { w.core_out.x }, { w.core_out.x });
+@@ -261,7 +271,7 @@ struct Mamba {
+                         init, brows(w.y, rows));
+         }
+         RAD_ISSUE_N(c, op_gate, T, brows(w.z, T), brows(w.y, T), brows(w.core_out.x, T));
+-        RAD_ISSUE_N(c, op_norm, T * (W / kNormGroup), brows(w.core_out.x, T), RAD_NONE,
++        RAD_ISSUE_N(c, op_norm, T * (W / ng), brows(w.core_out.x, T), RAD_NONE,
+                     brows(w.core_out.x, T));
+         RAD_ISSUE_N(c, op_gain, T, brows(w.core_out.x, T), RAD_W(gain), brows(w.core_out.x, T));
+         out_quant.step(c, T);
+@@ -288,6 +298,11 @@ struct LatentMoe {
+     GateQuant sh_act{};
+     MoeQ moe{};
+     rad_op op_join = 0, op_ar = 0;
++    /* A plain MoE (no latent, Nemotron Cascade 3): `lat` is a copy of the normed hidden state at
++     * n_embd, which MoeQ overwrites with the routed sum (its gather writes its input plane), so
++     * the shared expert still reads `h`; the join then adds the two arms into `routed`. */
++    bool plain = false;
++    rad_op op_copy = 0;
+ 
+     int declare(RadBuilder* b, Names& nm, const Geom& geom, const Shape& s, int l,
+                 const Wire& wire, const char* pre, MoeQ::Src& ms, int64_t sh_lo, int64_t sh_hi,
+@@ -295,26 +310,37 @@ struct LatentMoe {
+         g = geom;
+         w = wire;
+         const auto grp = grp_layer(l);
+-        RAD_ARCH_TRY(fc1.declare(b, nm, g, nm.f("blk.%d.ffn_latent_in", l), s.latent, g.n_embd,
+-                                 RAD_SHARD_NONE, grp,
+-                                 { nm.ckpt("%s.fc1_latent_proj.weight", pre) }, w.h, w.lat.x));
++        plain = s.latent == 0;
++        const int64_t L = plain ? g.n_embd : s.latent;
++        if (plain) {
++            op_copy = cast_op(b, g.max_tok, g.n_embd, "bf16", "bf16", w.h.x, w.lat.x);
++            if (!op_copy) return RAD_E_INVAL;
++        } else {
++            RAD_ARCH_TRY(fc1.declare(b, nm, g, nm.f("blk.%d.ffn_latent_in", l), s.latent,
++                                     g.n_embd, RAD_SHARD_NONE, grp,
++                                     { nm.ckpt("%s.fc1_latent_proj.weight", pre) }, w.h,
++                                     w.lat.x));
++        }
+         /* The routed arm reads the latent's E4M3 codes unless its experts are bf16 or
+          * llama.cpp's blocks (both read the bf16 plane) or rotated (rotated ones read the int8
+          * copy MoeQ writes, `hr`). */
+         if (!ms.cfg.expert_bf16 && !ms.cfg.expert_ggml && !ms.cfg.expert_rot)
+-            RAD_ARCH_TRY(lat_in.declare(b, g, w.lat, s.latent));
++            RAD_ARCH_TRY(lat_in.declare(b, g, w.lat, L));
+         Geom ge = g;
+-        ge.n_embd = s.latent;
++        ge.n_embd = L;
+         ge.n_ff_all = s.ff[(size_t)l];
+         MoeQ::Wire mw = w.moe;
+         mw.h = w.lat;
+         mw.route = w.h.x;
+         RAD_ARCH_TRY(moe.declare(b, nm, ge, l, mw, ms, false, false));
+-        const char* f2 = nm.f("blk.%d.ffn_latent_out", l);
+-        RAD_ARCH_TRY(fc2.probe(b, nm, g, f2, { nm.ckpt("%s.fc2_latent_proj.weight", pre) }));
+-        if (!fc2.reads_x) RAD_ARCH_TRY(lat_out.declare(b, g, w.lat, s.latent));
+-        RAD_ARCH_TRY(fc2.declare(b, nm, g, f2, g.n_embd, s.latent, RAD_SHARD_NONE, grp,
+-                                 { nm.ckpt("%s.fc2_latent_proj.weight", pre) }, w.lat, w.routed));
++        if (!plain) {
++            const char* f2 = nm.f("blk.%d.ffn_latent_out", l);
++            RAD_ARCH_TRY(fc2.probe(b, nm, g, f2, { nm.ckpt("%s.fc2_latent_proj.weight", pre) }));
++            if (!fc2.reads_x) RAD_ARCH_TRY(lat_out.declare(b, g, w.lat, s.latent));
++            RAD_ARCH_TRY(fc2.declare(b, nm, g, f2, g.n_embd, s.latent, RAD_SHARD_NONE, grp,
++                                     { nm.ckpt("%s.fc2_latent_proj.weight", pre) }, w.lat,
++                                     w.routed));
++        }
+         /* The shared expert over the hidden state, this rank's slice of its 5376 columns. */
+         if (sh_w > 0) {
+             const char* dn = nm.f("blk.%d.ffn_down_shexp", l);
+@@ -337,24 +363,34 @@ struct LatentMoe {
+                                 RAD_PARAMS(RAD_RANGE("M", 1, g.max_tok), RAD_INT("n", g.n_embd),
+                                            RAD_STR("dtype", g.dtype)),
+                                 RAD_NOWEIGHTS),
+-                         { w.routed, w.sout }, { w.routed });
++                         { plain ? w.lat.x : w.routed, w.sout }, { w.routed });
+             if (!op_join) return RAD_E_INVAL;
++        } else if (plain) {
++            fprintf(stderr, "radiance: nemotronh: a plain MoE layer %d needs its shared expert on "
++                            "every rank\n", l);
++            return RAD_E_UNSUPPORTED;
+         }
+         op_ar = reduce(b, g, w.routed);
+         return g.world > 1 && !op_ar ? RAD_E_INVAL : RAD_OK;
+     }
+     void step(RadCtx* c, const RadBatch* batch) const {
+         const int64_t T = batch->n_tok;
+-        fc1.step(c, w.h, w.lat.x, T);
++        if (plain)
++            RAD_ISSUE(c, op_copy, brows(w.h.x, T), brows(w.lat.x, T));
++        else
++            fc1.step(c, w.h, w.lat.x, T);
+         lat_in.step(c, T);
+         moe.step(c, batch);
+-        lat_out.step(c, T);
+-        fc2.step(c, w.lat, w.routed, T);
++        if (!plain) {
++            lat_out.step(c, T);
++            fc2.step(c, w.lat, w.routed, T);
++        }
+         if (op_join) {
+             sh_up.step(c, w.h, w.sup, T);
+             sh_act.step(c, w.sup, T);
+             sh_down.step(c, w.sff, w.sout, T);
+-            RAD_ISSUE_N(c, op_join, T, brows(w.routed, T), brows(w.sout, T), brows(w.routed, T));
++            RAD_ISSUE_N(c, op_join, T, brows(plain ? w.lat.x : w.routed, T), brows(w.sout, T),
++                        brows(w.routed, T));
+         }
+         if (op_ar) RAD_ISSUE_N(c, op_ar, T * g.n_embd, brows(w.routed, T), RAD_NONE);
+     }
+@@ -441,8 +477,19 @@ static int read_shape(const RadModelMeta* meta, Shape& s) {
+         else kinds_ok = false;
+         return true;
+     });
++    /* A plain nemotron_h config (Nemotron Cascade 3) spells the order as one character a block,
++     * `hybrid_override_pattern`: M Mamba-2, E MoE, * attention (- a dense MLP, not served). */
++    if (s.kind.empty())
++        for (const char* p = rad_meta_gets(meta, "hybrid_override_pattern", ""); p && *p; ++p) {
++            if (*p == 'M') s.kind.push_back(kMamba);
++            else if (*p == 'E') s.kind.push_back(kMoe);
++            else if (*p == '*') s.kind.push_back(kAttn);
++            else kinds_ok = false;
++        }
++    if (s.n_layer == 0) s.n_layer = (int64_t)s.kind.size();
+     s.experts.assign((size_t)s.n_layer, 0);
+     s.ff.assign((size_t)s.n_layer, 0);
++    s.ff_ckpt.assign((size_t)s.n_layer, 0);
+     s.top_k.assign((size_t)s.n_layer, 0);
+     bool moe_ok = true;
+     for (int64_t l = 0; l < (int64_t)s.kind.size() && l < s.n_layer; ++l) {
+@@ -455,6 +502,12 @@ static int read_shape(const RadModelMeta* meta, Shape& s) {
+         s.experts[(size_t)l] = per("n_routed_experts", "n_routed_experts");
+         s.ff[(size_t)l] = per("moe_intermediate_size", "moe_intermediate_size");
+         s.top_k[(size_t)l] = per("num_experts_per_tok", "num_experts_per_tok");
++        /* A width off the 128-column grid is zero-padded up to it (Shape::ff_ckpt). */
++        if (s.ff[(size_t)l] % RAD_SCALE_GROUP) {
++            s.ff_ckpt[(size_t)l] = s.ff[(size_t)l];
++            s.ff[(size_t)l] = (s.ff[(size_t)l] + RAD_SCALE_GROUP - 1) / RAD_SCALE_GROUP *
++                              RAD_SCALE_GROUP;
++        }
+         moe_ok = moe_ok && s.experts[(size_t)l] > 0 && s.ff[(size_t)l] > 0 &&
+                  s.top_k[(size_t)l] > 0 && s.top_k[(size_t)l] <= s.experts[(size_t)l] &&
+                  s.experts[(size_t)l] <= 512 && s.ff[(size_t)l] % RAD_SCALE_GROUP == 0;
+@@ -470,6 +523,11 @@ static int read_shape(const RadModelMeta* meta, Shape& s) {
+         unclamped = lim.empty() || (lim.size() == 2 && lim[0] <= 0 && std::isinf(lim[1]));
+     }
+     const char* act = rad_meta_gets(meta, "mlp_hidden_act", rad_meta_gets(meta, "hidden_act", ""));
++    s.norm_group = s.groups > 0 ? s.heads * s.head_dim / s.groups : 0;
++    /* The Omni/Puzzle wrapper nests the text model under `language_model.`; a plain nemotron_h
++     * checkpoint does not. */
++    s.lm = std::strcmp(rad_meta_gets(meta, "model_type", ""), "nemotron_h") ? "language_model."
++                                                                             : "";
+     const struct {
+         const char* what;
+         bool ok;
+@@ -478,9 +536,8 @@ static int read_shape(const RadModelMeta* meta, Shape& s) {
+           kinds_ok && (int64_t)s.kind.size() == s.n_layer },
+         { "Mamba-2 heads of 64 in groups that divide them",
+           s.head_dim == 64 && s.heads > 0 && s.groups > 0 && s.heads % s.groups == 0 },
+-        { "a Mamba-2 inner width of whole 1024-wide norm groups",
+-          (s.heads * s.head_dim) % (s.groups * Mamba::kNormGroup) == 0 ||
+-              (s.heads * s.head_dim) == s.groups * Mamba::kNormGroup },
++        { "gated norm groups of whole 128-column blocks",
++          s.norm_group > 0 && s.norm_group % RAD_SCALE_GROUP == 0 },
+         { "a state of 128", s.state == 128 },
+         { "a 4-tap convolution with bias", s.conv == 4 && cfg(meta, "use_conv_bias", 0) != 0 },
+         { "no in_proj or out_proj bias", cfg(meta, "mamba_proj_bias", 0) == 0 &&
+@@ -490,12 +547,14 @@ static int read_shape(const RadModelMeta* meta, Shape& s) {
+           !std::strcmp(rad_meta_gets(meta, "mamba_hidden_act", "silu"), "silu") },
+         { "relu2 experts", !std::strcmp(act, "relu2") },
+         { "routed layers with experts, width and top-k", moe_ok },
+-        { "a latent of whole 128-column blocks",
+-          s.latent > 0 && s.latent % RAD_SCALE_GROUP == 0 },
++        { "no latent, or a latent of whole 128-column blocks",
++          s.latent == 0 || s.latent % RAD_SCALE_GROUP == 0 },
++        { "a hidden width of whole 128-column blocks", s.n_embd % RAD_SCALE_GROUP == 0 },
+         { "one shared expert of whole 128-column blocks",
+           cfg(meta, "n_shared_experts", 0) == 1 && s.ff_shared % RAD_SCALE_GROUP == 0 },
++        /* NemotronHTopkRouter is sigmoid; Cascade 3's config states no scoring_func. */
+         { "sigmoid scoring",
+-          !std::strcmp(rad_meta_gets(meta, "scoring_func", ""), "sigmoid") },
++          !std::strcmp(rad_meta_gets(meta, "scoring_func", "sigmoid"), "sigmoid") },
+         { "ungrouped routing", cfg(meta, "n_group", 1) == 1 && cfg(meta, "topk_group", 1) == 1 },
+         { "a positive routed_scaling_factor", s.route_scale > 0 },
+         { "no attention or MLP bias", cfg(meta, "attention_bias", 0) == 0 &&
+@@ -573,7 +632,7 @@ static int moe_buffers(RadBuilder* b, Model& m, const std::vector<MoeQ::Src>& ms
+     auto& g = m.g;
+     auto& s = m.s;
+     auto& nm = m.nm;
+-    const int64_t T = g.max_tok, E = g.n_embd, L = s.latent;
++    const int64_t T = g.max_tok, E = g.n_embd, L = s.latent ? s.latent : E;
+     auto bf = [&](const char* n, std::initializer_list<int64_t> shape) {
+         return decl_b(b, nm.f("%s", n), RAD_BF16, shape);
+     };
+@@ -769,7 +828,7 @@ static int declare_lilicorr(RadBuilder* b, const RadModelMeta* meta, const RadBu
+     /* The proposal buffer (RadDrafterDecl::proposal), written by the walk. */
+     dw.tokens  = decl_b(b, nm.f("dflash_tokens"), RAD_I32, {dg.max_seqs, dc.steps()});
+     RAD_ARCH_TRY(m.df.declare(b, nm, dg, dc, base_layer, m.kv_draft, m.token, "draft",
+-                              nm.ckpt("language_model.lm_head.weight"), dw));
++                              nm.ckpt("%slm_head.weight", m.s.lm.c_str()), dw));
+ 
+     LiliCorr::Wire& lw = m.lw;
+     const int64_t sw = 2 + 2 * LiliCorr::row_k(lc.k);
+@@ -845,7 +904,7 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+                         "2 or 4 ranks\n", world);
+         return RAD_E_UNSUPPORTED;
+     }
+-    if (s.heads % world || s.groups % world || (s.heads / world * s.head_dim) % Mamba::kNormGroup) {
++    if (s.heads % world || s.groups % world || (s.heads / world * s.head_dim) % s.norm_group) {
+         fprintf(stderr, "radiance: nemotronh: %lld Mamba heads in %lld groups do not split over %d "
+                         "ranks in whole groups of the gated norm\n",
+                 (long long)s.heads, (long long)s.groups, world);
+@@ -864,7 +923,7 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+     bool calib = calib_dir() != nullptr, any_bf16 = false;
+     for (int l = 0; l < (int)s.n_layer; ++l) {
+         if (s.kind[(size_t)l] != kMoe) continue;
+-        const char* pre = nm.ckpt("language_model.backbone.layers.%d.mixer", l);
++        const char* pre = nm.ckpt("%sbackbone.layers.%d.mixer", s.lm.c_str(), l);
+         MoeQ::Src& ms = msrc[(size_t)l];
+         MoeQ::Config& c = ms.cfg;
+         const int64_t ne = s.experts[(size_t)l], ff = s.ff[(size_t)l];
+@@ -880,9 +939,20 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+         /* RADIANCE_CALIB_LAYERS splits the calibration over runs (calib_layer_on). */
+         c.calib = calib && calib_layer_on(l) ? 1 : 0;
+         c.probed_expert = (int64_t)g.rank * (ne / world);
++        c.pad_ff = s.ff_ckpt[(size_t)l] ? ff : 0;
+         const int64_t eb = ff / RAD_SCALE_GROUP;
+         if (eb % world == 0) {
+             c.n_ff_exp = ff / world;
++        } else if (world == 2) {
++            /* By expert parity (Config::ff_lo): the odd block goes to rank q for parity q, so
++             * each rank carries the wider slice of half the experts. */
++            for (int q = 0; q < 2; ++q) {
++                int64_t lo, hi;
++                slice_of(eb, world, g.rank, q, &lo, &hi);
++                c.ff_lo[q] = lo * RAD_SCALE_GROUP;
++                c.ff_hi[q] = hi * RAD_SCALE_GROUP;
++            }
++            c.n_ff_exp = std::max(c.ff_hi[0] - c.ff_lo[0], c.ff_hi[1] - c.ff_lo[1]);
+         } else if (world == 4) {
+             int64_t widest = 0;
+             for (int q = 0; q < 4; ++q) {
+@@ -917,6 +987,7 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+             c.expert_base = (int64_t)g.rank * per;
+             c.n_ff_exp = s.ff[(size_t)l];
+             for (int q = 0; q < 4; ++q) c.ff_lo4[q] = c.ff_hi4[q] = 0;
++            for (int q = 0; q < 2; ++q) c.ff_lo[q] = c.ff_hi[q] = 0;
+         }
+     /* Whether the trunk is int8, from the first Mamba block's out projection, before the
+      * activations are declared: an int8 linear reads an int8 pair its input must hold. The probe
+@@ -926,8 +997,8 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+         if (s.kind[(size_t)l] != kMamba) continue;
+         LinearQ& out = m.layers[(size_t)l].mamba.output;
+         RAD_ARCH_TRY(out.probe(b, nm, g, nm.f("blk.%d.ssm_out", l),
+-                               { nm.ckpt("language_model.backbone.layers.%d.mixer.out_proj.weight",
+-                                         l) }));
++                               { nm.ckpt("%sbackbone.layers.%d.mixer.out_proj.weight",
++                                         s.lm.c_str(), l) }));
+         m.trunk_i8 = out.probed_i8;
+         m.trunk_g8 = out.probed_g8;
+         break;
+@@ -947,8 +1018,8 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+         const char* dn = nm.f("blk.%d.ffn_down_shexp", l);
+         RAD_ARCH_TRY(m.layers[(size_t)l].moe.sh_down.probe(
+             b, nm, g, dn,
+-            { nm.ckpt("language_model.backbone.layers.%d.mixer.shared_experts.down_proj.weight",
+-                      l) }));
++            { nm.ckpt("%sbackbone.layers.%d.mixer.shared_experts.down_proj.weight",
++                      s.lm.c_str(), l) }));
+         RadEncoding e{};
+         int64_t blk = 0;
+         if (weight_enc(b, nm.f("%s.weight", dn), &e) && ggml_type_of(e, &blk))
+@@ -997,10 +1068,10 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+     }
+ 
+     RAD_ARCH_TRY(map_copy(b, nm.f("token_embd.weight"),
+-                          nm.ckpt("language_model.backbone.embeddings.weight")));
+-    RAD_ARCH_TRY(map_copy(b, nm.f("output.weight"), nm.ckpt("language_model.lm_head.weight")));
++                          nm.ckpt("%sbackbone.embeddings.weight", s.lm.c_str())));
++    RAD_ARCH_TRY(map_copy(b, nm.f("output.weight"), nm.ckpt("%slm_head.weight", s.lm.c_str())));
+     RAD_ARCH_TRY(map_copy(b, nm.f("output_norm.weight"),
+-                          nm.ckpt("language_model.backbone.norm_f.weight")));
++                          nm.ckpt("%sbackbone.norm_f.weight", s.lm.c_str())));
+     m.token = decl_w(b, nm.f("token_embd.weight"), RAD_BF16, { g.n_vocab, g.n_embd },
+                      RAD_ACCESS_VOCAB, RAD_SHARD_ROW, grp_model());
+     /* The head as the release holds it: when its planes are a llama.cpp block type (rad_ggml.h) it
+@@ -1051,7 +1122,7 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+     for (int l = 0; l < (int)s.n_layer; ++l) {
+         Layer& lay = m.layers[(size_t)l];
+         lay.kind = s.kind[(size_t)l];
+-        const char* pre = nm.ckpt("language_model.backbone.layers.%d", l);
++        const char* pre = nm.ckpt("%sbackbone.layers.%d", s.lm.c_str(), l);
+         const char* mx = nm.ckpt("%s.mixer", pre);
+         if (lay.kind == kAttn) {
+             AttnQ::Src as{};
+@@ -1121,9 +1192,10 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+     int64_t n_m = 0, n_e = 0, n_a = 0;
+     for (Kind k : s.kind) (k == kMamba ? n_m : k == kMoe ? n_e : n_a) += 1;
+     rad_note(b,
+-             "Nemotron-H (nemotronh): TP%d, %lld blocks: %lld Mamba-2, %lld latent MoE, %lld NoPE "
++             "Nemotron-H (nemotronh): TP%d, %lld blocks: %lld Mamba-2, %lld %s MoE, %lld NoPE "
+              "attention; experts %s",
+-             world, (long long)s.n_layer, (long long)n_m, (long long)n_e, (long long)n_a,
++             world, (long long)s.n_layer, (long long)n_m, (long long)n_e,
++             s.latent ? "latent" : "plain", (long long)n_a,
+              world > 1 && (calib || any_bf16) ? "whole per rank" : "sliced per rank");
+     return RAD_OK;
+ }
+@@ -1260,6 +1332,6 @@ RAD_ARCH_PROBE(nemotronh)
+ /* Every per-instance state above is indexed by slot (rad_build_slot / rad_slot). */
+ RAD_ARCH_MULTI_INSTANCE()
+ RAD_ARCH_PLUGIN(nemotronh, "nemotronh", "", "0.1.0",
+-                "Nemotron-H (nemotron_h_omni/puzzle): Mamba-2, latent relu^2 MoE and NoPE "
+-                "attention")
++                "Nemotron-H (nemotron_h, nemotron_h_omni/puzzle): Mamba-2, latent or plain "
++                "relu^2 MoE and NoPE attention")
+ #endif
