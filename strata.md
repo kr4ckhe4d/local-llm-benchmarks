@@ -9,6 +9,15 @@ Anthropic APIs, so Claude Code talks to it directly.
 Tried 2026-10-10 on the two cards (R9700 + 9070 XT), Strata 0.1.41 (commit
 `fb58e0d`), engine compiled by `setup.sh` against the system ROCm 7.2.4.
 
+> **Not installed since 2026-12-22.** The IQ3_XXS weights, its Strata pack, the
+> MTP drafter, the configs and the run scripts were deleted (~120 GB), along with
+> the leftover Q2_0 and Inkling-2-Mini configs. The engine is still in
+> `~/code/Strata`, but nothing is served on :8095, so `claude-local.sh strata`,
+> `pi-local.sh strata` and `switch-model.sh strata` have no model to use, and
+> `switch-model.sh router` skips Strata. The rest of this page is the record of
+> what was measured. [Setting it up again](#setting-it-up-again) has the last
+> tuned config.
+
 ## Coder IQ1_M — tried 2026-10-22, deleted
 
 **Why the switch:** IQ3_XXS logged the desktop out twice on 2026-10-22. The
@@ -154,7 +163,40 @@ Results in
   `code-quality-thinking-temp0-loop.txt` and
   `code-quality-thinking-xhigh-temp06-stopped.txt`.
 
+## Setting it up again
+
+Download and set up IQ3_XXS with `setup.sh`, then put these back in
+`terminal/strata-iq3_xxs.json`. This is the tuned config as it was when deleted
+on 2026-12-22 (paths, key and host left out):
+
+```json
+{
+  "args": ["--expert-cache", "auto", "--prefill", "auto",
+           "--spec", "4", "--spec-min-p", "0.5",
+           "--max-context", "204800", "--kv", "int8",
+           "--resident-experts", "--pipeline-windows", "2"],
+  "port": 8095,
+  "backend": "hip",
+  "gpu": [1, 0],
+  "layer_split": "33",
+  "env": {
+    "STRATA_HIPBLASLT_TUNING": "<Strata>/terminal/tools/hip/gfx1201-hipblaslt-100202.txt",
+    "STRATA_RESIDENT_PIN": "0",
+    "STRATA_STAGE_TRIM": "1",
+    "STRATA_RESIDENT_HEADROOM_GIB": "12"
+  },
+  "before_load": "<this repo>/strata-before-load.sh",
+  "idle_unload_s": 900,
+  "lazy_load": true
+}
+```
+
+It also passed `--pack`, `--native`, `--ple-gguf`, `--expert-profile` and
+`--mtp`, which setup writes itself.
+
 ## Beside the router
+
+*How it ran until 2026-12-22.*
 
 The llama.cpp router cannot hold Strata: it only spawns `llama-server`
 children and talks to them over a command pipe. So Strata runs next to it on

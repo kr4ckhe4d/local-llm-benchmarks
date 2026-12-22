@@ -16,10 +16,10 @@ model's page linking to its raw logs: [models](https://covfefe.au/models),
 R9700 (48.9 GB VRAM, both PCIe 5.0 x8), CachyOS, ROCm 10.2 (since 2026-12-12; 7.2.4 before). The llama-server
 router serves both engines: llama.cpp presets as llama-server child processes, Radiance presets in a Docker container started by
 [radiance/radiance-child.py](radiance/radiance-child.py). **Default model: Qwen4-35B-A3B on Radiance**
-(`qwen4-35B-A3B-radiance-iq6r-128k`, since 2026-12-10), used by `pi-local.sh`, `claude-local.sh`,
+(`qwen4-35B-A3B-radiance-iq6r-256k`, since 2026-12-10), used by `pi-local.sh`, `claude-local.sh`,
 `aider-local.sh` and the Qwen Code and DeepSeek Harness templates.
 
-## Models in the router (2026-12-12)
+## Models in the router (2026-12-22)
 
 Speeds are decode, greedy, from the write-ups; presets and their measurements are in
 [`models-preset.ini`](models-preset.ini) and [radiance/](radiance/).
@@ -75,7 +75,7 @@ abliterated builds (Radiance IQ8R and llama.cpp UD-Q6_K_XL) moved to barracuda (
 | Gemma 4 31B (dense) | Q6_K + MTP, 128K | 52 tok/s (19 without MTP); 279 tok/s prefill at 128K depth (removed 2026-11-05) |
 | Qwen3.6 35B-A3B | UD-Q6_K, 128K | 72 tok/s, only 2% below Q4 for 2.3x lower KLD; **3,170 tok/s prefill** at 128K depth (removed 2026-11-05) |
 | Qwen3.8 27B (dense) | IQ4_XS + MTP | 71 tok/s, 85% draft acceptance (file since replaced by UD-Q6_K) |
-| Qwen3.8 27B | **UD-Q6_K** + MTP | 57 tok/s; KLD vs BF16 0.0020 (IQ4_XS: 0.0179); as good as Q8_0 in Claude Code, 12% faster (file removed 2026-12-05; Qwen3.8 now runs at Q8_0) |
+| Qwen3.8 27B | **UD-Q6_K** + MTP | 57 tok/s; KLD vs BF16 0.0020 (IQ4_XS: 0.0179); as good as Q8_0 in Claude Code, 12% faster (file removed 2026-12-05; Qwen3.8 is off the router since 2026-12-19) |
 | GLM-4.7-Flash 30B-A3B | Q4/Q8, 128K | 75 tok/s in an empty context, but **154 tok/s prefill** at 128K depth (attention-bound; removed) |
 | Nemotron 3.5 Lightning 30B-A3B | Q8_0 + MTP, 128K | **167 tok/s**, 83% draft acceptance (1.70x); 128K costs only 2.7 GB more than 32K — but 28K thinking tokens per coding task (removed 2026-11-06) |
 | Inkling-2-Mini | UD-Q8_K_XL, 128K, R9700 | 31 -> **62 tok/s** in llama.cpp over two rounds of kernel fusion (KLD 0); 63 since the 2026-11-27 rebase onto upstream; reads a 33K prompt at **711 tok/s**, 11% faster than Strata 0.2.22 (642); Strata still generates 10% faster empty (68 against 61.7 served) |
@@ -102,7 +102,7 @@ in the linked files.
 | [ddr5-9800x3d.md](ddr5-9800x3d.md) | What moving from DDR4 to DDR5 (5950X to 9800X3D) did to CPU-offloaded MoE |
 | [llama-b11434.md](llama-b11434.md), [llama-a868c3e3c.md](llama-a868c3e3c.md) | llama.cpp version-to-version changes, measured before upgrading |
 | [gsq-rco.md](gsq-rco.md) | ISTA-DASLab GSQ-RCO quants (Qwen3.8-27B and Qwen3.8-Flash-Next) against Unsloth's |
-| [strata.md](strata.md) | Qwen3.8-Flash-Next on the Strata engine: IQ3_XXS at 107-114 tok/s with 12 GiB RAM headroom; Coder IQ1_M tried and deleted |
+| [strata.md](strata.md) | Qwen3.8-Flash-Next on the Strata engine: IQ3_XXS at 107-114 tok/s with 12 GiB RAM headroom; Coder IQ1_M tried and deleted. No Strata model is installed since 2026-12-22 |
 | [dflash2-qat-q2.md](dflash2-qat-q2.md) | DFlash2 speculative drafter and QAT Q2_0 for Qwen3.8-27B on 16 GB |
 | [turboquant.md](turboquant.md) | TurboQuant 2-4 bit KV-cache quantization |
 | [instella-moe.md](instella-moe.md) | AMD Instella-MoE-16B-A3B |
@@ -3079,19 +3079,29 @@ per-model child that is *also* named `llama-server`, so `pkill -x` matches both.
 
 ## Model inventory
 
-What is on disk now (2026-12-05) first; every row marked deleted is kept as the record of what was measured. The router presets for what is installed are in [`models-preset.ini`](models-preset.ini).
+What is on disk now (2026-12-22) first; every row marked deleted or moved is kept as the record of what was measured. The router presets for what is installed are in [`models-preset.ini`](models-preset.ini).
 
 | Model | Total | Active | Type | Quant | Size | On disk |
 |---|---|---|---|---|---|---|
-| **Qwen4-35B-A3B** | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | UD-Q6_K_XL, model shard (MTP head inside) | 30.5GB | yes (2026-12-04) |
-| Qwen4-35B-A3B Engram table | 20B n-gram embeddings | — | shard -00002, read lazily from SSD | Q8_0 | 21.8GB | yes |
-| Qwen4-35B-A3B vision projector | — | — | CLIP `qwen3vl_merger` | BF16 | 0.9GB | yes |
-| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L, MTP head | Q8_0 | 29.0GB | yes |
-| Huihui-Qwen3.8-27B-abliterated | 27B | 27B | Dense hybrid, 64L, MTP head | UD-Q6_K_XL | 24.8GB | yes |
-| Inkling-2-Mini | 26B | — | Looped MoE (24 stored layers, 6-18 run three times) | UD-Q8_K_XL | 22.9GB | yes (R9700 only) |
-| Gemma 4-12B | 12B | 12B | Dense, vision; MTP drafter + projector | BF16 | 23.8 + 0.9 + 0.2GB | yes |
+| **Qwen4-35B-A3B** (default) | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | Radiance IQ6R, MTP | 52.0GB | yes |
+| Qwen4-35B-A3B | 35B (+20B Engram) | ~3B | same model, DFlash2 drafter | Radiance IQ8R | 58.2GB | yes |
+| Huihui-Qwen4-35B-A3B-abliterated | 35B (+20B Engram) | ~3B | same architecture, DFlash2 drafter | Radiance IQ8R (converted here) | 58.2GB | yes |
+| Qwen4 n-gram tables | 20B n-gram embeddings | — | read from NVMe, `/mnt/fast/radiance-ngram` | — | 3 x 20.5GB | yes |
+| Inkling-2-Mini | 26B | — | Looped MoE (24 stored layers, 6-18 run three times), vision, DFlash2 drafter | Radiance int8 + 6-bit experts | 22.1GB | yes |
+| Huihui-Inkling-2-Mini-abliterated | 26B | — | same architecture and recipe | Radiance int8 + 6-bit experts (converted here) | 22.1GB | yes |
+| Mistral 5 Nano | 95B | 6.7B | MoE, vision, MTP | Radiance IQ8R, MXFP4 experts | 59.5GB | yes |
+| Muse Glimmer 1.5 30B Uncensored (AtomicChat) | 30B | 30B | Dense, vision, DFlash2 drafter | Radiance IQ4R-V4 + int8 head sidecar (converted here) | 26.2 + 1.4GB | yes |
+| Nemotron Cascade 3 30B-A3B | 30B | ~3B | MoE Mamba-2 hybrid, text only | Radiance IQ6R (converted here) | 26.2GB | yes |
+| Gemma 4-12B | 12B | 12B | Dense, vision and audio, drafter | Radiance int8 | 14.8GB | yes |
 | Ternary-Bonsai-2.5-27B | 27B | 27B | Dense hybrid attention, ternary weights, vision; MTP + projector | Q2_0 | 7.7-7.9 + 0.6GB | yes |
-| Qwen3.8-Flash-Next (Strata) | — | — | MoE, served by Strata | GSQ-RCO IQ3_XXS + Strata packs | 75.8 + 42GB | yes |
+| Qwen4-35B-A3B | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | UD-Q6_K_XL, model shard (MTP head inside) | 30.5GB | deleted 2026-12-11 |
+| Qwen4-35B-A3B Engram table | 20B n-gram embeddings | — | shard -00002, read lazily from SSD | Q8_0 | 21.8GB | deleted 2026-12-11 |
+| Qwen4-35B-A3B vision projector | — | — | CLIP `qwen3vl_merger` | BF16 | 0.9GB | deleted 2026-12-11 |
+| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L, MTP head | Q8_0 | 29.0GB | deleted 2026-12-11 |
+| Huihui-Qwen3.8-27B-abliterated | 27B | 27B | Dense hybrid, 64L, MTP head | UD-Q6_K_XL | 24.8GB | moved to barracuda 2026-12-19 |
+| Inkling-2-Mini | 26B | — | Looped MoE (24 stored layers, 6-18 run three times) | UD-Q8_K_XL | 22.9GB | deleted 2026-12-12 |
+| Gemma 4-12B | 12B | 12B | Dense, vision; MTP drafter + projector | BF16 | 23.8 + 0.9 + 0.2GB | deleted 2026-12-11 |
+| Qwen3.8-Flash-Next (Strata) | — | — | MoE, served by Strata | GSQ-RCO IQ3_XXS + Strata packs | 75.8 + 42GB | deleted 2026-12-22 |
 | Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q6_K | 22.0GB | deleted 2026-12-05 |
 | GPT-OSS-20B | 21B | ~3.6B | MoE | MXFP4 | 11.3GB | deleted 2026-11-05 |
 | Qwen3.6-35B-A3B | 35B | ~3B | MoE hybrid, 40L | UD-Q4_K_M | 20.6GB | deleted 2026-11-05 |
