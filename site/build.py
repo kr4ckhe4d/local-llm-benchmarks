@@ -1295,6 +1295,7 @@ def main():
             "claimed": sum(bool(r["claimed"]) for r in runs), "fc": sum(bool(r["false_claim"]) for r in runs),
             "limit": sum(r["end"] == "turn limit" for r in runs), "bad": sum(r.get("bad_calls", 0) for r in runs),
             "turns": round(mean([r["turns"] for r in runs]), 1), "wall": round(mean([r["wall_s"] for r in runs])),
+            "wall_min": round(mean([r["wall_s"] for r in runs]) / 60, 1),
             "tokens": round(mean([r["completion_tokens"] for r in runs])),
             # par_eval.py runs: agents at once and wall-clock minutes; a sequential run's elapsed is its runs' sum
             "workers": int(head.get("workers") or 1),

@@ -15,6 +15,9 @@ third less again (KLD 0.029) at 165 tok/s, and it is what the router serves: the
 llama.cpp Q8_0 preset and both GGUFs were removed (user: "Radiance only"); the old preset names, including the IQ4R-V4
 preset's, are aliases of this one.
 
+**As a coding agent it trails Qwen4** (2026-12-23): 20 of 24 runs on agent-eval's 8 hardest tasks with thinking on, against
+24 of 24, at five times the time per run ([below](#coding-with-thinking-on-2026-12-23)).
+
 ## What Cascade 3 needs that Bolt does not
 
 | | Nemotron-3.5-Bolt-74B (what the plugin served) | Nemotron Cascade 3 30B-A3B |
@@ -179,6 +182,26 @@ Results: IQ6R in [benchmarks/cascade3-radiance/router-iq6r/](benchmarks/cascade3
 and [benchmarks/radiance-256k/run-cascade3-iq6r/](benchmarks/radiance-256k/run-cascade3-iq6r/) (needle, router decode);
 IQ4R-V4 in [router/](benchmarks/cascade3-radiance/router/) and [run-cascade3/](benchmarks/radiance-256k/run-cascade3/).
 
+## Coding with thinking on, 2026-12-23
+
+The user asked to test Cascade 3 next to Qwen4 and DeepSeek V4.1 1214: agent-eval's 8 hardest tasks, three times each, the router
+preset unchanged, thinking on, up to 32,768 tokens a reply.
+
+| | runs pass | time / run | tokens / run | runs that used every turn |
+|---|---:|---:|---:|---:|
+| Qwen4-35B-A3B IQ6R | 24/24 | 1.3 min | 16.0K | 7 |
+| DeepSeek V4.1 1214, 1.83 bpw | 22/24 | 11.9 min | 27.2K | 3 |
+| **Cascade 3 IQ6R** | **20/24** | **6.2 min** | **52.3K** | **21** |
+
+- **The score gap to Qwen4 is not proven** (Fisher p = 0.11). The time gap is large.
+- **It spends its turns investigating.** The first change to the source comes at turn 36 of 50 (median), against turn 9 for Qwen4.
+  All 4 failures ran out of turns or reply tokens before a working fix was in.
+- **The setup held up**: 1 malformed tool call in 24 runs, no false claims, no repetition loops.
+- **Not tried**: thinking off, the other 13 tasks, or more turns per task.
+
+Per task, and what each failure did: [agent-eval.md](agent-eval.md). Run log:
+[run-cascade3-think.log](benchmarks/agent-eval/run-cascade3-think.log).
+
 ## Files
 
 - Radiance builds in `/mnt/fast/radiance-models/cascade-3/`: `cascade3-iq6r.rad` (served). Published 2026-12-20 (user: "Push huggingface") as
@@ -197,7 +220,8 @@ against the same sums): copying back from barracuda ran at 4 MB/s, because this 
 ## Not done
 
 - Client lists: the Qwen Code and DSH templates do not list the preset (pi picks it up from the router).
-- Answer quality: Cascade 3 has not been through the agent or code-quality tests on either engine.
+- Answer quality: only agent-eval's 8 hardest tasks with thinking on ([above](#coding-with-thinking-on-2026-12-23)). Not the full
+  21 tasks, thinking off, or the code-quality test.
 - An int8 head: the plugin serves the head as bf16 only (0.7 GB). An int8 head helped Glimmer's decode by ~7%.
 - A larger calibration corpus (~300K tokens) so most experts get their own down-projection Hessian.
 - Upstreaming: the branch is on the GitHub fork, [kr4ckhe4d/radiance cascade3-nemotronh](https://github.com/kr4ckhe4d/radiance/tree/cascade3-nemotronh)

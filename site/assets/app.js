@@ -1132,7 +1132,8 @@
     // sit next to the same models on the same 8 tasks, never next to the 63-run scores
     const isThink = a => /-think$/.test(a.label);
     const THINK = [['qwen4-35B-A3B-iq6r-think', 'qwen4-35B-A3B-q6', 'Qwen4-35B-A3B'],
-      ['deepseek-v41-1214-rad-think', 'deepseek-v41-1214-rad', 'DeepSeek 1214']]
+      ['deepseek-v41-1214-rad-think', 'deepseek-v41-1214-rad', 'DeepSeek 1214'],
+      ['cascade3-30B-A3B-iq6r-think', null, 'Cascade 3']]
       .map(([on, off, name]) => ({ name, on: ALL.find(a => a.label === on), off: ALL.find(a => a.label === off) })).filter(m => m.on);
     const TT = THINK.length ? Object.keys(THINK[0].on.tasks).sort() : [];
     const sub8 = a => TT.reduce((n, t) => [n[0] + (a.tasks[t]?.pass ?? 0), n[1] + (a.tasks[t]?.n ?? 0)], [0, 0]);
@@ -1174,7 +1175,7 @@
       ${THINK.length ? `<div class="section-h"><h2>Thinking on: the eight hardest tasks</h2></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">The scores above are with thinking off. These are the 8 tasks that DeepSeek or Qwen4 failed at least once that way, run three times each with thinking on (each model's default effort). They cannot be compared with the 63-run scores.</p>
       <div class="grid2">
-        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off.</p><div id="g-think"></div></div>
+        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off (Cascade 3 was not run that way).</p><div id="g-think"></div></div>
         <div class="card"><h3>Time per run, thinking on</h3><p class="sub">Average minutes from the bug report to the last turn, tool calls included.</p><div id="g-thinkt"></div></div>
       </div>
       <div class="tbl heat"><table><thead><tr><th>task</th>${THINK.map(m => `<th class="n">${esc(m.name)}, on</th>${m.off ? `<th class="n">off</th>` : ''}`).join('')}</tr></thead><tbody>
@@ -1210,7 +1211,7 @@
         tip: tipRows(`${m.name}, thinking ${on ? 'on' : 'off'}`, [['runs pass, these 8 tasks', `${k} / ${n}`], ...(on ? [['false claims', String(a.fc)], ['turn limit', String(a.limit)], ['turns / run', fmt(a.turns, 1)],
           ['wall / run', a.wall + ' s'], ['completion tokens / run', fmtInt(a.tokens)]] : []), ['preset', a.preset], ['file', a.path]]) }; };
       hbar($('#g-think'), THINK.flatMap(m => [row(m, m.on, true), ...(m.off ? [row(m, m.off, false)] : [])]), { labW: 240, rowH: 26, max: 100, dec: 0 });
-      hbar($('#g-thinkt'), THINK.map(m => ({ label: m.name, value: m.on.wall / 60, cls: 'alt', text: fmt(m.on.wall / 60, 1) + ' min', href: fileHref(m.on.summary), tip: tipFor(m.on) })), { labW: 240, rowH: 26, dec: 1 });
+      hbar($('#g-thinkt'), THINK.map(m => ({ label: m.name, value: m.on.wall_min, cls: 'alt', text: fmt(m.on.wall_min, 1) + ' min', href: fileHref(m.on.summary), tip: tipFor(m.on) })), { labW: 240, rowH: 26, dec: 1 });
     }
     if (CONC.length > 1) {
       const rph = a => 60 * a.runs / a.elapsed, spt = a => 60 * a.elapsed * a.workers / a.turns_sum;
