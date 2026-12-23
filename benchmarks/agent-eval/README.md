@@ -14,7 +14,8 @@ Results and discussion: [`agent-eval.md`](../../agent-eval.md).
    `write_file`, `edit_file`, `finish(status, summary)`. Turn limit 40 (50 for real repos),
    `max_tokens` 12288 per turn, thinking off unless `--think`.
 3. Every shell command runs under `bwrap`: `/usr` and `/etc` read-only, no network, no
-   `/home`, fresh `/tmp`, only `/work` writable, 120 s per command.
+   `/home`, fresh `/tmp`, only `/work` writable, 120 s per command. The PC's own Python packages
+   (`/usr/lib/python3*/site-packages`) are hidden: one of them already holds a task's fix.
 4. After `finish` (or the turn limit) the hidden tests are copied in and run in the same
    sandbox. Real-repo tasks first restore the upstream `tests/` tree, so editing a test
    cannot hide a regression.

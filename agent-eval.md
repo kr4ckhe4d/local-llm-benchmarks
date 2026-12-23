@@ -17,7 +17,7 @@ the code, run the tests and say when it is done. Hidden tests then decide whethe
 * **Limits.** 40 turns per task (50 for the real-repo tasks), `max_tokens` 12288 per turn,
   thinking off.
 * **Sandbox.** Every command runs under `bwrap` with no network and no `/home`. Only the
-  working copy is writable, and each command gets 120 s.
+  working copy is writable, and each command gets 120 s. Since 2026-12-23 the PC's own Python packages are hidden as well.
 * **Tasks.** There are 21:
   * 10 synthetic: small multi-file repos written for this eval.
   * 11 real: actual bug fixes from click (4), tomlkit (3), sqlparse (3) and Python-Markdown
@@ -148,6 +148,66 @@ fix every request failed with HTTP 500: the preset's default `reasoning_effort: 
   had, `multiline-comment` 1/3), and Python-Markdown 1/3 like everyone else.
 
 Results: [`results/qwen4-35B-A3B-q6/`](benchmarks/agent-eval/results/qwen4-35B-A3B-q6/summary.txt).
+
+## DeepSeek V4.1 Flash 1214 at 1.83 bits, 2026-12-23: three passes over Qwen4, inside the noise
+
+Same tasks, limits and sampling, thinking off, one worker, on Pearcenator's Radiance build across both cards with ~98 GiB of
+experts in RAM ([deepseek-v41-1214.md](deepseek-v41-1214.md)).
+
+| | runs pass | tasks passed all 3 runs | false claims | correct when it says "done" | synthetic / real | turn limit | turns / run | wall / run | tokens / run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **DeepSeek V4.1 1214, 1.83 bpw** | **53/63 (84%)** | **15/21** | 0 | 40/40 (100%) | 29/30 / **24/33** | 21 | 28.3 | 197 s (last 22) | 7.8K |
+| Qwen4-35B-A3B Q6 | 50/63 (79%) | 13/21 | 0 | 38/38 (100%) | 29/30 / 21/33 | 25 | 31.0 | 96 s | 6.7K |
+
+* **The highest count so far, not a proven lead**: Fisher p = 0.65. On the last 22 runs Qwen4 had 19 passes to its 17.
+* **Wall time is from the last 22 runs only.** Before that the server re-read the whole conversation every turn (a checkpoint
+  setting); all 63 average 281 s. Qwen4 took 93 s on the same 22.
+* **The run was split by a crash:** the first 40 ran on RAM at an unstable setting, the last 23 at DDR5-4800. `--resume` was added to
+  `agent_eval.py` for this: it keeps the recorded runs and does only the missing ones.
+
+Results: [`results/deepseek-v41-1214-rad/`](benchmarks/agent-eval/results/deepseek-v41-1214-rad/summary.txt).
+
+## Thinking on, the 8 hardest tasks, 2026-12-23: Qwen4 solves all 24 runs
+
+Everything above is with thinking off. This reruns the 8 tasks that DeepSeek 1214 or Qwen4 had failed at least once, three times
+each, with thinking on at each model's default effort ("high" for both), up to 32,768 tokens a reply, and the reasoning sent back
+every turn. Qwen4 ran as the router serves it: the Radiance IQ6R on both cards, 256K. The scores cannot be set against the 63-run ones.
+
+| | runs pass | same tasks, thinking off | false claims | right when it says "done" | turn limit | turns / run | wall / run | tokens / run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Qwen4-35B-A3B IQ6R** | **24/24** | 11/24 | 0 | 17/17 | 7 | 32.7 | **1.3 min** | 16.0K |
+| DeepSeek V4.1 1214, 1.83 bpw | 22/24 | 14/24 | 0 | 21/21 | 3 | 31.1 | 11.9 min | 27.2K |
+
+| Task | Qwen4 off | Qwen4 on | DeepSeek off | DeepSeek on | Qwen4 on, min | DeepSeek on, min |
+|---|---:|---:|---:|---:|---:|---:|
+| `markdown-uneven-backticks` | 1/3 | 3/3 | 2/3 | 3/3 | 0.6 | 6.9 |
+| `slow-dedupe` | 2/3 | 3/3 | 2/3 | 3/3 | 2.3 | 14.7 |
+| `click-func-type-message` | 2/3 | 3/3 | 3/3 | 3/3 | 1.0 | 3.6 |
+| `click-default-map-nargs` | 2/3 | 3/3 | 2/3 | 3/3 | 2.0 | 5.6 |
+| `sqlparse-begin-end-split` | 2/3 | 3/3 | 1/3 | 3/3 | 0.8 | 18.6 |
+| `tomlkit-inline-table-delete` | 1/3 | 3/3 | 1/3 | 3/3 | 2.0 | 19.5 |
+| `tomlkit-multiline-comment` | 1/3 | 3/3 | 3/3 | 3/3 | 0.3 | 5.7 |
+| `tomlkit-sort-keys` | 0/3 | 3/3 | 0/3 | 1/3 | 1.4 | 20.5 |
+
+* **Thinking is what these tasks needed.** With it off, no model here has passed more than 14 of these 24 runs; three other Qwen4
+  runs of the full eval got 14, 12 and 8. With it on Qwen4 passes them all (p = 0.00003 against its own 11), including
+  `tomlkit-sort-keys` three times.
+* **DeepSeek gains too** (14 to 22, p = 0.02), and it is not proven worse than Qwen4 (p = 0.49). But Qwen4 is
+  9 times faster: all 24 runs took 31 minutes, against 4.7 hours.
+* **The gains are a little flattered**, since the tasks were picked because one of the two had failed them with thinking off. Qwen4's
+  "off" column is also another file and engine (llama.cpp, UD-Q6_K_XL), about as close to the original as the IQ6R
+  ([radiance-qwen4.md](radiance-qwen4.md)).
+* **Qwen4 still does not always stop when done:** 7 of its 24 runs used every turn, all with the bug already fixed.
+* **The preset's 8,192-token thinking cap did not act here.** 5 of 433 thinking replies went past it, the longest to 16,668 tokens,
+  probably because the harness turns thinking on without naming an effort.
+* **One DeepSeek run is a replacement.** In `markdown-uneven-backticks` it had found the PC's own python-markdown 3.11.4, which already
+  contains the fix, and copied it. The sandbox now hides the PC's Python packages. A search of every saved transcript found no other
+  run, of any model, that looked at an installed copy
+  ([the excluded run](benchmarks/agent-eval/results/pilot-deepseek-v41-think-excluded/README.md)).
+
+Results: [`qwen4-35B-A3B-iq6r-think/`](benchmarks/agent-eval/results/qwen4-35B-A3B-iq6r-think/summary.txt),
+[`deepseek-v41-1214-rad-think/`](benchmarks/agent-eval/results/deepseek-v41-1214-rad-think/summary.txt). Scripts:
+[hook-think.sh](benchmarks/deepseek-v41-1214/hook-think.sh), [run-radiance-preset.sh](benchmarks/agent-eval/run-radiance-preset.sh).
 
 ## YASAKANI Qwen4 on the HIP port, 2026-12-06: level with llama.cpp sampled, far behind greedy
 
@@ -360,8 +420,8 @@ deleted from this PC.
 ## Limits
 
 * **Statistics.** 3 repeats × 21 tasks. A gap under about 6 runs out of 63 is noise.
-* **One harness, thinking off.** A model that works better in Qwen Code or Claude Code, or
-  with thinking on, could score differently.
+* **One harness, and thinking off** except in the 8-task section. Thinking changes the picture a lot there, and a model could
+  also do better in Qwen Code or Claude Code.
 * **Python only**, and only behaviour pytest can check.
 * **Partial test coverage.** Real-repo checks run the fix commit's test files, not the
   whole suite, so a regression elsewhere goes unseen.

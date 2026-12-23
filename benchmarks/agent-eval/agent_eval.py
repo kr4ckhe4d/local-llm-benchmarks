@@ -83,6 +83,9 @@ def sandbox(ws, command, timeout=CMD_TIMEOUT):
     no /home, fresh /tmp, separate pid namespace."""
     args = ["bwrap", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
             "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/bin", "/sbin", "--ro-bind", "/etc", "/etc",
+            # the PC's own Python packages: its python-markdown is newer than the task's and holds the fix, and one run
+            # (DeepSeek 1214, markdown-uneven-backticks, 2026-12-23) found it and copied it. The venv does not use them.
+            *[x for d in sorted(pathlib.Path("/usr/lib").glob("python3*/site-packages")) for x in ("--tmpfs", str(d))],
             "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(VENV), str(VENV),
             "--bind", str(ws), "/work", "--chdir", "/work", "--unshare-all", "--die-with-parent", "--new-session",
             "--clearenv", "--setenv", "HOME", "/work", "--setenv", "PATH", f"{VENV}/bin:/usr/bin",
@@ -242,10 +245,11 @@ BUDGET = None  # run --budget N: thinking tokens per turn, sent as thinking_budg
 # run --temperature/--top-p/--top-k: sent with every request. Added 2026-12-06 for servers whose defaults differ from
 # the model card's (YASAKANI serves Qwen4 greedy unless asked); unset, the server's own defaults apply, as before.
 SAMPLING = {}
+MAX_TOKENS = 12288  # run --max-tokens: reply limit per turn, thinking included
 
 
 def chat(host, model, messages, think, timeout=1800):
-    body = {"messages": messages, "tools": TOOLS, "tool_choice": "auto", "max_tokens": 12288,
+    body = {"messages": messages, "tools": TOOLS, "tool_choice": "auto", "max_tokens": MAX_TOKENS,
             "chat_template_kwargs": {"enable_thinking": think}}
     if BUDGET is not None:
         body["thinking_budget_tokens"] = BUDGET
@@ -281,14 +285,16 @@ def run_one(task, host, model, think, log):
             calls = msg.get("tool_calls") or []
             log.append({"turn": m["turns"], "content": msg.get("content"), "reasoning": msg.get("reasoning_content"),
                         "tool_calls": calls, "finish_reason": r["choices"][0].get("finish_reason")})
+            # thinking on: the reasoning goes back with the turn, as templates with interleaved thinking expect
+            back = {"reasoning_content": msg["reasoning_content"]} if think and msg.get("reasoning_content") else {}
             if not calls:
                 if nudged:
                     m["end"] = "stopped without finish"; break
                 nudged = True
-                msgs.append({"role": "assistant", "content": msg.get("content") or ""})
+                msgs.append({"role": "assistant", "content": msg.get("content") or "", **back})
                 msgs.append({"role": "user", "content": "Continue working with the tools. When you are done, call finish."})
                 continue
-            msgs.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+            msgs.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls, **back})
             for c in calls:
                 m["tool_calls"] += 1
                 name = c["function"]["name"]
@@ -347,7 +353,8 @@ def server_info(host):
 
 
 def cmd_run(a):
-    global BUDGET, SYSTEM_EXTRA, SAMPLING
+    global BUDGET, SYSTEM_EXTRA, SAMPLING, MAX_TOKENS
+    MAX_TOKENS = a.max_tokens
     BUDGET = a.budget
     SAMPLING = {k: v for k, v in (("temperature", a.temperature), ("top_p", a.top_p), ("top_k", a.top_k)) if v is not None}
     SYSTEM_EXTRA = a.system_extra
@@ -355,8 +362,13 @@ def cmd_run(a):
     out = RESULTS / a.label
     (out / "runs").mkdir(parents=True, exist_ok=True)
     rows = []
+    if a.resume and (out / "results.jsonl").exists():
+        rows = [json.loads(l) for l in (out / "results.jsonl").read_text().splitlines() if l.strip()]
+    have = {(m["task"], m["repeat"]) for m in rows}
     for rep in range(1, a.repeats + 1):
         for tid in tasks:
+            if (tid, rep) in have:
+                continue
             t = load_task(tid); log = []
             m = run_one(t, a.host, a.model, a.think, log)
             m["repeat"] = rep
@@ -373,7 +385,7 @@ def cmd_run(a):
             f"# ctx   : {info.get('ctx') or '?'}",
             f"# host  : {a.host} {info.get('build') or ''}".rstrip(),
             f"# date  : {datetime.now().isoformat(timespec='seconds')}",
-            f"# repeats: {a.repeats}"] + ([f"# budget : {a.budget} thinking tokens per turn"] if a.budget is not None else []) \
+            f"# repeats: {a.repeats}", f"# max_tokens: {a.max_tokens} per turn"] + ([f"# budget : {a.budget} thinking tokens per turn"] if a.budget is not None else []) \
         + ([f"# system+: {a.system_extra}"] if a.system_extra else []) \
         + ([f"# sampling: {json.dumps(SAMPLING)} (sent with every request)"] if SAMPLING else [])
     write_summary(a.label, out, rows, tasks, head)
@@ -433,10 +445,12 @@ def main():
     r.add_argument("--model", help="router preset name (omit for a pinned server)")
     r.add_argument("--label", required=True, help="results/<label>/")
     r.add_argument("--repeats", type=int, default=1)
+    r.add_argument("--resume", action="store_true", help="keep the runs already in results/<label>/, do only the missing ones")
     r.add_argument("--think", action="store_true", help="enable_thinking (default off)")
     r.add_argument("--system-extra", default="", help="text appended to the system prompt (prompt A/Bs)")
     r.add_argument("--budget", type=int, help="thinking tokens per turn (thinking_budget_tokens); "
                    "for Inkling, whose 'off' still thinks: the router otherwise caps it at 1024")
+    r.add_argument("--max-tokens", type=int, default=12288, help="reply limit per turn, thinking included")
     r.add_argument("--tasks", nargs="*")
     r.add_argument("--temperature", type=float, help="sent with every request (default: the server's)")
     r.add_argument("--top-p", type=float, help="sent with every request (default: the server's)")

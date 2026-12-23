@@ -1128,12 +1128,21 @@
     // par_eval.py runs (several agents on one server) are a speed test, not another model: shown in their own card
     const isConc = a => /-tensor-w\d+$/.test(a.label);
     const isConcQ4 = a => a.label === 'qwen4-35B-A3B-q6-w4';
-    const A = ALL.filter(a => !isConc(a) && !isConcQ4(a));
+    // thinking on: a rerun of the 8 tasks DeepSeek or Qwen4 failed at least once with thinking off, so their pass rates
+    // sit next to the same models on the same 8 tasks, never next to the 63-run scores
+    const isThink = a => /-think$/.test(a.label);
+    const THINK = [['qwen4-35B-A3B-iq6r-think', 'qwen4-35B-A3B-q6', 'Qwen4-35B-A3B'],
+      ['deepseek-v41-1214-rad-think', 'deepseek-v41-1214-rad', 'DeepSeek 1214']]
+      .map(([on, off, name]) => ({ name, on: ALL.find(a => a.label === on), off: ALL.find(a => a.label === off) })).filter(m => m.on);
+    const TT = THINK.length ? Object.keys(THINK[0].on.tasks).sort() : [];
+    const sub8 = a => TT.reduce((n, t) => [n[0] + (a.tasks[t]?.pass ?? 0), n[1] + (a.tasks[t]?.n ?? 0)], [0, 0]);
+    const A = ALL.filter(a => !isConc(a) && !isConcQ4(a) && !isThink(a));
     const CONC = [ALL.find(a => a.label === 'qwen3.8-27B-q6'), ...ALL.filter(isConc).sort((a, b) => a.workers - b.workers),
       ALL.find(a => a.label === 'qwen4-35B-A3B-q6'), ALL.find(isConcQ4)].filter(Boolean);
     const concName = a => a.label.startsWith('qwen4') ? `Qwen4, ${a.workers} agent${a.workers > 1 ? 's' : ''}`
       : isConc(a) ? `Qwen3.8, tensor split, ${a.workers} agent${a.workers > 1 ? 's' : ''}` : 'Qwen3.8, layer split, 1 agent';
     const NAMES = {
+      'deepseek-v41-1214-rad': 'DeepSeek 1214 1.83b',
       'yasakani-qwen4-maxq-hip-t1': 'Qwen4 YASAKANI HIP, temp 1.0', 'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL',
       'yasakani-qwen4-maxq-hip': 'Qwen4 YASAKANI HIP, greedy', 'yasakani-qwen3.8-27B-maxq-hip': 'Qwen3.8 YASAKANI max-quality', 'qwen4-35B-A3B-q6-stoprule': 'Qwen4-35B-A3B + stop-rule prompt',
       'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
@@ -1162,6 +1171,15 @@
         <div class="card"><h3>Runs that pass</h3><p class="sub">Percent of runs whose hidden tests pass. Partial runs are faded; hover for the full-run models on the same tasks.</p><div id="g-pass"></div></div>
         <div class="card"><h3>How runs end without passing</h3><p class="sub">Per model: false claims (said done, tests fail) and runs that hit the turn limit.</p><div id="g-fail"></div></div>
       </div>
+      ${THINK.length ? `<div class="section-h"><h2>Thinking on: the eight hardest tasks</h2></div>
+      <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">The scores above are with thinking off. These are the 8 tasks that DeepSeek or Qwen4 failed at least once that way, run three times each with thinking on (each model's default effort). They cannot be compared with the 63-run scores.</p>
+      <div class="grid2">
+        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off.</p><div id="g-think"></div></div>
+        <div class="card"><h3>Time per run, thinking on</h3><p class="sub">Average minutes from the bug report to the last turn, tool calls included.</p><div id="g-thinkt"></div></div>
+      </div>
+      <div class="tbl heat"><table><thead><tr><th>task</th>${THINK.map(m => `<th class="n">${esc(m.name)}, on</th>${m.off ? `<th class="n">off</th>` : ''}`).join('')}</tr></thead><tbody>
+        ${TT.map(t => `<tr><td class="mono" style="white-space:nowrap">${esc(t)}</td>${THINK.map(m => heat(m.on.tasks[t]?.pass ?? 0, m.on.tasks[t]?.n ?? 0) + (m.off ? heat(m.off.tasks[t]?.pass ?? 0, m.off.tasks[t]?.n ?? 0) : '')).join('')}</tr>`).join('')}
+      </tbody></table></div>` : ''}
       ${CONC.length > 1 ? `<div class="section-h"><h2>Several agents on one server</h2></div>
       <div class="grid2">
         <div class="card"><h3>Runs finished per hour</h3><p class="sub">Same tasks; K agents take jobs from one queue against one llama-server with a 256K unified KV cache (Qwen3.8-27B UD-Q6_K: 8 slots; Qwen4-35B-A3B UD-Q6_K_XL: 4 slots).</p><div id="g-conc"></div></div>
@@ -1187,6 +1205,13 @@
       ['turn limit', String(a.limit)], ['malformed calls', String(a.bad)], ['turns / run', fmt(a.turns, 1)], ['wall / run', a.wall + ' s'], ['completion tokens / run', fmtInt(a.tokens)],
       ...(a.repeats < 3 ? full.map(f => [`${name(f)}, same runs`, `${same(a, f)} / ${a.runs}`]) : []), ['preset', a.preset], ['llama.cpp', a.build], ['file', a.path]]);
     hbar($('#g-pass'), L.map(a => ({ label: name(a), value: pct(a), dim: a.repeats < 3, text: `${fmt(pct(a), 0)}%  (${a.pass}/${a.runs}${a.repeats < 3 ? ', partial' : ''})`, href: fileHref(a.summary), tip: tipFor(a) })), { labW: 240, rowH: 26, max: 100, step: 25, dec: 0 });
+    if (THINK.length) {
+      const row = (m, a, on) => { const [k, n] = sub8(a); return { label: `${m.name}, thinking ${on ? 'on' : 'off'}`, value: 100 * k / n, dim: !on, text: `${k}/${n}`, href: fileHref(a.summary),
+        tip: tipRows(`${m.name}, thinking ${on ? 'on' : 'off'}`, [['runs pass, these 8 tasks', `${k} / ${n}`], ...(on ? [['false claims', String(a.fc)], ['turn limit', String(a.limit)], ['turns / run', fmt(a.turns, 1)],
+          ['wall / run', a.wall + ' s'], ['completion tokens / run', fmtInt(a.tokens)]] : []), ['preset', a.preset], ['file', a.path]]) }; };
+      hbar($('#g-think'), THINK.flatMap(m => [row(m, m.on, true), ...(m.off ? [row(m, m.off, false)] : [])]), { labW: 240, rowH: 26, max: 100, dec: 0 });
+      hbar($('#g-thinkt'), THINK.map(m => ({ label: m.name, value: m.on.wall / 60, cls: 'alt', text: fmt(m.on.wall / 60, 1) + ' min', href: fileHref(m.on.summary), tip: tipFor(m.on) })), { labW: 240, rowH: 26, dec: 1 });
+    }
     if (CONC.length > 1) {
       const rph = a => 60 * a.runs / a.elapsed, spt = a => 60 * a.elapsed * a.workers / a.turns_sum;
       const ctip = a => tipRows(concName(a), [['runs', String(a.runs)], ['runs pass', `${a.pass} / ${a.runs}`], ['false claims', String(a.fc)], ['elapsed', fmt(a.elapsed, 1) + ' min'],

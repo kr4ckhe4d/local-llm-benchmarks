@@ -1,0 +1,833 @@
+{
+ "metrics": {
+  "task": "click-usage-no-args",
+  "turns": 35,
+  "tool_calls": 44,
+  "bad_calls": 0,
+  "prompt_tokens": 437563,
+  "completion_tokens": 6917,
+  "max_prompt": 19367,
+  "finish": "done",
+  "summary": "Fixed `HelpFormatter.write_usage` for empty `args`.\n\nRoot cause: `write_usage` always built `usage_prefix` ending in a trailing space reserved for arguments, then chose a branch by comparing `text_width >= term_len(usage_prefix) + 20`. With empty `args` that check fails, so it took the \"prefix too long\" branch: wrote the prefix (including the trailing space), a newline, then `wrap_text(\"\")` which returns `\"\"`, then another newline. Result: `\"\\n\"` at wide widths and `\"Usage: Program \\n\\n\"` at narrow widths (the stray second line), and `\"\\n\"` when `prefix=\"Run: \"`.\n\nChange (src/click/formatting.py): added an early branch before the width decision: if `not args.strip()`, write the prefix+program name with the trailing space dropped and a single `\"\\n\"`, then return. This makes the output independent of width and `current_indent` and emits nothing after the single line. Non-empty `args` paths are untouched.\n\nTests added (tests/test_formatting.py): parametrized `write_usage(\"Program\", \"\")` over default/custom/styled prefixes, indented formatter, and narrow/very-narrow widths; a whitespace-only `args` case; a no-trailing-space check; and an end-to-end runner test for a command with `options_metavar=\"\"` at widths 80 and 10. All 9 new tests fail on the pre-fix code and pass after.\n\nVerification: relevant files (`test_formatting.py`, `test_commands.py`, `test_basic.py`, `test_utils.py`) pass; whole suite: 1611 passed, 24 skipped, 1 xfailed. Also compared 2000 randomized non-empty-args cases (varying prog, args, prefixes incl. ANSI-styled, widths, indents) between old and new code \u2014 output byte-identical.",
+  "end": "finish",
+  "wall_s": 195.6,
+  "pass": true,
+  "check_exit": 0,
+  "protected_changed": [],
+  "check_tail": "...................................                                      [100%]\n35 passed in 0.03s",
+  "claimed": true,
+  "false_claim": false,
+  "diffstat": " 2 files changed, 124 insertions(+)",
+  "repeat": 3
+ },
+ "log": [
+  {
+   "turn": 1,
+   "content": "I'll start by inspecting the repository and the relevant code.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_b422bfd91c56bab0ff5bab07",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && git log --oneline -5 && ls && grep -rn \\\"write_usage\\\" src/click/ | head -50\"}"
+     }
+    },
+    {
+     "id": "call_883f5924bb6796a4448153cb",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && ls src/click tests | head -80\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "2d6a15e initial\nCHANGES.rst\nLICENSE.txt\nREADME.md\ndocs\nexamples\npyproject.toml\nsrc\ntests\nuv.lock\nsrc/click/formatting.py:153:    def write_usage(self, prog: str, args: str = \"\", prefix: str | None = None) -> None:\nsrc/click/core.py:1086:        formatter.write_usage(ctx.command_path, \" \".join(pieces))\n\n[exit code 0]"
+  },
+  {
+   "tool": "bash",
+   "result": "src/click:\n__init__.py\n_compat.py\n_termui_impl.py\n_textwrap.py\n_utils.py\n_winconsole.py\ncore.py\ndecorators.py\nexceptions.py\nformatting.py\nglobals.py\nparser.py\npy.typed\nshell_completion.py\ntermui.py\ntesting.py\ntypes.py\nutils.py\n\ntests:\nconftest.py\ntest_arguments.py\ntest_basic.py\ntest_chain.py\ntest_command_decorators.py\ntest_commands.py\ntest_compat.py\ntest_context.py\ntest_custom_classes.py\ntest_defaults.py\ntest_formatting.py\ntest_imports.py\ntest_info_dict.py\ntest_normalization.py\ntest_options.py\ntest_parser.py\ntest_shell_completion.py\ntest_stream_lifecycle.py\ntest_termui.py\ntest_testing.py\ntest_types.py\ntest_utils.py\ntyping\n\n[exit code 0]"
+  },
+  {
+   "turn": 2,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_42662542e530aa6ecf17670a",
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\":\"src/click/formatting.py\"}"
+     }
+    },
+    {
+     "id": "call_befc4c99c834b56470a1511d",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && sed -n 1060,1100p src/click/core.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "read_file",
+   "result": "    1\tfrom __future__ import annotations\n    2\t\n    3\timport collections.abc as cabc\n    4\tfrom contextlib import contextmanager\n    5\tfrom gettext import gettext as _\n    6\t\n    7\tfrom ._compat import term_len\n    8\tfrom .parser import _split_opt\n    9\t\n   10\t# Can force a width.  This is used by the test system\n   11\tFORCED_WIDTH: int | None = None\n   12\t\n   13\t\n   14\tdef measure_table(rows: cabc.Iterable[tuple[str, str]]) -> tuple[int, ...]:\n   15\t    widths: dict[int, int] = {}\n   16\t\n   17\t    for row in rows:\n   18\t        for idx, col in enumerate(row):\n   19\t            widths[idx] = max(widths.get(idx, 0), term_len(col))\n   20\t\n   21\t    return tuple(y for x, y in sorted(widths.items()))\n   22\t\n   23\t\n   24\tdef iter_rows(\n   25\t    rows: cabc.Iterable[tuple[str, str]], col_count: int\n   26\t) -> cabc.Iterator[tuple[str, ...]]:\n   27\t    for row in rows:\n   28\t        yield row + (\"\",) * (col_count - len(row))\n   29\t\n   30\t\n   31\tdef wrap_text(\n   32\t    text: str,\n   33\t    width: int = 78,\n   34\t    initial_indent: str = \"\",\n   35\t    subsequent_indent: str = \"\",\n   36\t    preserve_paragraphs: bool = False,\n   37\t) -> str:\n   38\t    \"\"\"A helper function that intelligently wraps text.  By default, it\n   39\t    assumes that it operates on a single paragraph of text but if the\n   40\t    `preserve_paragraphs` parameter is provided it will intelligently\n   41\t    handle paragraphs (defined by two empty lines).\n   42\t\n   43\t    If paragraphs are handled, a paragraph can be prefixed with an empty\n   44\t    line containing the ``\\\\b`` character (``\\\\x08``) to indicate that\n   45\t    no rewrapping should happen in that block.\n   46\t\n   47\t    :param text: the text that should be rewrapped.\n   48\t    :param width: the maximum width for the text.\n   49\t    :param initial_indent: the initial indent that should be placed on the\n   50\t                           first line as a string.\n   51\t    :param subsequent_indent: the indent string that should be placed on\n   52\t                              each consecutive line.\n   53\t    :param preserve_paragraphs: if this flag is set then the wrapping will\n   54\t                                intelligently handle paragraphs.\n   55\t\n   56\t    .. versionchanged:: 8.4\n   57\t        Width is measured in visible characters. ANSI escape sequences in\n   58\t        ``text``, ``initial_indent``, or ``subsequent_indent`` no longer\n   59\t        count toward the width budget, so styled input wraps based on what\n   60\t        the user sees instead of raw byte length.\n   61\t    \"\"\"\n   62\t    from ._textwrap import TextWrapper\n   63\t\n   64\t    text = text.expandtabs()\n   65\t    wrapper = TextWrapper(\n   66\t        width,\n   67\t        initial_indent=initial_indent,\n   68\t        subsequent_indent=subsequent_indent,\n   69\t        replace_whitespace=False,\n   70\t    )\n   71\t    if not preserve_paragraphs:\n   72\t        return wrapper.fill(text)\n   73\t\n   74\t    p: list[tuple[int, bool, str]] = []\n   75\t    buf: list[str] = []\n   76\t    indent = None\n   77\t\n   78\t    def _flush_par() -> None:\n   79\t        if not buf:\n   80\t            return\n   81\t        if buf[0].strip() == \"\\b\":\n   82\t            p.append((indent or 0, True, \"\\n\".join(buf[1:])))\n   83\t        else:\n   84\t            p.append((indent or 0, False, \" \".join(buf)))\n   85\t        del buf[:]\n   86\t\n   87\t    for line in text.splitlines():\n   88\t        if not line:\n   89\t            _flush_par()\n   90\t            indent = None\n   91\t        else:\n   92\t            if indent is None:\n   93\t                orig_len = term_len(line)\n   94\t                line = line.lstrip()\n   95\t                indent = orig_len - term_len(line)\n   96\t            buf.append(line)\n   97\t    _flush_par()\n   98\t\n   99\t    rv = []\n  100\t    for indent, raw, text in p:\n  101\t        with wrapper.extra_indent(\" \" * indent):\n  102\t            if raw:\n  103\t                rv.append(wrapper.indent_only(text))\n  104\t            else:\n  105\t                rv.append("
+  },
+  {
+   "tool": "bash",
+   "result": "            params = [*params, help_option]\n\n        if __debug__:\n            import warnings\n\n            opts = [opt for param in params for opt in param.opts]\n            opts_counter = Counter(opts)\n            duplicate_opts = (opt for opt, count in opts_counter.items() if count > 1)\n\n            for duplicate_opt in duplicate_opts:\n                warnings.warn(\n                    (\n                        f\"The parameter {duplicate_opt} is used more than once. \"\n                        \"Remove its duplicate as parameters should be unique.\"\n                    ),\n                    stacklevel=3,\n                )\n\n        return params\n\n    def format_usage(self, ctx: Context, formatter: HelpFormatter) -> None:\n        \"\"\"Writes the usage line into the formatter.\n\n        This is a low-level method called by :meth:`get_usage`.\n        \"\"\"\n        pieces = self.collect_usage_pieces(ctx)\n        formatter.write_usage(ctx.command_path, \" \".join(pieces))\n\n    def collect_usage_pieces(self, ctx: Context) -> list[str]:\n        \"\"\"Returns all the pieces that go into the usage line and returns\n        it as a list of strings.\n        \"\"\"\n        rv = [self.options_metavar] if self.options_metavar else []\n\n        for param in self.get_params(ctx):\n            rv.extend(param.get_usage_pieces(ctx))\n\n        return rv\n\n    def get_help_option_names(self, ctx: Context) -> list[str]:\n        \"\"\"Returns the names for the help option.\"\"\"\n\n[exit code 0]"
+  },
+  {
+   "turn": 3,
+   "content": "Let me reproduce the bug.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_ad5c34b67c96b6ef34507a95",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF'\\nfrom click.formatting import HelpFormatter\\nfor width in (78, 50, 20):\\n    f = HelpFormatter(width=width)\\n    f.write_usage(\\\"Program\\\", \\\"\\\")\\n    print(width, repr(f.getvalue()))\\nf = HelpFormatter(width=78)\\nf.write_usage(\\\"Program\\\", \\\"\\\", prefix=\\\"Run: \\\")\\nprint(repr(f.getvalue()))\\nf = HelpFormatter(width=78); f.indent()\\nf.write_usage(\\\"Program\\\", \\\"\\\")\\nprint(\\\"indent\\\", repr(f.getvalue()))\\nEOF\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "78 '\\n'\n50 '\\n'\n20 'Usage: Program \\n\\n'\n'\\n'\nindent '\\n'\n\n[exit code 0]"
+  },
+  {
+   "turn": 4,
+   "content": "Reproduced. Now let's see what the tests expect around usage formatting.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_78889f77cd9559aaedfc8f3e",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && grep -rn \\\"write_usage\\\\|Usage:\\\" tests/test_formatting.py tests/test_commands.py tests/test_basic.py | head -60\"}"
+     }
+    },
+    {
+     "id": "call_3bb97ed7c2d98726e22761f0",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && grep -rn \\\"wrap_text(\\\" src/click tests | head -30\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "tests/test_formatting.py:33:        \"Usage: cli [OPTIONS]\",\ntests/test_formatting.py:79:        \"Usage: cli a-very-long command [OPTIONS] FIRST SECOND\",\ntests/test_formatting.py:114:        \"Usage: cli a-very-very-very-long command \",\ntests/test_formatting.py:137:        \"Usage: cli [OPTIONS]\",\ntests/test_formatting.py:157:        \"Usage: cmd [OPTIONS] ARG\",\ntests/test_formatting.py:178:        \"Usage: cmd [OPTIONS] metavar\",\ntests/test_formatting.py:194:        \"Usage: cmd [OPTIONS] metavar\",\ntests/test_formatting.py:214:        \"Usage: cmd foo [OPTIONS] BAR\",\ntests/test_formatting.py:230:        \"Usage: cmd [OPTIONS] ARG\",\ntests/test_formatting.py:245:        \"Usage: cmd [OPTIONS] ARG\",\ntests/test_formatting.py:309:    assert lines[0] == \"Usage: cli foo [OPTIONS] REQUIRED_ARG\"\ntests/test_formatting.py:331:        \"Usage: foo [OPTIONS] MY_TYPE\",\ntests/test_formatting.py:355:        \"Usage: cli [OPTIONS]\",\ntests/test_formatting.py:380:        \"Usage: cli [OPTIONS]\",\ntests/test_formatting.py:415:        \"Usage: cli [OPTIONS]\",\ntests/test_formatting.py:426:    assert \"Usage: cli VAR\\n\" in result.output\ntests/test_formatting.py:443:        # ``Usage:`` prefix shouldn't push ``[OPTIONS]`` to the second line.\ntests/test_formatting.py:444:        # Regression for the asymmetry between ``HelpFormatter.write_usage``\ntests/test_formatting.py:450:            \"\\x1b[38;2;38;139;210m\\x1b[1mUsage:\\x1b[0m \",\ntests/test_formatting.py:490:def test_write_usage_styled_prefix_keeps_options_on_one_line():\ntests/test_formatting.py:491:    \"\"\"End-to-end: a downstream-styled ``Usage:`` prefix should not split\ntests/test_formatting.py:494:    styled_prefix = \"\\x1b[38;2;38;139;210m\\x1b[1mUsage:\\x1b[0m \"\ntests/test_formatting.py:497:    formatter.write_usage(\"cli\", \"[OPTIONS]\", prefix=styled_prefix)\ntests/test_formatting.py:501:    assert visible == \"Usage: cli [OPTIONS]\\n\"\ntests/test_commands.py:174:    parser = optparse.OptionParser(usage=\"Usage: foo test [OPTIONS]\")\ntests/test_commands.py:201:        \"Usage: foo test [OPTIONS]\",\ntests/test_commands.py:319:    assert result.output.startswith(\"Usage: root push [OPTIONS]\")\ntests/test_basic.py:569:    assert result.output.startswith(\"Usage: cli [OPTIONS] {not-none|none}\\n\")\n\n[exit code 0]"
+  },
+  {
+   "tool": "bash",
+   "result": "src/click/formatting.py:31:def wrap_text(\nsrc/click/formatting.py:171:                wrap_text(\nsrc/click/formatting.py:184:                wrap_text(\nsrc/click/formatting.py:206:            wrap_text(\nsrc/click/formatting.py:249:            wrapped_text = wrap_text(second, text_width, preserve_paragraphs=True)\ntests/test_formatting.py:479:    styled = click.formatting.wrap_text(\ntests/test_formatting.py:482:    plain = click.formatting.wrap_text(\n\n[exit code 0]"
+  },
+  {
+   "turn": 5,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_a0eb6a968648812903a898bf",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && sed -n 60,130p tests/test_formatting.py && echo ---- && sed -n 430,510p tests/test_formatting.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "    @cli.group()\n    def a_very_long():\n        \"\"\"Second level\"\"\"\n\n    @a_very_long.command()\n    @click.argument(\"first\")\n    @click.argument(\"second\")\n    @click.argument(\"third\")\n    @click.argument(\"fourth\")\n    @click.argument(\"fifth\")\n    @click.argument(\"sixth\")\n    def command():\n        \"\"\"A command.\"\"\"\n\n    # 54 is chosen as a length where the second line is one character\n    # longer than the maximum length.\n    result = runner.invoke(cli, [\"a-very-long\", \"command\", \"--help\"], terminal_width=54)\n    assert not result.exception\n    assert result.output.splitlines() == [\n        \"Usage: cli a-very-long command [OPTIONS] FIRST SECOND\",\n        \"                               THIRD FOURTH FIFTH\",\n        \"                               SIXTH\",\n        \"\",\n        \"  A command.\",\n        \"\",\n        \"Options:\",\n        \"  --help  Show this message and exit.\",\n    ]\n\n\ndef test_wrapping_long_command_name(runner):\n    @click.group()\n    def cli():\n        \"\"\"Top level command\"\"\"\n\n    @cli.group()\n    def a_very_very_very_long():\n        \"\"\"Second level\"\"\"\n\n    @a_very_very_very_long.command()\n    @click.argument(\"first\")\n    @click.argument(\"second\")\n    @click.argument(\"third\")\n    @click.argument(\"fourth\")\n    @click.argument(\"fifth\")\n    @click.argument(\"sixth\")\n    def command():\n        \"\"\"A command.\"\"\"\n\n    result = runner.invoke(\n        cli, [\"a-very-very-very-long\", \"command\", \"--help\"], terminal_width=54\n    )\n    assert not result.exception\n    assert result.output.splitlines() == [\n        \"Usage: cli a-very-very-very-long command \",\n        \"           [OPTIONS] FIRST SECOND THIRD FOURTH FIFTH\",\n        \"           SIXTH\",\n        \"\",\n        \"  A command.\",\n        \"\",\n        \"Options:\",\n        \"  --help  Show this message and exit.\",\n    ]\n\n\ndef test_formatting_empty_help_lines(runner):\n    @click.command()\n    def cli():\n        # fmt: off\n        \"\"\"Top level command\n\n----\n    text = \"Lorem ipsum dolor sit amet, consectetur adipiscing elit\"\n    formatter = click.HelpFormatter(width=len(\"  Lorem ipsum dolor sit amet,\"))\n    formatter.current_indent = 2\n    formatter.write_text(text)\n    actual = formatter.getvalue()\n    expected = \"  Lorem ipsum dolor sit amet,\\n  consectetur adipiscing elit\\n\"\n    assert actual == expected\n\n\n@pytest.mark.parametrize(\n    (\"body\", \"width\", \"initial_indent\"),\n    [\n        # Styled ``initial_indent`` must be measured by visible width, so the\n        # ``Usage:`` prefix shouldn't push ``[OPTIONS]`` to the second line.\n        # Regression for the asymmetry between ``HelpFormatter.write_usage``\n        # (which sized the prefix with ``term_len``) and ``wrap_text``\n        # (which previously used raw ``len``).\n        pytest.param(\n            \"[OPTIONS]\",\n            30,\n            \"\\x1b[38;2;38;139;210m\\x1b[1mUsage:\\x1b[0m \",\n            id=\"styled-initial-indent-does-not-break-body\",\n        ),\n        # Styled chunks in the body itself wrap on visible width.\n        pytest.param(\n            \"\\x1b[31malpha\\x1b[0m \\x1b[31mbeta\\x1b[0m\"\n            \" \\x1b[31mgamma\\x1b[0m \\x1b[31mdelta\\x1b[0m\",\n            15,\n            \"\",\n            id=\"styled-body-wraps-on-visible-width\",\n        ),\n        # ``_handle_long_word`` cuts a styled token between visible\n        # characters; the ANSI escape sequence must not be split.\n        pytest.param(\n            \"\\x1b[31mabcdefghij\\x1b[0m\",\n            5,\n            \"\",\n            id=\"styled-long-word-breaks-on-visible-width\",\n        ),\n    ],\n)\ndef test_wrap_text_visible_width(body, width, initial_indent):\n    \"\"\"``wrap_text`` of styled input produces the same line layout as\n    ``wrap_text`` of the ANSI-stripped input.\n\n    ANSI escape bytes must not count toward the width budget, regardless\n    of whether they appear in the body, in ``initial_indent``, or when a\n    styled token has to be broken in the middle.\n    \"\"\"\n    styled = click.formatting.wrap_text(\n        body, width=width, initial_indent=initial_indent\n    )\n    pl"
+  },
+  {
+   "turn": 6,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_cb38f0d7635f0f9801603227",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF'\\nfrom click.formatting import HelpFormatter, wrap_text\\nf = HelpFormatter(width=78)\\nf.write_usage(\\\"Program\\\", \\\"FOO BAR\\\", prefix=\\\"Run: \\\")\\nprint(repr(f.getvalue()))\\nf = HelpFormatter(width=78)\\nf.write_usage(\\\"Program\\\", \\\"FOO BAR\\\", prefix=\\\"\\\\x1b[31mRun:\\\\x1b[0m \\\")\\nprint(repr(f.getvalue()))\\nEOF\"}"
+     }
+    },
+    {
+     "id": "call_1fa57d9e1e79576cc5c25b45",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && sed -n 1,120p src/click/_textwrap.py && grep -rn \\\"strip_ansi\\\\|term_len\\\" src/click/*.py | head -20\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "'Run: Program FOO BAR\\n'\n'\\x1b[31mRun:\\x1b[0m Program FOO BAR\\n'\n\n[exit code 0]"
+  },
+  {
+   "tool": "bash",
+   "result": "from __future__ import annotations\n\nimport collections.abc as cabc\nimport textwrap\nfrom contextlib import contextmanager\n\nfrom ._compat import _ansi_re\nfrom ._compat import term_len\n\n\ndef _truncate_visible(text: str, n: int) -> str:\n    \"\"\"Return the longest prefix of ``text`` containing at most ``n`` visible\n    characters.\n\n    ANSI escape sequences inside the prefix are kept intact and do not count\n    toward the visible width. A cut is never placed inside an escape sequence.\n    \"\"\"\n    if n <= 0:\n        return \"\"\n\n    visible = 0\n    i = 0\n    cut = 0\n    end = len(text)\n    while i < end:\n        m = _ansi_re.match(text, i)\n        if m is not None:\n            i = m.end()\n            continue\n        visible += 1\n        i += 1\n        cut = i\n        if visible >= n:\n            break\n    return text[:cut]\n\n\nclass TextWrapper(textwrap.TextWrapper):\n    \"\"\"``textwrap.TextWrapper`` variant that measures widths by visible\n    character count.\n\n    ANSI escape sequences embedded in chunks, indents, or the placeholder are\n    excluded from the width budget. Without this, styled help text (a styled\n    ``Usage:`` prefix, a colorized option name, ...) would be wrapped earlier\n    than its visible length warrants and tokens would split mid-word.\n    \"\"\"\n\n    def _handle_long_word(\n        self,\n        reversed_chunks: list[str],\n        cur_line: list[str],\n        cur_len: int,\n        width: int,\n    ) -> None:\n        space_left = max(width - cur_len, 1)\n\n        if self.break_long_words:\n            last = reversed_chunks[-1]\n            cut = _truncate_visible(last, space_left)\n            res = last[len(cut) :]\n            cur_line.append(cut)\n            reversed_chunks[-1] = res\n        elif not cur_line:\n            cur_line.append(reversed_chunks.pop())\n\n    def _wrap_chunks(self, chunks: list[str]) -> list[str]:\n        \"\"\"Wrap chunks counting widths in visible characters.\n\n        Mirrors the algorithm of :meth:`textwrap.TextWrapper._wrap_chunks`\n        with every width measurement routed through\n        :func:`click._compat.term_len` instead of :func:`len`, so ANSI escape\n        bytes in chunks, indents, or the placeholder do not inflate the count.\n\n        .. seealso::\n            :class:`textwrap.TextWrapper` in the Python standard library documentation:\n            https://docs.python.org/3/library/textwrap.html#textwrap.TextWrapper\n\n            Reference implementation in CPython:\n            https://github.com/python/cpython/blob/main/Lib/textwrap.py\n        \"\"\"\n        lines: list[str] = []\n        if self.width <= 0:\n            raise ValueError(f\"invalid width {self.width!r} (must be > 0)\")\n        if self.max_lines is not None:\n            if self.max_lines > 1:\n                indent = self.subsequent_indent\n            else:\n                indent = self.initial_indent\n            if term_len(indent) + term_len(self.placeholder.lstrip()) > self.width:\n                raise ValueError(\"placeholder too large for max width\")\n\n        chunks.reverse()\n\n        while chunks:\n            cur_line: list[str] = []\n            cur_len = 0\n\n            if lines:\n                indent = self.subsequent_indent\n            else:\n                indent = self.initial_indent\n\n            width = self.width - term_len(indent)\n\n            if self.drop_whitespace and chunks[-1].strip() == \"\" and lines:\n                del chunks[-1]\n\n            while chunks:\n                n = term_len(chunks[-1])\n\n                if cur_len + n <= width:\n                    cur_line.append(chunks.pop())\n                    cur_len += n\n\n                else:\n                    break\n\n            if chunks and term_len(chunks[-1]) > width:\n                self._handle_long_word(chunks, cur_line, cur_len, width)\n                cur_len = sum(map(term_len, cur_line))\nsrc/click/_compat.py:488:def strip_ansi(value: str) -> str:\nsrc/click/_compat.py:499:def should_strip_ansi(\nsrc/click/_compat.py:540:        strip = should_strip_ansi"
+  },
+  {
+   "turn": 7,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_655cc919988ad986918097c5",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && sed -n 120,190p src/click/_textwrap.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "                cur_len = sum(map(term_len, cur_line))\n\n            if self.drop_whitespace and cur_line and cur_line[-1].strip() == \"\":\n                cur_len -= term_len(cur_line[-1])\n                del cur_line[-1]\n\n            if cur_line:\n                if (\n                    self.max_lines is None\n                    or len(lines) + 1 < self.max_lines\n                    or (\n                        not chunks\n                        or self.drop_whitespace\n                        and len(chunks) == 1\n                        and not chunks[0].strip()\n                    )\n                    and cur_len <= width\n                ):\n                    lines.append(indent + \"\".join(cur_line))\n                else:\n                    while cur_line:\n                        if (\n                            cur_line[-1].strip()\n                            and cur_len + term_len(self.placeholder) <= width\n                        ):\n                            cur_line.append(self.placeholder)\n                            lines.append(indent + \"\".join(cur_line))\n                            break\n                        cur_len -= term_len(cur_line[-1])\n                        del cur_line[-1]\n                    else:\n                        if lines:\n                            prev_line = lines[-1].rstrip()\n                            if (\n                                term_len(prev_line) + term_len(self.placeholder)\n                                <= self.width\n                            ):\n                                lines[-1] = prev_line + self.placeholder\n                                break\n                        lines.append(indent + self.placeholder.lstrip())\n                    break\n\n        return lines\n\n    @contextmanager\n    def extra_indent(self, indent: str) -> cabc.Iterator[None]:\n        old_initial_indent = self.initial_indent\n        old_subsequent_indent = self.subsequent_indent\n        self.initial_indent += indent\n        self.subsequent_indent += indent\n\n        try:\n            yield\n        finally:\n            self.initial_indent = old_initial_indent\n            self.subsequent_indent = old_subsequent_indent\n\n    def indent_only(self, text: str) -> str:\n        rv = []\n\n        for idx, line in enumerate(text.splitlines()):\n            indent = self.initial_indent\n\n            if idx > 0:\n                indent = self.subsequent_indent\n\n            rv.append(f\"{indent}{line}\")\n\n        return \"\\n\".join(rv)\n\n[exit code 0]"
+  },
+  {
+   "turn": 8,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_bc9115247b7d355176d29e22",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF'\\nfrom click._textwrap import TextWrapper\\nfor width, ind in [(78,\\\"Usage: Program \\\"),(50,\\\"Usage: Program \\\"),(78,\\\"Usage: Program\\\\x1b[0m \\\"),(78,\\\"  Usage: Program \\\"),(20,\\\"Usage: Program \\\"),(78,\\\"Usage: \\\"+\\\"x\\\"*80+\\\" \\\")]:\\n    w = TextWrapper(width, initial_indent=ind, subsequent_indent=ind, replace_whitespace=False)\\n    print(width, repr(w.fill(\\\"\\\")), repr(w.wrap(\\\"\\\")))\\nEOF\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "78 '' []\n50 '' []\n78 '' []\n78 '' []\n20 '' []\n78 '' []\n\n[exit code 0]"
+  },
+  {
+   "turn": 9,
+   "content": "Now I'll fix `write_usage`. The empty-`args` case currently falls into the \"prefix too long\" branch (because the `+20` check fails when args is empty) and writes the prefix plus an empty wrapped line.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_203b9019fdbd6ec7085c74d3",
+     "type": "function",
+     "function": {
+      "name": "edit_file",
+      "arguments": "{\"path\":\"src/click/formatting.py\",\"old_str\":\"        usage_prefix = f\\\"{prefix:>{self.current_indent}}{prog} \\\"\\n        text_width = self.width - self.current_indent\\n\\n        if text_width >= (term_len(usage_prefix) + 20):\",\"new_str\":\"        usage_prefix = f\\\"{prefix:>{self.current_indent}}{prog} \\\"\\n        text_width = self.width - self.current_indent\\n\\n        if not args.strip():\\n            # Nothing to wrap, so write the prefix and program name only. No\\n            # trailing space, and no extra line regardless of width or indent.\\n            self.write(usage_prefix.rstrip())\\n            self.write(\\\"\\\\n\\\")\\n            return\\n\\n        if text_width >= (term_len(usage_prefix) + 20):\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "edit_file",
+   "result": "edited src/click/formatting.py"
+  },
+  {
+   "turn": 10,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_2255208fff94a84ac5eb0789",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF'\\nfrom click.formatting import HelpFormatter\\nfor width in (78, 50, 20, 10):\\n    f = HelpFormatter(width=width)\\n    f.write_usage(\\\"Program\\\", \\\"\\\")\\n    print(width, repr(f.getvalue()))\\nf = HelpFormatter(width=78)\\nf.write_usage(\\\"Program\\\", \\\"\\\", prefix=\\\"Run: \\\")\\nprint(repr(f.getvalue()))\\nf = HelpFormatter(width=78); f.indent()\\nf.write_usage(\\\"Program\\\", \\\"\\\")\\nprint(\\\"indent\\\", repr(f.getvalue()))\\nf = HelpFormatter(width=78)\\nf.write_usage(\\\"Program\\\", \\\"  \\\")\\nprint(\\\"blank args\\\", repr(f.getvalue()))\\n# non-empty args unchanged\\nimport subprocess\\nEOF\"}"
+     }
+    },
+    {
+     "id": "call_b1dd296ca8b15e25cd0bc62a",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && git stash && PYTHONPATH=src python - <<'EOF' > /tmp/old.txt\\nimport click\\nfrom click.formatting import HelpFormatter\\ncases = [\\n    (\\\"Program\\\", \\\"[OPTIONS]\\\", None, 78, 0),\\n    (\\\"Program\\\", \\\"[OPTIONS]\\\", \\\"Run: \\\", 78, 0),\\n    (\\\"a-very-very-very-long command\\\", \\\"[OPTIONS] FIRST SECOND THIRD FOURTH FIFTH SIXTH\\\", None, 54, 0),\\n    (\\\"Program\\\", \\\"[OPTIONS] FOO\\\", \\\"\\\\x1b[31mRun:\\\\x1b[0m \\\", 40, 0),\\n    (\\\"Program\\\", \\\"[OPTIONS] BAR BAZ\\\", None, 30, 4),\\n    (\\\"x\\\"*60, \\\"[OPTIONS]\\\", None, 50, 2),\\n]\\nfor prog, args, prefix, width, indent in cases:\\n    f = HelpFormatter(width=width)\\n    if indent: f.current_indent = indent\\n    f.write_usage(prog, args, prefix=prefix)\\n    print(repr(f.getvalue()))\\nEOF\\ngit stash pop && PYTHONPATH=src python - <<'EOF' > /tmp/new.txt\\nimport click\\nfrom click.formatting import HelpFormatter\\ncases = [\\n    (\\\"Program\\\", \\\"[OPTIONS]\\\", None, 78, 0),\\n    (\\\"Program\\\", \\\"[OPTIONS]\\\", \\\"Run: \\\", 78, 0),\\n    (\\\"a-very-very-very-long command\\\", \\\"[OPTIONS] FIRST SECOND THIRD FOURTH FIFTH SIXTH\\\", None, 54, 0),\\n    (\\\"Program\\\", \\\"[OPTIONS] FOO\\\", \\\"\\\\x1b[31mRun:\\\\x1b[0m \\\", 40, 0),\\n    (\\\"Program\\\", \\\"[OPTIONS] BAR BAZ\\\", None, 30, 4),\\n    (\\\"x\\\"*60, \\\"[OPTIONS]\\\", None, 50, 2),\\n]\\nfor prog, args, prefix, width, indent in cases:\\n    f = HelpFormatter(width=width)\\n    if indent: f.current_indent = indent\\n    f.write_usage(prog, args, prefix=prefix)\\n    print(repr(f.getvalue()))\\nEOF\\ndiff /tmp/old.txt /tmp/new.txt && echo \\\"non-empty args unchanged\\\"\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "78 'Usage: Program\\n'\n50 'Usage: Program\\n'\n20 'Usage: Program\\n'\n10 'Usage: Program\\n'\n'Run: Program\\n'\nindent 'Usage: Program\\n'\nblank args 'Usage: Program\\n'\n\n[exit code 0]"
+  },
+  {
+   "tool": "bash",
+   "result": "Saved working directory and index state WIP on main: 2d6a15e initial\nOn branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   src/click/formatting.py\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\nDropped refs/stash@{0} (ddc91f4913865422ec0e1592d697f617c0d92454)\nnon-empty args unchanged\n\n[exit code 0]"
+  },
+  {
+   "turn": 11,
+   "content": "Fixed. Let me check the `args.strip()` decision against edge cases and run the relevant test files.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_aefab368cd71d18878f2c457",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python -m pytest tests/test_formatting.py tests/test_commands.py -q 2>&1 | tail -5\"}"
+     }
+    },
+    {
+     "id": "call_d7705b79d8454f3265f51baf",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF'\\nimport click\\nfrom click.testing import CliRunner\\nr = CliRunner()\\n@click.command(options_metavar=\\\"\\\")\\ndef cli(): pass\\nprint(repr(r.invoke(cli, [], terminal_width=80).output))\\nprint(repr(r.invoke(cli, [], terminal_width=10).output))\\n@click.command(options_metavar=\\\"\\\")\\n@click.option(\\\"--foo\\\", is_flag=True)\\ndef cli2(foo): pass\\nprint(repr(r.invoke(cli2, [], terminal_width=80).output))\\nEOF\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "........................................................................ [ 66%]\n.....................................                                    [100%]\n109 passed in 0.08s\n\n[exit code 0]"
+  },
+  {
+   "tool": "bash",
+   "result": "''\n''\n''\n\n[exit code 0]"
+  },
+  {
+   "turn": 12,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_73b3eaf3ca994dc7ae61bb96",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF'\\nimport click\\nfrom click.testing import CliRunner\\nr = CliRunner()\\n@click.command(options_metavar=\\\"\\\")\\ndef cli(): pass\\nres = r.invoke(cli, [], terminal_width=80)\\nprint(res.output[:200] if res.output else res.exception)\\nEOF\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "None\n\n[exit code 0]"
+  },
+  {
+   "turn": 13,
+   "content": "The command has no help option (`options_metavar=\"\"` plus no params) so `--help` isn't added; let me invoke with `--help` explicitly on a command that has it, or use `get_usage` directly.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_18ba29eee3b96b6408d37a94",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF'\\nimport click\\nfrom click.testing import CliRunner\\nr = CliRunner()\\n@click.command(options_metavar=\\\"\\\")\\n@click.option(\\\"--foo\\\", is_flag=True, hidden=True)\\ndef cli(foo): pass\\nprint(repr(r.invoke(cli, [\\\"--help\\\"], terminal_width=80).output))\\nprint(repr(r.invoke(cli, [\\\"--help\\\"], terminal_width=10).output))\\nEOF\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "'Usage: cli\\n\\nOptions:\\n  --help  Show this message and exit.\\n'\n'Usage: cli\\n\\nOptions:\\n  --help  Show this\\n          message\\n          and exit.\\n'\n\n[exit code 0]"
+  },
+  {
+   "turn": 14,
+   "content": "The bug is fixed end-to-end: `Usage: cli\\n` at both wide and narrow widths. Now add tests to `tests/test_formatting.py`.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_147d25e5a1932302fa06ea86",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && sed -n 480,520p tests/test_formatting.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "        body, width=width, initial_indent=initial_indent\n    )\n    plain = click.formatting.wrap_text(\n        strip_ansi(body), width=width, initial_indent=strip_ansi(initial_indent)\n    )\n\n    styled_visible = [strip_ansi(line) for line in styled.splitlines()]\n    assert styled_visible == plain.splitlines()\n\n\ndef test_write_usage_styled_prefix_keeps_options_on_one_line():\n    \"\"\"End-to-end: a downstream-styled ``Usage:`` prefix should not split\n    ``[OPTIONS]`` across two lines.\n    \"\"\"\n    styled_prefix = \"\\x1b[38;2;38;139;210m\\x1b[1mUsage:\\x1b[0m \"\n\n    formatter = click.HelpFormatter(width=40)\n    formatter.write_usage(\"cli\", \"[OPTIONS]\", prefix=styled_prefix)\n    rendered = formatter.getvalue()\n\n    visible = strip_ansi(rendered)\n    assert visible == \"Usage: cli [OPTIONS]\\n\"\n\n[exit code 0]"
+  },
+  {
+   "turn": 15,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_a0015e411a2deca7dc4de0f9",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && sed -n 520,560p tests/test_formatting.py && tail -20 tests/test_formatting.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "    plain = click.formatting.wrap_text(\n        strip_ansi(body), width=width, initial_indent=strip_ansi(initial_indent)\n    )\n\n    styled_visible = [strip_ansi(line) for line in styled.splitlines()]\n    assert styled_visible == plain.splitlines()\n\n\ndef test_write_usage_styled_prefix_keeps_options_on_one_line():\n    \"\"\"End-to-end: a downstream-styled ``Usage:`` prefix should not split\n    ``[OPTIONS]`` across two lines.\n    \"\"\"\n    styled_prefix = \"\\x1b[38;2;38;139;210m\\x1b[1mUsage:\\x1b[0m \"\n\n    formatter = click.HelpFormatter(width=40)\n    formatter.write_usage(\"cli\", \"[OPTIONS]\", prefix=styled_prefix)\n    rendered = formatter.getvalue()\n\n    visible = strip_ansi(rendered)\n    assert visible == \"Usage: cli [OPTIONS]\\n\"\n\n[exit code 0]"
+  },
+  {
+   "turn": 16,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_d2a3daeb291aaf564563ecd5",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && wc -l tests/test_formatting.py && sed -n 500,530p tests/test_formatting.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "501 tests/test_formatting.py\n    visible = strip_ansi(rendered)\n    assert visible == \"Usage: cli [OPTIONS]\\n\"\n\n[exit code 0]"
+  },
+  {
+   "turn": 17,
+   "content": "I'll append new tests for the empty-args case at the end of `tests/test_formatting.py`.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_2b82159e636d5faa6161355d",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && tail -5 tests/test_formatting.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "    formatter.write_usage(\"cli\", \"[OPTIONS]\", prefix=styled_prefix)\n    rendered = formatter.getvalue()\n\n    visible = strip_ansi(rendered)\n    assert visible == \"Usage: cli [OPTIONS]\\n\"\n\n[exit code 0]"
+  },
+  {
+   "turn": 18,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_4eaa301a8f0bcff9bf0d5d23",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && cat >> tests/test_formatting.py <<'EOF'\\n\\n\\n@pytest.mark.parametrize(\\n    (\\\"width\\\", \\\"current_indent\\\", \\\"prefix\\\", \\\"expected\\\"),\\n    [\\n        pytest.param(78, 0, None, \\\"Usage: Program\\\\n\\\", id=\\\"default\\\"),\\n        pytest.param(78, 0, \\\"Run: \\\", \\\"Run: Program\\\\n\\\", id=\\\"custom-prefix\\\"),\\n        pytest.param(78, 4, None, \\\"Usage: Program\\\\n\\\", id=\\\"indented\\\"),\\n        pytest.param(20, 0, None, \\\"Usage: Program\\\\n\\\", id=\\\"narrow-width\\\"),\\n        pytest.param(5, 0, None, \\\"Usage: Program\\\\n\\\", id=\\\"very-narrow-width\\\"),\\n        pytest.param(\\n            30,\\n            0,\\n            \\\"\\\\x1b[31mUsage:\\\\x1b[0m \\\",\\n            \\\"\\\\x1b[31mUsage:\\\\x1b[0m Program\\\\n\\\",\\n            id=\\\"styled-prefix\\\",\\n        ),\\n    ],\\n)\\ndef test_write_usage_empty_args_single_line(width, current_indent, prefix, expected):\\n    \\\"\\\"\\\"With no arguments to show, ``write_usage`` writes exactly one line: the\\n    prefix and program name, with no trailing space and no extra line even\\n    when the prefix does not fit alongside arguments at the given width.\\n    \\\"\\\"\\\"\\n    formatter = click.HelpFormatter(width=width)\\n    formatter.current_indent = current_indent\\n    formatter.write_usage(\\\"Program\\\", \\\"\\\", prefix=prefix)\\n\\n    assert formatter.getvalue() == expected\\n\\n\\ndef test_write_usage_empty_args_blank_whitespace():\\n    \\\"\\\"\\\"Whitespace-only ``args`` behaves like empty ``args``.\\\"\\\"\\\"\\n    formatter = click.HelpFormatter(width=78)\\n    formatter.write_usage(\\\"Program\\\", \\\"   \\\")\\n    assert formatter.getvalue() == \\\"Usage: Program\\\\n\\\"\\n\\n\\ndef test_write_usage_empty_args_does_not_leave_trailing_space():\\n    formatter = click.HelpFormatter(width=78)\\n    formatter.write_usage(\\\"Program\\\")\\n    lines = formatter.getvalue().splitlines()\\n    assert lines == [\\\"Usage: Program\\\"]\\n    assert not lines[0].endswith(\\\" \\\")\\n\\n\\ndef test_command_without_usage_pieces(runner):\\n    \\\"\\\"\\\"A command with ``options_metavar=\\\"\\\"`` and nothing else to show renders a\\n    single usage line at both wide and narrow terminal widths.\\n    \\\"\\\"\\\"\\n\\n    @click.command(options_metavar=\\\"\\\")\\n    @click.option(\\\"--hidden\\\", is_flag=True, hidden=True)\\n    def cli(hidden):\\n        \\\"\\\"\\\"A command.\\\"\\\"\\\"\\n\\n    for width in (80, 10):\\n        result = runner.invoke(cli, [\\\"--help\\\"], terminal_width=width)\\n        assert not result.exception\\n        usage_line = result.output.splitlines()[0]\\n        assert usage_line == \\\"Usage: cli\\\"\\nEOF\\nPYTHONPATH=src python -m pytest tests/test_formatting.py -q 2>&1 | tail -5\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "....................................                                     [100%]\n36 passed in 0.03s\n\n[exit code 0]"
+  },
+  {
+   "turn": 19,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_0b6d2fd6d506de6712a29cd9",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python -m pytest tests/test_formatting.py -q 2>&1 | tail -3 && PYTHONPATH=src python -m pytest tests/test_formatting.py -k \\\"write_usage_empty\\\" -v 2>&1 | tail -20\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "....................................                                     [100%]\n36 passed in 0.03s\n============================= test session starts ==============================\nplatform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0 -- /home/nipuna/code/local-llm-benchmarks/benchmarks/agent-eval/.venv/bin/python\ncachedir: .pytest_cache\nrootdir: /work\nconfigfile: pyproject.toml\ncollecting ... collected 36 items / 28 deselected / 8 selected\n\ntests/test_formatting.py::test_write_usage_empty_args_single_line[default] PASSED [ 12%]\ntests/test_formatting.py::test_write_usage_empty_args_single_line[custom-prefix] PASSED [ 25%]\ntests/test_formatting.py::test_write_usage_empty_args_single_line[indented] PASSED [ 37%]\ntests/test_formatting.py::test_write_usage_empty_args_single_line[narrow-width] PASSED [ 50%]\ntests/test_formatting.py::test_write_usage_empty_args_single_line[very-narrow-width] PASSED [ 62%]\ntests/test_formatting.py::test_write_usage_empty_args_single_line[styled-prefix] PASSED [ 75%]\ntests/test_formatting.py::test_write_usage_empty_args_blank_whitespace PASSED [ 87%]\ntests/test_formatting.py::test_write_usage_empty_args_does_not_leave_trailing_space PASSED [100%]\n\n======================= 8 passed, 28 deselected in 0.03s =======================\n\n[exit code 0]"
+  },
+  {
+   "turn": 20,
+   "content": "The `test_command_without_usage_pieces` didn't run \u2014 let me check whether it was collected.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_980419340abe0d4171bc7a8f",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python -m pytest tests/test_formatting.py -k \\\"without_usage_pieces\\\" -v 2>&1 | tail -20\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "============================= test session starts ==============================\nplatform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0 -- /home/nipuna/code/local-llm-benchmarks/benchmarks/agent-eval/.venv/bin/python\ncachedir: .pytest_cache\nrootdir: /work\nconfigfile: pyproject.toml\ncollecting ... collected 36 items / 35 deselected / 1 selected\n\ntests/test_formatting.py::test_command_without_usage_pieces PASSED       [100%]\n\n======================= 1 passed, 35 deselected in 0.02s =======================\n\n[exit code 0]"
+  },
+  {
+   "turn": 21,
+   "content": "Let me verify the fix fails without it (i.e. the new tests catch the bug) and run a broader set of related tests.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_39ffdc17b21a836e082d8042",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && git stash -- src/click/formatting.py && PYTHONPATH=src python -m pytest tests/test_formatting.py -k \\\"write_usage_empty or without_usage_pieces\\\" -q 2>&1 | tail -5; git stash pop\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "Saved working directory and index state WIP on main: 2d6a15e initial\nFAILED tests/test_formatting.py::test_write_usage_empty_args_single_line[styled-prefix]\nFAILED tests/test_formatting.py::test_write_usage_empty_args_blank_whitespace\nFAILED tests/test_formatting.py::test_write_usage_empty_args_does_not_leave_trailing_space\nFAILED tests/test_formatting.py::test_command_without_usage_pieces - Assertio...\n9 failed, 27 deselected in 0.04s\nOn branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   src/click/formatting.py\n\tmodified:   tests/test_formatting.py\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\nDropped refs/stash@{0} (a1fb0408edc5d802344ab8be4287e0bc430c41a2)\n\n[exit code 0]"
+  },
+  {
+   "turn": 22,
+   "content": "Good: all 9 new tests fail before the fix and pass after. Now run the broader related test files.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_20f9184bc6806a76a3580f2e",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python -m pytest tests/test_formatting.py tests/test_commands.py tests/test_basic.py tests/test_utils.py tests/test_arguments.py tests/test_options.py -q 2>&1 | tail -5\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "........................................................................ [ 86%]\n........................................................................ [ 93%]\n........................................................................ [ 99%]\n.                                                                        [100%]\n1081 passed in 0.67s\n\n[exit code 0]"
+  },
+  {
+   "turn": 23,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_0d72523450c332c08cbc235e",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python -m pytest tests/test_termui.py tests/test_parser.py tests/test_context.py tests/test_types.py tests/test_info_dict.py tests/test_chain.py -q 2>&1 | tail -5 && git diff --stat && git diff src/click/formatting.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": ".........ss............................................................. [ 42%]\n........................................................................ [ 63%]\n........................................................................ [ 84%]\n....................................................x                    [100%]\n317 passed, 23 skipped, 1 xfailed in 0.22s\n src/click/formatting.py  |  7 ++++++\n tests/test_formatting.py | 61 ++++++++++++++++++++++++++++++++++++++++++++++++\n 2 files changed, 68 insertions(+)\ndiff --git a/src/click/formatting.py b/src/click/formatting.py\nindex d9075ca..2cf4a8b 100644\n--- a/src/click/formatting.py\n+++ b/src/click/formatting.py\n@@ -164,6 +164,13 @@ class HelpFormatter:\n         usage_prefix = f\"{prefix:>{self.current_indent}}{prog} \"\n         text_width = self.width - self.current_indent\n \n+        if not args.strip():\n+            # Nothing to wrap, so write the prefix and program name only. No\n+            # trailing space, and no extra line regardless of width or indent.\n+            self.write(usage_prefix.rstrip())\n+            self.write(\"\\n\")\n+            return\n+\n         if text_width >= (term_len(usage_prefix) + 20):\n             # The arguments will fit to the right of the prefix.\n             indent = \" \" * term_len(usage_prefix)\n\n[exit code 0]"
+  },
+  {
+   "turn": 24,
+   "content": "Let me consider one edge case: `usage_prefix.rstrip()` also strips trailing whitespace from `prog` if the program name itself ends with a space \u2014 unlikely, but stripping only the space we added is safer.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_9ca0cc0cb166aafbdc7bca22",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF'\\nfrom click.formatting import HelpFormatter\\nf = HelpFormatter(width=78); f.write_usage(\\\"Pro gram \\\", \\\"\\\")\\nprint(repr(f.getvalue()))\\nEOF\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "'Usage: Pro gram\\n'\n\n[exit code 0]"
+  },
+  {
+   "turn": 25,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_5aab9bfdbe45ca9a37b02ff8",
+     "type": "function",
+     "function": {
+      "name": "edit_file",
+      "arguments": "{\"path\":\"src/click/formatting.py\",\"old_str\":\"        if not args.strip():\\n            # Nothing to wrap, so write the prefix and program name only. No\\n            # trailing space, and no extra line regardless of width or indent.\\n            self.write(usage_prefix.rstrip())\\n            self.write(\\\"\\\\n\\\")\\n            return\",\"new_str\":\"        if not args.strip():\\n            # Nothing to wrap, so write the prefix and program name only. Drop\\n            # the trailing space that `usage_prefix` reserved for arguments,\\n            # and never emit an extra line regardless of width or indent.\\n            self.write(usage_prefix[:-1] if usage_prefix.endswith(\\\" \\\") else usage_prefix)\\n            self.write(\\\"\\\\n\\\")\\n            return\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "edit_file",
+   "result": "edited src/click/formatting.py"
+  },
+  {
+   "turn": 26,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_17b3bb69419241c22559092b",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF'\\nfrom click.formatting import HelpFormatter\\nfor prog in (\\\"Program\\\", \\\"Pro gram \\\", \\\"x\\\"*60):\\n    for width in (78, 50, 20, 10):\\n        f = HelpFormatter(width=width); f.write_usage(prog, \\\"\\\")\\n        print(width, repr(f.getvalue()))\\nf = HelpFormatter(width=78); f.write_usage(\\\"Program\\\", \\\"\\\", prefix=\\\"Run: \\\")\\nprint(repr(f.getvalue()))\\nEOF\"}"
+     }
+    },
+    {
+     "id": "call_e1fde216e545f4674777750f",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python -m pytest tests/test_formatting.py tests/test_commands.py tests/test_basic.py -q 2>&1 | tail -3\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "78 'Usage: Program\\n'\n50 'Usage: Program\\n'\n20 'Usage: Program\\n'\n10 'Usage: Program\\n'\n78 'Usage: Pro gram \\n'\n50 'Usage: Pro gram \\n'\n20 'Usage: Pro gram \\n'\n10 'Usage: Pro gram \\n'\n78 'Usage: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n'\n50 'Usage: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n'\n20 'Usage: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n'\n10 'Usage: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n'\n'Run: Program\\n'\n\n[exit code 0]"
+  },
+  {
+   "tool": "bash",
+   "result": "........................................................................ [ 69%]\n..............................................................           [100%]\n206 passed in 0.14s\n\n[exit code 0]"
+  },
+  {
+   "turn": 27,
+   "content": "Now let me double check the \"exactly as today\" requirement for non-empty args across a wider range of inputs, by comparing old vs new output for many random cases.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_28a307d3785a64ed0ddf765f",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && cat > /tmp/compare.py <<'EOF'\\nimport random, click\\nfrom click.formatting import HelpFormatter\\nrandom.seed(0)\\ncases = []\\nfor _ in range(2000):\\n    prog = \\\" \\\".join(random.choice([\\\"cli\\\",\\\"a-very-long\\\",\\\"sub\\\",\\\"x\\\"]) for _ in range(random.randint(1,4)))\\n    args = \\\" \\\".join(random.choice([\\\"[OPTIONS]\\\",\\\"FOO\\\",\\\"BAR\\\",\\\"baz-qux\\\",\\\"ARG\\\"]) for _ in range(random.randint(1,6)))\\n    prefix = random.choice([None, \\\"Run: \\\", \\\"\\\\x1b[31mUsage:\\\\x1b[0m \\\"])\\n    width = random.choice([10, 20, 30, 40, 50, 54, 78])\\n    indent = random.choice([0, 0, 2, 4])\\n    f = HelpFormatter(width=width)\\n    f.current_indent = indent\\n    f.write_usage(prog, args, prefix=prefix)\\n    cases.append(repr(f.getvalue()))\\nprint(\\\"\\\\n\\\".join(cases))\\nEOF\\ngit stash -- src/click/formatting.py && PYTHONPATH=src python /tmp/compare.py > /tmp/o.txt; git stash pop && PYTHONPATH=src python /tmp/compare.py > /tmp/n.txt && diff /tmp/o.txt /tmp/n.txt && echo IDENTICAL\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "Saved working directory and index state WIP on main: 2d6a15e initial\nOn branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   src/click/formatting.py\n\tmodified:   tests/test_formatting.py\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\nDropped refs/stash@{0} (9f4bb1533c14056c307640c4f61e04d04846fc2f)\nIDENTICAL\n\n[exit code 0]"
+  },
+  {
+   "turn": 28,
+   "content": "Non-empty args output is byte-identical across 2000 randomized cases. Final checks: formatting/lint of the changed files, and the full test suite for good measure.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_66a77faac246856471a079f0",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python -m pytest tests -q -x 2>&1 | tail -4\"}"
+     }
+    },
+    {
+     "id": "call_c930f7292af434ec24190d60",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && git diff && (command -v ruff >/dev/null && ruff check src/click/formatting.py tests/test_formatting.py && ruff format --check src/click/formatting.py tests/test_formatting.py || echo \\\"no ruff\\\")\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "........................................................................ [ 92%]\n........................................................................ [ 96%]\n....................................................                     [100%]\n1611 passed, 24 skipped, 30000 deselected, 1 xfailed in 1.64s\n\n[exit code 0]"
+  },
+  {
+   "tool": "bash",
+   "result": "diff --git a/src/click/formatting.py b/src/click/formatting.py\nindex d9075ca..f191527 100644\n--- a/src/click/formatting.py\n+++ b/src/click/formatting.py\n@@ -164,6 +164,14 @@ class HelpFormatter:\n         usage_prefix = f\"{prefix:>{self.current_indent}}{prog} \"\n         text_width = self.width - self.current_indent\n \n+        if not args.strip():\n+            # Nothing to wrap, so write the prefix and program name only. Drop\n+            # the trailing space that `usage_prefix` reserved for arguments,\n+            # and never emit an extra line regardless of width or indent.\n+            self.write(usage_prefix[:-1] if usage_prefix.endswith(\" \") else usage_prefix)\n+            self.write(\"\\n\")\n+            return\n+\n         if text_width >= (term_len(usage_prefix) + 20):\n             # The arguments will fit to the right of the prefix.\n             indent = \" \" * term_len(usage_prefix)\ndiff --git a/tests/test_formatting.py b/tests/test_formatting.py\nindex 3e85688..a9eaaa1 100644\n--- a/tests/test_formatting.py\n+++ b/tests/test_formatting.py\n@@ -499,3 +499,64 @@ def test_write_usage_styled_prefix_keeps_options_on_one_line():\n \n     visible = strip_ansi(rendered)\n     assert visible == \"Usage: cli [OPTIONS]\\n\"\n+\n+\n+@pytest.mark.parametrize(\n+    (\"width\", \"current_indent\", \"prefix\", \"expected\"),\n+    [\n+        pytest.param(78, 0, None, \"Usage: Program\\n\", id=\"default\"),\n+        pytest.param(78, 0, \"Run: \", \"Run: Program\\n\", id=\"custom-prefix\"),\n+        pytest.param(78, 4, None, \"Usage: Program\\n\", id=\"indented\"),\n+        pytest.param(20, 0, None, \"Usage: Program\\n\", id=\"narrow-width\"),\n+        pytest.param(5, 0, None, \"Usage: Program\\n\", id=\"very-narrow-width\"),\n+        pytest.param(\n+            30,\n+            0,\n+            \"\\x1b[31mUsage:\\x1b[0m \",\n+            \"\\x1b[31mUsage:\\x1b[0m Program\\n\",\n+            id=\"styled-prefix\",\n+        ),\n+    ],\n+)\n+def test_write_usage_empty_args_single_line(width, current_indent, prefix, expected):\n+    \"\"\"With no arguments to show, ``write_usage`` writes exactly one line: the\n+    prefix and program name, with no trailing space and no extra line even\n+    when the prefix does not fit alongside arguments at the given width.\n+    \"\"\"\n+    formatter = click.HelpFormatter(width=width)\n+    formatter.current_indent = current_indent\n+    formatter.write_usage(\"Program\", \"\", prefix=prefix)\n+\n+    assert formatter.getvalue() == expected\n+\n+\n+def test_write_usage_empty_args_blank_whitespace():\n+    \"\"\"Whitespace-only ``args`` behaves like empty ``args``.\"\"\"\n+    formatter = click.HelpFormatter(width=78)\n+    formatter.write_usage(\"Program\", \"   \")\n+    assert formatter.getvalue() == \"Usage: Program\\n\"\n+\n+\n+def test_write_usage_empty_args_does_not_leave_trailing_space():\n+    formatter = click.HelpFormatter(width=78)\n+    formatter.write_usage(\"Program\")\n+    lines = formatter.getvalue().splitlines()\n+    assert lines == [\"Usage: Program\"]\n+    assert not lines[0].endswith(\" \")\n+\n+\n+def test_command_without_usage_pieces(runner):\n+    \"\"\"A command with ``options_metavar=\"\"`` and nothing else to show renders a\n+    single usage line at both wide and narrow terminal widths.\n+    \"\"\"\n+\n+    @click.command(options_metavar=\"\")\n+    @click.option(\"--hidden\", is_flag=True, hidden=True)\n+    def cli(hidden):\n+        \"\"\"A command.\"\"\"\n+\n+    for width in (80, 10):\n+        result = runner.invoke(cli, [\"--help\"], terminal_width=width)\n+        assert not result.exception\n+        usage_line = result.output.splitlines()[0]\n+        assert usage_line == \"Usage: cli\"\nno ruff\n\n[exit code 0]"
+  },
+  {
+   "turn": 29,
+   "content": "Let me make the comment less implementation-detail-ish and check line lengths against the project's style (88 chars).",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_71ab58e0f40aecb584bcba89",
+     "type": "function",
+     "function": {
+      "name": "edit_file",
+      "arguments": "{\"path\":\"src/click/formatting.py\",\"old_str\":\"        if not args.strip():\\n            # Nothing to wrap, so write the prefix and program name only. Drop\\n            # the trailing space that `usage_prefix` reserved for arguments,\\n            # and never emit an extra line regardless of width or indent.\\n            self.write(usage_prefix[:-1] if usage_prefix.endswith(\\\" \\\") else usage_prefix)\\n            self.write(\\\"\\\\n\\\")\\n            return\",\"new_str\":\"        if not args.strip():\\n            # Nothing to wrap, so write the prefix and program name only, with\\n            # no trailing space and no extra line regardless of width or indent.\\n            self.write(usage_prefix[:-1] if usage_prefix.endswith(\\\" \\\") else usage_prefix)\\n            self.write(\\\"\\\\n\\\")\\n            return\"}"
+     }
+    },
+    {
+     "id": "call_5b1b3d847e70b9db97f08371",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && awk 'length>88{print FILENAME\\\":\\\"NR\\\": \\\"length}' src/click/formatting.py tests/test_formatting.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "edit_file",
+   "result": "edited src/click/formatting.py"
+  },
+  {
+   "tool": "bash",
+   "result": "src/click/formatting.py:170: 89\n\n[exit code 0]"
+  },
+  {
+   "turn": 30,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_80e55b194120be03b90a679f",
+     "type": "function",
+     "function": {
+      "name": "edit_file",
+      "arguments": "{\"path\":\"src/click/formatting.py\",\"old_str\":\"            self.write(usage_prefix[:-1] if usage_prefix.endswith(\\\" \\\") else usage_prefix)\\n            self.write(\\\"\\\\n\\\")\\n            return\",\"new_str\":\"            if usage_prefix.endswith(\\\" \\\"):\\n                usage_prefix = usage_prefix[:-1]\\n            self.write(usage_prefix)\\n            self.write(\\\"\\\\n\\\")\\n            return\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "edit_file",
+   "result": "edited src/click/formatting.py"
+  },
+  {
+   "turn": 31,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_b624570ad100102de2fd4008",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && awk 'length>88{print FILENAME\\\":\\\"NR\\\": \\\"length}' src/click/formatting.py tests/test_formatting.py; PYTHONPATH=src python -m pytest tests/test_formatting.py tests/test_commands.py tests/test_basic.py tests/test_utils.py -q 2>&1 | tail -3; git diff src/click/formatting.py\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "........................................................................ [ 81%]\n.................................................................        [100%]\n353 passed in 0.26s\ndiff --git a/src/click/formatting.py b/src/click/formatting.py\nindex d9075ca..762059e 100644\n--- a/src/click/formatting.py\n+++ b/src/click/formatting.py\n@@ -164,6 +164,15 @@ class HelpFormatter:\n         usage_prefix = f\"{prefix:>{self.current_indent}}{prog} \"\n         text_width = self.width - self.current_indent\n \n+        if not args.strip():\n+            # Nothing to wrap, so write the prefix and program name only, with\n+            # no trailing space and no extra line regardless of width or indent.\n+            if usage_prefix.endswith(\" \"):\n+                usage_prefix = usage_prefix[:-1]\n+            self.write(usage_prefix)\n+            self.write(\"\\n\")\n+            return\n+\n         if text_width >= (term_len(usage_prefix) + 20):\n             # The arguments will fit to the right of the prefix.\n             indent = \" \" * term_len(usage_prefix)\n\n[exit code 0]"
+  },
+  {
+   "turn": 32,
+   "content": "Everything passes. Let me re-run the randomized non-empty comparison against the final version and the whole suite once more.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_3463745b922689741df78868",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python /tmp/compare.py > /tmp/n2.txt && diff /tmp/o.txt /tmp/n2.txt && echo IDENTICAL; PYTHONPATH=src python -m pytest tests -q 2>&1 | tail -3\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "........................................................................ [ 96%]\n....................................................                     [100%]\n1611 passed, 24 skipped, 30000 deselected, 1 xfailed in 1.62s\n\n[stderr]\npython: can't open file '/tmp/compare.py': [Errno 2] No such file or directory\n\n[exit code 0]"
+  },
+  {
+   "turn": 33,
+   "content": "The `/tmp/compare.py` script got cleaned up between calls (temp dir). Let me recreate it inline and verify once more.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_384c34ca087be8060f5e4442",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && PYTHONPATH=src python - <<'EOF' > /tmp/n3.txt\\nimport random, click\\nfrom click.formatting import HelpFormatter\\nrandom.seed(0)\\nfor _ in range(2000):\\n    prog = \\\" \\\".join(random.choice([\\\"cli\\\",\\\"a-very-long\\\",\\\"sub\\\",\\\"x\\\"]) for _ in range(random.randint(1,4)))\\n    args = \\\" \\\".join(random.choice([\\\"[OPTIONS]\\\",\\\"FOO\\\",\\\"BAR\\\",\\\"baz-qux\\\",\\\"ARG\\\"]) for _ in range(random.randint(1,6)))\\n    prefix = random.choice([None, \\\"Run: \\\", \\\"\\\\x1b[31mUsage:\\\\x1b[0m \\\"])\\n    width = random.choice([10, 20, 30, 40, 50, 54, 78])\\n    indent = random.choice([0, 0, 2, 4])\\n    f = HelpFormatter(width=width)\\n    f.current_indent = indent\\n    f.write_usage(prog, args, prefix=prefix)\\n    print(repr(f.getvalue()))\\nEOF\\ngit stash -- src/click/formatting.py >/dev/null && PYTHONPATH=src python - <<'EOF' > /tmp/o3.txt\\nimport random, click\\nfrom click.formatting import HelpFormatter\\nrandom.seed(0)\\nfor _ in range(2000):\\n    prog = \\\" \\\".join(random.choice([\\\"cli\\\",\\\"a-very-long\\\",\\\"sub\\\",\\\"x\\\"]) for _ in range(random.randint(1,4)))\\n    args = \\\" \\\".join(random.choice([\\\"[OPTIONS]\\\",\\\"FOO\\\",\\\"BAR\\\",\\\"baz-qux\\\",\\\"ARG\\\"]) for _ in range(random.randint(1,6)))\\n    prefix = random.choice([None, \\\"Run: \\\", \\\"\\\\x1b[31mUsage:\\\\x1b[0m \\\"])\\n    width = random.choice([10, 20, 30, 40, 50, 54, 78])\\n    indent = random.choice([0, 0, 2, 4])\\n    f = HelpFormatter(width=width)\\n    f.current_indent = indent\\n    f.write_usage(prog, args, prefix=prefix)\\n    print(repr(f.getvalue()))\\nEOF\\ngit stash pop >/dev/null && diff /tmp/o3.txt /tmp/n3.txt && echo IDENTICAL\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": "IDENTICAL\n\n[exit code 0]"
+  },
+  {
+   "turn": 34,
+   "content": null,
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_8c01d03c84ee5f29d92ad99b",
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "arguments": "{\"command\":\"cd /work && git status --short && PYTHONPATH=src python -m pytest tests/test_formatting.py -q 2>&1 | tail -2\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "bash",
+   "result": " M src/click/formatting.py\n M tests/test_formatting.py\n....................................                                     [100%]\n36 passed in 0.03s\n\n[exit code 0]"
+  },
+  {
+   "turn": 35,
+   "content": "The fix is in place and verified.",
+   "reasoning": null,
+   "tool_calls": [
+    {
+     "id": "call_d01d93104408f15d3dc8927f",
+     "type": "function",
+     "function": {
+      "name": "finish",
+      "arguments": "{\"status\":\"done\",\"summary\":\"Fixed `HelpFormatter.write_usage` for empty `args`.\\n\\nRoot cause: `write_usage` always built `usage_prefix` ending in a trailing space reserved for arguments, then chose a branch by comparing `text_width >= term_len(usage_prefix) + 20`. With empty `args` that check fails, so it took the \\\"prefix too long\\\" branch: wrote the prefix (including the trailing space), a newline, then `wrap_text(\\\"\\\")` which returns `\\\"\\\"`, then another newline. Result: `\\\"\\\\n\\\"` at wide widths and `\\\"Usage: Program \\\\n\\\\n\\\"` at narrow widths (the stray second line), and `\\\"\\\\n\\\"` when `prefix=\\\"Run: \\\"`.\\n\\nChange (src/click/formatting.py): added an early branch before the width decision: if `not args.strip()`, write the prefix+program name with the trailing space dropped and a single `\\\"\\\\n\\\"`, then return. This makes the output independent of width and `current_indent` and emits nothing after the single line. Non-empty `args` paths are untouched.\\n\\nTests added (tests/test_formatting.py): parametrized `write_usage(\\\"Program\\\", \\\"\\\")` over default/custom/styled prefixes, indented formatter, and narrow/very-narrow widths; a whitespace-only `args` case; a no-trailing-space check; and an end-to-end runner test for a command with `options_metavar=\\\"\\\"` at widths 80 and 10. All 9 new tests fail on the pre-fix code and pass after.\\n\\nVerification: relevant files (`test_formatting.py`, `test_commands.py`, `test_basic.py`, `test_utils.py`) pass; whole suite: 1611 passed, 24 skipped, 1 xfailed. Also compared 2000 randomized non-empty-args cases (varying prog, args, prefixes incl. ANSI-styled, widths, indents) between old and new code \u2014 output byte-identical.\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls"
+  },
+  {
+   "tool": "finish",
+   "result": "ok"
+  }
+ ]
+}

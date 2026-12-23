@@ -1477,6 +1477,24 @@ def main():
           (("run-iq4r/rad-iq4r-v4h8-tp1-ad.json",), "Radiance, IQ4R-V4 + int8 head, R9700, adaptive", "radiance"),
           (("run-iq4r/rad-iq4r-v4-tp2-vr-ad.json",), "Radiance, IQ4R-V4, both cards, adaptive", "radiance"),
           (("run-iq4r/rad-iq4r-v4h8-tp2-vr-ad.json",), "Radiance, IQ4R-V4 + int8 head, both cards, adaptive", "radiance")]),
+        ("benchmarks/deepseek-v41-1214", "deepseek-v41-1214", "deepseek-v41-1214.md",
+         "DeepSeek V4.1 Flash 1214 (1.83 bpw): splitting the experts between the cards",
+         "Radiance fork bf947001, both cards, ~98 GiB of experts in RAM, fp8 KV, DSpark drafter, thinking off. The split is "
+         "experts on the RX 9070 XT / R9700. One run each, so 1-3 tok/s is noise. DDR5-5600 unless the label says 4800; the "
+         "5600 setting later proved unstable.",
+         [(("run-split/s96.json",), "96 / 288", "radiance"),
+          (("run-split/s128.json",), "128 / 256", "radiance"),
+          (("run-split/s160.json",), "160 / 224", "radiance"),
+          (("run-split/s160-p100.json",), "160 / 224, 98 GiB pool", "radiance"),
+          (("run-split/s176.json",), "176 / 208", "radiance"),
+          (("run-split/s192.json",), "192 / 192", "radiance"),
+          (("run-basics/s144-256k.json",), "144 / 240, 256K window", "radiance"),
+          (("run-resume-4800/s144-256k-4800.json",), "144 / 240, 256K window, DDR5-4800", "radiance")]),
+        ("benchmarks/deepseek-v41-1214", "deepseek-v41-1214", "deepseek-v41-1214.md",
+         "DeepSeek V4.1 Flash 1214 (1.83 bpw): long prompts",
+         "The 144 / 240 split with a 256K window. Each point is one wikitext prompt with five facts planted at 5-95% depth; "
+         "recall was 5/5 at every point.",
+         [(("run-basics/s144-256k-needle.json",), "144 / 240, 256K window", "radiance")]),
         ("benchmarks/cascade3-radiance", "cascade-3", "cascade3-radiance.md",
          "Nemotron Cascade 3 on Radiance (a plugin port) against llama.cpp (2026-12-20)",
          "No Radiance release serves Cascade 3 (a plain MoE, 1,856-wide experts); the nemotronh plugin was extended on a "
