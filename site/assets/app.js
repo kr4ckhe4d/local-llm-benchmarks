@@ -167,7 +167,7 @@
     const M = {};
     const get = m => M[m] ??= { model: m, family: family(m), code: [], tput: null, kld: {}, cdn: null, tools: null, fit: null };
     for (const r of D.m.code) if (r.folder !== 'raw') get(r.model).code.push(r);
-    for (const r of D.m.throughput) if (r.folder !== 'raw') { const m = get(r.model); if (!m.tput || r.file === 'throughput.txt') m.tput = r; }
+    for (const r of D.m.throughput) if (r.folder !== 'raw') { const m = get(r.model); if (!m.tput || (r.file === 'throughput.txt' && !m.tput.served)) m.tput = r; }
     for (const r of D.m.kld) if (r.folder !== 'raw') get(r.model).kld[r.ref] = r;
     for (const r of D.m.cdn) get(r.model).cdn = r;
     for (const r of D.m.tools) get(r.model).tools = r;
@@ -301,7 +301,7 @@
 
       <div class="section-h"><h2>The numbers</h2><a href="/models">All models →</a></div>
       <div class="grid2">
-        <div class="card"><h3>Generation speed</h3><p class="sub">700-token code prompt, temperature 0, mean of 3 runs (tok/s). Single-card probe unless the file says otherwise.</p><div class="legend"><span><i style="background:var(--s1)"></i>llama.cpp, 700-token probe</span><span><i style="background:var(--s2)"></i>Strata engine, its own 6-prompt sweep</span></div><div id="c-tg"></div><div class="foot">Faded: partial CPU offload. Hover for setup and MTP draft acceptance; click for the model.</div></div>
+        <div class="card"><h3>Generation speed</h3><p class="sub">700-token code prompt, temperature 0, mean of 3 runs (tok/s). Single-card probe unless the file says otherwise; the Radiance runs are the router's, on both cards.</p><div class="legend"><span><i style="background:var(--s1)"></i>llama.cpp, 700-token probe</span><span><i style="background:var(--s3)"></i>Radiance, 700-token probe</span><span><i style="background:var(--s2)"></i>Strata engine, its own 6-prompt sweep</span></div><div id="c-tg"></div><div class="foot">Faded: partial CPU offload. Hover for setup and MTP draft acceptance; click for the model.</div></div>
         <div class="card"><h3>Code quality, baseline run</h3><p class="sub">Checks passed out of 50: the model reimplements 7 stdlib functions, scored by differential execution.</p><div id="c-cq"></div><div class="foot">Faded bars ran on the prompts before the ${CORRECTED} fix and can be up to 2 checks low.</div></div>
         <div class="card"><h3>Quantization fidelity: Qwen3.8-27B</h3><p class="sub">Mean KL divergence against the BF16 reference on wiki.test (log scale, lower is better).</p><div id="c-kld"></div><div class="foot"><a href="/kld">KLD tables and the Q8_0-reference runs →</a></div></div>
         <div class="card"><h3>Sampling is noise: Qwen3.8-27B Q8_0</h3><p class="sub">Code-quality score per run at each sampler setting (dots), mean (tick). Temp 0 repeats exactly.</p><div id="c-sweep"></div><div class="foot"><a href="/code">Every run, every task →</a></div></div>
@@ -315,10 +315,11 @@
       ${footer()}</div>`;
 
     // charts
-    const tput = [...D.m.throughput].filter(r => r.folder !== 'raw' && (r.file === 'throughput.txt' || r.engine)).sort((a, b) => b.tg - a.tg);
+    const servedNow = new Set(D.m.throughput.filter(r => r.served).map(r => r.model));
+    const tput = [...D.m.throughput].filter(r => r.folder !== 'raw' && (r.file === 'throughput.txt' || r.engine) && (r.served || !servedNow.has(r.model))).sort((a, b) => b.tg - a.tg);
     hbar($('#c-tg'), tput.map(r => ({
-      label: shortModel(r.model), value: r.tg, href: '/model/' + r.model, dim: !!r.note, cls: r.engine ? 'alt' : '',
-      tip: tipRows(r.model, [['engine', r.engine ? 'Strata' : 'llama.cpp'], ['probe', r.probe], ['note', r.note], ['generation', fmt(r.tg, 1) + ' tok/s'], ['prefill', r.pp ? fmt(r.pp, 0) + ' tok/s' : null], ['MTP draft accept', r.draft ? r.draft + '%' : null], ['VRAM', r.vram ? fmtInt(r.vram) + ' MiB' : null], ['ctx', r.ctx], ['flags', r.flags], ['build', r.build], ['date', r.date.slice(0, 10)]]),
+      label: shortModel(r.label || r.model), value: r.tg, href: '/model/' + r.model, dim: !!r.note, cls: r.engine === 'radiance' ? COLCLS[2] : r.engine ? 'alt' : '',
+      tip: tipRows(r.label || r.model, [['engine', r.engine === 'radiance' ? 'Radiance' : r.engine ? 'Strata' : 'llama.cpp'], ['probe', r.probe], ['note', r.note], ['generation', fmt(r.tg, 1) + ' tok/s'], ['prefill', r.pp ? fmt(r.pp, 0) + ' tok/s' : null], ['MTP draft accept', r.draft ? r.draft + '%' : null], ['VRAM', r.vram ? fmtInt(r.vram) + ' MiB' : null], ['ctx', r.ctx], ['flags', r.flags], ['build', r.build], ['date', r.date.slice(0, 10)]]),
     })), { title: 'generation tok/s', dec: 1 });
     const base = M.filter(m => m.base).map(m => m.base).sort((a, b) => b.pass - a.pass);
     hbar($('#c-cq'), base.map(r => ({
@@ -486,11 +487,12 @@
     const eng = (D.m.engines || []).filter(x => x.model === name && x.arms.length);
     const mk = (D.m.moek || []).find(x => x.model === name);
     const pt = (D.m.prefixtier || []).filter(x => x.model === name);
+    const rp = (D.m.replay || []).filter(x => x.model === name);
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><div class="eyebrow"><a href="/models">Models</a> / ${esc(m.family)}</div><h1 style="word-break:break-word">${esc(name)}</h1>
       <p>${t?.gguf || b?.gguf ? `<span class="mono">${esc(t?.gguf || b?.gguf)}</span>` : ''}${t?.flags ? ` · flags <code>${esc(t.flags)}</code>` : ''}${t?.ctx ? ` · ctx ${esc(t.ctx)}` : ''}</p></div>
       <div class="tiles">
-        <div class="tile"><div class="v">${t ? fmt(t.tg, 1) : '—'}<small>tok/s</small></div><div class="k">Generation</div><div class="s">${t?.engine ? 'Strata, production config' : t?.draft ? `${/dflash|dspine/i.test(t.gguf || "") ? "draft" : "MTP"} accept ${t.draft}%` : t ? 'mean of ' + t.tg_runs.length + ' runs' : 'not probed'}</div></div>
+        <div class="tile"><div class="v">${t ? fmt(t.tg, 1) : '—'}<small>tok/s</small></div><div class="k">Generation</div><div class="s">${t?.engine === 'strata' ? 'Strata, production config' : t?.draft ? `${/dflash|dspine/i.test(t.gguf || "") ? "draft" : "MTP"} accept ${t.draft}%` : t ? 'mean of ' + t.tg_runs.length + ' runs' : 'not probed'}</div></div>
         <div class="tile"><div class="v">${t?.pp ? fmt(t.pp, 0) : '—'}<small>tok/s</small></div><div class="k">Prefill</div><div class="s">${t?.vram ? fmtInt(t.vram) + ' MiB VRAM' : ''}</div></div>
         <div class="tile"><div class="v">${k ? k.kld.toFixed(4) : '—'}</div><div class="k">Mean KLD</div><div class="s">${k ? `vs ${k.ref.toUpperCase()} · top-1 same ${k.same_top}%` : 'not measured'}</div></div>
         <div class="tile"><div class="v">${b ? b.pass : '—'}<small>/ 50</small></div><div class="k">Code quality (baseline)</div><div class="s">${b ? (cqCorrected(b) ? 'corrected prompts' : 'old prompts') : ''}${m.best && m.best !== b ? ` · best ${m.best.pass}` : ''}${m.seeds ? ` · ${m.seeds.n} seeds ${fmt(m.seeds.mean, 1)} ± ${fmt(m.seeds.sd, 1)}` : ''}</div></div>
@@ -500,6 +502,7 @@
       ${name.endsWith('-strata') ? `<div class="note">Runs on the Strata engine, not llama.cpp. ${t?.probe ? esc(t.probe) + '. ' : ''}<a href="/strata">Strata tuning, card split and expert-mode results →</a></div>` : ''}
       ${spec ? `<div class="card"><h3>Speculative decoding: drafter comparison</h3><p class="sub">Generation tok/s on the same target, 700 tokens, temp 0, thinking off; hover for draft acceptance and tokens per step. <a href="${fileHref(spec.path)}">${esc(spec.path)}</a></p><div class="legend">${SPEC_TASKS.map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-spec"></div></div>` : ''}
       ${eng.length ? eng.map((e, j) => `<div class="card"><h3>${esc(e.title)}</h3><p class="sub">${esc(e.note)} Write-up: <a href="/doc/${esc(e.doc)}">${esc(e.doc)}</a> · <a href="/files/${esc(e.run)}/">${esc(e.run)}/</a></p><div class="legend">${e.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${esc(a.label)}</span>`).join('')}</div><div id="c-eng-tg-${j}"></div><div id="c-eng-pp-${j}"></div></div>`).join('') : ''}
+      ${rp.map((r, j) => `<div class="card"><h3>${esc(r.title)}</h3><p class="sub">Saved agent-eval conversations sent again: the 8 hardest tasks, three turns each, up to 400 tokens a reply, thinking on. Each bar adds one change to the one above, except the last, another file; replies are sampled, so a single pass is good to about ±3%. Hover for the time a step takes, tokens a step and passes. Write-up: <a href="/doc/${esc(r.doc)}">${esc(r.doc)}</a> · <a href="/files/${esc(r.dir)}/">${esc(r.dir)}/</a></p><div id="c-rp-${j}"></div></div>`).join('')}
       ${pt.map((p, j) => `<div class="card"><h3>${esc(p.label)}: a conversation coming back from RAM (2026-12-18)</h3><p class="sub">Time to first token, thinking off, through the router. A is a ~${Math.round(p.arms[0].size / 1000)}K-token prompt; then other prompts of the same size push it out of the VRAM KV cache; A' is A again with a new question (a conversation picked up again), A'' once more right after. Without a host tier (prefix-cache-mib 0, the setting while the PC had 30 GiB of RAM) A' is prefilled again; with 16 GiB of pinned RAM it is restored. Write-up: <a href="/doc/${esc(p.doc)}">${esc(p.doc)}</a> · <a href="/files/${esc(p.dir)}/">${esc(p.dir)}/</a></p><div class="legend">${p.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${a.mib ? 'prefix tier ' + a.mib / 1024 + ' GiB' : 'no prefix tier'}</span>`).join('')}</div><div id="c-pt-${j}"></div></div>`).join('')}
       ${mk ? `<div class="card"><h3>Active experts k and Eq. 4 (2026-12-13)</h3><p class="sub">Stock is 8 of 256 experts per token. Eq. 4 (arXiv:2612.13386) keeps the trained top-8 router mass as the denominator. Accuracy: AIME 2025, HMMT Feb 2025 and MATH-500 level 5 (194 problems), thinking on, seeds 1 and 2 pooled, on an MI325X. KLD and speed: wikitext-2 and llama-batched-bench on the local cards. Write-up: <a href="/doc/${esc(mk.doc)}">${esc(mk.doc)}</a> · <a href="/files/${esc(mk.dir)}/">${esc(mk.dir)}/</a></p>
         <div class="grid2"><div><div class="legend">${['all', 'AIME 2025', 'HMMT 2025', 'MATH L5'].map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-mk-acc"></div></div>
@@ -535,6 +538,9 @@
       const pp = e.arms[0].prefill.map((d, k) => grp(`prefill ${kib(d.tokens)}`, a => a.prefill[k] && { v: a.prefill[k].tps, n: a.prefill[k].tokens }));
       hbar($(`#c-eng-pp-${j}`), pp.flat(), { title: 'prefill tok/s', dec: 0, rowH: 18, labW: 170 });
     });
+    rp.forEach((r, j) => hbar($(`#c-rp-${j}`), r.rows.map(x => ({ label: x.label, value: x.tps, dim: !x.best, href: fileHref(x.path),
+      tip: tipRows(x.label, [['writing', fmt(x.tps, 1) + ' tok/s'], ['one step', fmt(x.ms, 1) + ' ms'], ['tokens a step', fmt(x.per, 2)], ['first token, follow-up turn', fmt(x.warm, 2) + ' s'],
+        ['reading an uncached conversation', fmtInt(x.cold) + ' tok/s'], ['passes / tokens', `${x.passes} / ${fmtInt(x.tokens)}`]]) })), { title: 'tok/s', dec: 0, rowH: 24, labW: 290 }));
     pt.forEach((p, j) => {
       const names = p.arms[0].steps.map(x => x.name).filter(n => n === 'A' || n.startsWith("A'"));
       const lab = { "A": 'A, first time', "A'": "A', after the others", "A''": "A'', right after" };
@@ -1132,6 +1138,8 @@
     // sit next to the same models on the same 8 tasks, never next to the 63-run scores
     const isThink = a => /-think$/.test(a.label);
     const THINK = [['qwen4-35B-A3B-iq6r-think', 'qwen4-35B-A3B-q6', 'Qwen4-35B-A3B'],
+      ['mistral5-nano-iq8r-think', null, 'Mistral 5 Nano'],
+      ['mistral5-nano-iq8r-g128-think', null, 'Mistral 5 Nano, faster setup'],
       ['deepseek-v41-1214-rad-think', 'deepseek-v41-1214-rad', 'DeepSeek 1214'],
       ['cascade3-30B-A3B-iq6r-think', null, 'Cascade 3']]
       .map(([on, off, name]) => ({ name, on: ALL.find(a => a.label === on), off: ALL.find(a => a.label === off) })).filter(m => m.on);
@@ -1175,7 +1183,7 @@
       ${THINK.length ? `<div class="section-h"><h2>Thinking on: the eight hardest tasks</h2></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">The scores above are with thinking off. These are the 8 tasks that DeepSeek or Qwen4 failed at least once that way, run three times each with thinking on (each model's default effort). They cannot be compared with the 63-run scores.</p>
       <div class="grid2">
-        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off (Cascade 3 was not run that way).</p><div id="g-think"></div></div>
+        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off (Mistral 5 Nano and Cascade 3 were not run that way).</p><div id="g-think"></div></div>
         <div class="card"><h3>Time per run, thinking on</h3><p class="sub">Average minutes from the bug report to the last turn, tool calls included.</p><div id="g-thinkt"></div></div>
       </div>
       <div class="tbl heat"><table><thead><tr><th>task</th>${THINK.map(m => `<th class="n">${esc(m.name)}, on</th>${m.off ? `<th class="n">off</th>` : ''}`).join('')}</tr></thead><tbody>
@@ -1207,7 +1215,7 @@
       ...(a.repeats < 3 ? full.map(f => [`${name(f)}, same runs`, `${same(a, f)} / ${a.runs}`]) : []), ['preset', a.preset], ['llama.cpp', a.build], ['file', a.path]]);
     hbar($('#g-pass'), L.map(a => ({ label: name(a), value: pct(a), dim: a.repeats < 3, text: `${fmt(pct(a), 0)}%  (${a.pass}/${a.runs}${a.repeats < 3 ? ', partial' : ''})`, href: fileHref(a.summary), tip: tipFor(a) })), { labW: 240, rowH: 26, max: 100, step: 25, dec: 0 });
     if (THINK.length) {
-      const row = (m, a, on) => { const [k, n] = sub8(a); return { label: `${m.name}, thinking ${on ? 'on' : 'off'}`, value: 100 * k / n, dim: !on, text: `${k}/${n}`, href: fileHref(a.summary),
+      const row = (m, a, on) => { const [k, n] = sub8(a); return { label: on ? m.name : `${m.name}, thinking off`, value: 100 * k / n, dim: !on, text: `${k}/${n}`, href: fileHref(a.summary),
         tip: tipRows(`${m.name}, thinking ${on ? 'on' : 'off'}`, [['runs pass, these 8 tasks', `${k} / ${n}`], ...(on ? [['false claims', String(a.fc)], ['turn limit', String(a.limit)], ['turns / run', fmt(a.turns, 1)],
           ['wall / run', a.wall + ' s'], ['completion tokens / run', fmtInt(a.tokens)]] : []), ['preset', a.preset], ['file', a.path]]) }; };
       hbar($('#g-think'), THINK.flatMap(m => [row(m, m.on, true), ...(m.off ? [row(m, m.off, false)] : [])]), { labW: 240, rowH: 26, max: 100, dec: 0 });

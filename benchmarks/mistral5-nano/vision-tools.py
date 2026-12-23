@@ -2,8 +2,8 @@
 """Vision and native tool calls through the router for one model (Mistral 5 Nano, 2026-12-19).
 vision: benchmarks/vision-probe.png (code PROBE-770487, three coloured shapes, an arithmetic line).
 tools: a single call, two calls in one turn, then the tool result answered in text."""
-import base64, json, sys, time, urllib.request
-HOST, MODEL = "http://127.0.0.1:8090", sys.argv[1] if len(sys.argv) > 1 else "mistral5-nano-q8-128k"
+import base64, json, os, sys, time, urllib.request
+HOST, MODEL = os.environ.get("HOST", "http://127.0.0.1:8090"), sys.argv[1] if len(sys.argv) > 1 else "mistral5-nano-q8-128k"
 def chat(body):
     body = {"model": MODEL, "max_tokens": 12288, "temperature": 0.0, "reasoning_effort": "low", **body}
     req = urllib.request.Request(HOST + "/v1/chat/completions", data=json.dumps(body).encode(),

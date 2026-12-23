@@ -12,7 +12,8 @@ Results and discussion: [`agent-eval.md`](../../agent-eval.md).
    history, so `git log` cannot reveal the fix), and mounted at `/work`.
 2. The model gets an issue-style prompt and five native tools: `bash`, `read_file`,
    `write_file`, `edit_file`, `finish(status, summary)`. Turn limit 40 (50 for real repos),
-   `max_tokens` 12288 per turn, thinking off unless `--think`.
+   `max_tokens` 12288 per turn, thinking off unless `--think`; `--effort LEVEL`
+   names a `reasoning_effort` (Mistral 5 Nano's preset gives `low` unless asked).
 3. Every shell command runs under `bwrap`: `/usr` and `/etc` read-only, no network, no
    `/home`, fresh `/tmp`, only `/work` writable, 120 s per command. The PC's own Python packages
    (`/usr/lib/python3*/site-packages`) are hidden: one of them already holds a task's fix.

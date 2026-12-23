@@ -904,7 +904,7 @@ def _model_card(m, measurements):
     """Headline numbers for a model page, picked the way app.js models() picks them."""
     tput = None
     for r in measurements["throughput"]:
-        if r["model"] == m and r.get("folder") != "raw" and (tput is None or r["file"] == "throughput.txt"):
+        if r["model"] == m and r.get("folder") != "raw" and (tput is None or r["file"] == "throughput.txt") and not (tput or {}).get("served"):
             tput = r
     base = next((r for r in measurements["code"] if r["path"] == f"benchmarks/{m}/code-quality.txt"), None)
     kld = {r["ref"]: r for r in measurements["kld"] if r["model"] == m and r.get("folder") != "raw"}
@@ -926,7 +926,7 @@ def _model_card(m, measurements):
     if tools:
         desc.append("tool calling " + ("clean" if tools.get("ok") else "broken"))
     title = f"{m} benchmark" + (f": {', '.join(stats[:2])}" if stats else "")
-    d = (f"{m} measured with llama.cpp on an RX 9070 XT + Radeon AI PRO R9700"
+    d = (f"{m} measured with {'Radiance' if (tput or {}).get('engine') == 'radiance' else 'llama.cpp'} on an RX 9070 XT + Radeon AI PRO R9700"
          + (": " + ", ".join(desc) + "." if desc else ": throughput, VRAM fit and quality probes."))
     return title, d, stats
 
@@ -1197,6 +1197,18 @@ def main():
             r = parse_fit(text)
             if r["max_ctx"]:
                 measurements["fit"].append({**common, **r})
+
+    # what the router serves now, for a model whose folder also holds runs of older setups (Mistral 5 Nano: its llama.cpp preset,
+    # a batch-size test, Radiance before 2026-12-24): the headline number, and the only one on the front page's chart
+    served = {"mistral5-nano": "benchmarks/mistral5-nano/radiance/router-20261224/throughput.txt"}
+    for r in measurements["throughput"]:
+        if r["path"] == served.get(r["model"]):
+            r.update(served=True, engine="radiance")
+        # the router's other Radiance presets, same probe (radiance-256k.md); that folder's Mistral 5 Nano run is of its old setup
+        m = re.match(r"benchmarks/radiance-256k/run-20261219-1817/throughput-(.+)-radiance-(.+)-256k[.]txt$", r["path"])
+        if m and m[1] != "mistral5-nano":
+            r.update(engine="radiance", label=f"{m[1].replace('-abliterated', '')}-{m[2]}")
+    measurements["throughput"].sort(key=lambda r: not r.get("served"))   # first, so the pickers below keep it
 
     # speculative-decoding drafter sweeps: one JSON line per (config, task, run)
     measurements["spec"] = []
@@ -1496,6 +1508,15 @@ def main():
          "The 144 / 240 split with a 256K window. Each point is one wikitext prompt with five facts planted at 5-95% depth; "
          "recall was 5/5 at every point.",
          [(("run-basics/s144-256k-needle.json",), "144 / 240, 256K window", "radiance")]),
+        ("benchmarks/mistral5-nano/radiance/run-20261223-speed", "mistral5-nano", "mistral5-nano-radiance.md",
+         "Mistral 5 Nano on Radiance: the setup of 2026-12-19 against the faster one, on the router since 2026-12-24",
+         "Stock Radiance 2.13.0 with coupled drafting against the fork build served from 2026-12-19 to 24: on the same file, on Mistral's release "
+         "converted again with no layer left at 16-bit (the new setup), and on danielcherubini's 3-bit build, whose answers sit 4 times further from "
+         "the reference. Both cards, 256K window, greedy, prompts of 2K to 180K tokens; one run each.",
+         [(("bench-now.json",), "old setup, 8-bit", "radiance"),
+          (("bench-fast.json",), "new settings, same file", "radiance"),
+          (("bench-v2-q2.json",), "new setup: file converted again", "radiance"),
+          (("bench-fast3bit.json",), "new settings, 3-bit build", "radiance")]),
         ("benchmarks/cascade3-radiance", "cascade-3", "cascade3-radiance.md",
          "Nemotron Cascade 3 on Radiance (a plugin port) against llama.cpp (2026-12-20)",
          "No Radiance release serves Cascade 3 (a plain MoE, 1,856-wide experts); the nemotronh plugin was extended on a "
@@ -1559,6 +1580,28 @@ def main():
         else:
             measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "title": title,
                                             "note": note, "arms": arms})
+
+    # Mistral 5 Nano on its own saved coding conversations, sent again (benchmarks/mistral5-nano/radiance/replay-bench.py): one JSON
+    # per setup and saved run (NAME, NAME-2, NAME-3), pooled over the passes there are; steps = tokens not accepted from a draft
+    measurements["replay"] = []
+    RP = "benchmarks/mistral5-nano/radiance/run-20261223-speed"
+    RP_ROWS = [("now", "setup of 2026-12-19", 0), ("stock-pcb", "stock Radiance 2.13.0", 0), ("coupled2", "+ coupled drafts", 0),
+               ("adapt3", "+ up to 3 drafts a step", 0), ("fast", "+ copied drafts, own word list", 0),
+               ("v2-q2", "+ file converted again: on the router", 1), ("fast3bit", "new settings, 3-bit build", 0)]
+    rows = []
+    for name, label, best in RP_ROWS:
+        fs = [f for f in (f"{RP}/{name}{x}.json" for x in ("", "-2", "-3")) if f in fileset]
+        js = [json.loads((ROOT / f).read_text()) for f in fs]
+        if js:
+            gen, sec = sum(j["gen"] for j in js), sum(j["decode_s"] for j in js)
+            steps = gen - sum(v for j in js for k, v in j["counters"].items() if k.startswith("radiance:draft_accepted_total"))
+            rows.append({"label": label, "best": best, "path": fs[0], "passes": len(js), "tokens": gen, "tps": round(gen / sec, 1),
+                         "ms": round(1000 * sec / steps, 1), "per": round(gen / steps, 2),
+                         "warm": round(sum(j["warm_ttft"] for j in js) / len(js), 2),
+                         "cold": round(sum(j["cold_prefill_tok_s"] for j in js) / len(js))})
+    if len(rows) == len(RP_ROWS):
+        measurements["replay"].append({"model": "mistral5-nano", "doc": doc_slug("mistral5-nano-radiance.md"), "dir": RP,
+                                       "title": "Mistral 5 Nano: writing speed on real coding turns, change by change (2026-12-23)", "rows": rows})
 
     # Radiance's pinned prefix tier (benchmarks/radiance-prefix/prefix.py, radiance-128gb-ram.md): time to first token
     # of a ~60-100K conversation sent, pushed out of VRAM by others, then sent back; one JSON per preset and tier size

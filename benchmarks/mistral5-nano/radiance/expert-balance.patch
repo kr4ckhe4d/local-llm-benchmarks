@@ -1,0 +1,341 @@
+diff --git a/arch/common/rad_block_moe_q.h b/arch/common/rad_block_moe_q.h
+index cb136f82..f73382d7 100644
+--- a/arch/common/rad_block_moe_q.h
++++ b/arch/common/rad_block_moe_q.h
+@@ -154,6 +154,10 @@ struct MoeQ {
+          * expert_base + e and checkpoint expert expert_ids[e]. Null: expert_base + e for both. It
+          * names the weights only; the scatter, offsets and counts stay in router labels. */
+         const int32_t* expert_ids = nullptr;
++        /* The whole layer's order behind `expert_ids`, [n_expert_all] router label -> checkpoint
++         * expert, for an architecture whose sigmoid router this block declares: the projection and
++         * the corrections are read in it, so label j scores exactly expert router_order[j]. */
++        const int32_t* router_order = nullptr;
+         int64_t top_k        = 0;
+         int64_t n_ff_exp     = 0;   /* one expert's intermediate width, per rank */
+         /* This rank's slice of each routed expert when the width does not halve into whole fp8
+@@ -1470,6 +1474,11 @@ inline int MoeQ::declare(RadBuilder* b, Names& nm, const Geom& geom, int l,
+             for (const rad_weight rw_ : { glm_router.projection, glm_router.correction,
+                                           glm_router.correction_vl_w })
+                 if (rw_) RAD_ARCH_TRY(rad_weight_row_order(b, rw_, label_ids.data(), c.n_expert_all));
++        } else if (c.router_order) {
++            if (!c.expert_ids || c.n_group > 1) return RAD_E_INVAL;
++            for (const rad_weight rw_ : { glm_router.projection, glm_router.correction,
++                                          glm_router.correction_vl_w })
++                if (rw_) RAD_ARCH_TRY(rad_weight_row_order(b, rw_, c.router_order, c.n_expert_all));
+         }
+         op_router = glm_router.op_project;
+         op_topk = glm_router.op_select;
+diff --git a/arch/mistrallarge5/mistrallarge5.cpp b/arch/mistrallarge5/mistrallarge5.cpp
+index 1db155a0..2bfea801 100644
+--- a/arch/mistrallarge5/mistrallarge5.cpp
++++ b/arch/mistrallarge5/mistrallarge5.cpp
+@@ -456,6 +456,13 @@ struct Model {
+     NemoChonkMoe::Wire   moe_wire{};
+     NemoChonkFfnShape    moe_shape{};
+     std::map<int64_t, ExpertWire> moe_exp_wires; /* keyed by local expert width (exact stride) */
++    /* expert-balance: rank 0's aimed share of the routed selections (0: off), how many of its
++     * experts are dealt from the busy end, and each layer's label order (balance_order). */
++    double  balance = 0.0;
++    int64_t balance_busy = 0;
++    int     balanced = 0;
++    double  balance_load = 0.0;
++    std::vector<std::vector<int32_t>> ep_order;
+     /* An int8 trunk (i8 codes, a scale per 128 or IQ8R's 256 of K), from the first dense FFN's w2;
+      * a bf16 trunk sets Geom::w_bf16 instead. */
+     bool    trunk_i8 = false;
+@@ -589,6 +596,60 @@ static int declare_dflash2(RadBuilder* b, const RadModelMeta* meta, const RadBui
+ static std::unique_ptr<Model> models[MAX_SLOTS];
+ static thread_local std::unique_ptr<Model> probe_model;
+ 
++/* Which experts each of two ranks serves (expert-balance, with --expert-profile).
++ *
++ * Every routed layer ends in an all-reduce, so a step waits for the rank with more of the layer's
++ * selections. With whole experts dealt by number and an uneven --expert-split (cards of different
++ * capacity), the bigger card's rank gets the larger part of the work too: 352 of 512 experts is
++ * 69% of it. How many experts a rank holds and how much work they bring are different things: the
++ * busiest 64 of a layer's 512 take over half the selections. So the experts are ranked by the
++ * profile and dealt, busiest first, to the rank furthest below its aimed share: rank 0 takes
++ * `busy` experts that bring `aim` of the selections, and fills up its `n0` with the layer's
++ * coldest, which it leaves in host memory. `busy` is what its card can keep resident.
++ *
++ * Experts are labels: label j is the model's expert order[j], rank 0 serves labels [0, n0) and the
++ * router is read in label order, so the routing is the model's (ties of two scores aside). */
++static int balance_order(RadBuilder* b, int layer, int64_t n, int64_t n0, double aim, int64_t busy,
++                         std::vector<int32_t>* order, double* load0) {
++    order->clear();
++    if (n0 < 1 || n0 >= n || !(aim > 0.0 && aim < 1.0)) return RAD_E_INVAL;
++    std::vector<float> share((size_t)n);
++    const int st = rad_expert_profile(b, layer, share.data(), n);
++    if (st == RAD_E_NOTFOUND) return RAD_OK;   /* not in the profile: the checkpoint's numbering */
++    if (st < 0) return st;
++    double all = 0.0;
++    for (const float v : share) all += v;
++    if (!(all > 0.0)) return RAD_OK;
++    std::vector<int32_t> hot((size_t)n);
++    for (int64_t e = 0; e < n; ++e) hot[(size_t)e] = (int32_t)e;
++    std::stable_sort(hot.begin(), hot.end(), [&](int32_t x, int32_t y) {
++        return share[(size_t)x] > share[(size_t)y];
++    });
++    if (busy < 1 || busy > n0) busy = n0;
++    const int64_t body = n - (n0 - busy);      /* past it: rank 0's cold fill */
++    std::vector<int32_t> r0, r1;
++    double s0 = 0.0, s1 = 0.0;
++    for (int64_t i = body; i < n; ++i) s0 += share[(size_t)hot[(size_t)i]];
++    for (int64_t i = 0; i < body; ++i) {
++        const int32_t e = hot[(size_t)i];
++        const bool room0 = (int64_t)r0.size() < busy, room1 = (int64_t)r1.size() < n - n0;
++        const double need0 = aim * all - s0, need1 = (1.0 - aim) * all - s1;
++        if (room0 && (!room1 || need0 * (1.0 - aim) >= need1 * aim)) {
++            r0.push_back(e);
++            s0 += share[(size_t)e];
++        } else {
++            r1.push_back(e);
++            s1 += share[(size_t)e];
++        }
++    }
++    r0.insert(r0.end(), hot.begin() + (long)body, hot.end());
++    if ((int64_t)r0.size() != n0 || (int64_t)r1.size() != n - n0) return RAD_E_INVAL;
++    *order = r0;
++    order->insert(order->end(), r1.begin(), r1.end());
++    if (load0) *load0 = s0 / all;
++    return RAD_OK;
++}
++
+ /* The trunk's format, read off the first dense FFN's w2 (its probe makes the name map, so the
+  * block's declare does not probe it again): plain bf16 (the release as stored) or int8 (the IQ8R
+  * recipe). Anything else is refused: the release's MXFP8 pairs are not served (), and block fp8 has no recipe here. */
+@@ -685,6 +746,19 @@ static int probe_trunk(RadBuilder* b, Model& m, const RadModelMeta* meta, const
+             lc.calib_dir = m.calib_out_dir;
+             lc.calib_tokens = m.calib_tokens;
+         }
++        if (m.balance > 0.0 && world == 2 && !lc.width_split && !lc.calib && j >= 0 &&
++            (size_t)j < m.ep_order.size()) {
++            std::vector<int32_t>& o = m.ep_order[(size_t)j];
++            const int64_t n0 = ctx->rank == 0 ? lc.n_expert : lc.expert_base;
++            double load0 = 0.0;
++            RAD_ARCH_TRY(balance_order(b, j, ls.experts, n0, m.balance, m.balance_busy, &o,
++                                       &load0));
++            if (!o.empty()) {
++                lc.order = o.data();
++                ++m.balanced;
++                m.balance_load += load0;
++            }
++        }
+         RAD_ARCH_TRY(NemoChonkMoe::probe(b, lnm, m.g, j, ls, lc, pre, &out_ms));
+         has_out = true;
+         if (first) {
+@@ -1128,7 +1202,25 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+ 
+     m.layers.resize(s.blocks.size());
+     for (size_t k = 0; k < s.blocks.size(); ++k) m.layers[k].bl = s.blocks[k];
++    m.balance = rad_param_getf(meta->options, meta->n_options, "expert-balance", 0.0);
++    m.balance_busy = rad_param_geti(meta->options, meta->n_options, "expert-balance-busy", 0);
++    if (!(m.balance >= 0.0 && m.balance < 1.0) || m.balance_busy < 0) {
++        fprintf(stderr, "radiance: mistrallarge5: expert-balance is rank 0's share of the routed "
++                        "selections, from 0 (off) to below 1, and expert-balance-busy a count\n");
++        return RAD_E_INVAL;
++    }
++    if (m.balance > 0.0) m.ep_order.resize((size_t)s.n_sub + 1);
+     RAD_ARCH_TRY(probe_trunk(b, m, meta, ctx, world));
++    if (m.balance > 0.0 && ctx->rank == 0 && !ctx->shape_probe) {
++        if (m.balanced)
++            rad_note(b, "expert-balance: %d routed layers share their experts out by use: rank 0 "
++                        "serves %.1f%% of the profile's selections with %lld experts a layer",
++                     m.balanced, 100.0 * m.balance_load / m.balanced,
++                     (long long)m.moe_cfg.n_expert);
++        else
++            rad_note(b, "expert-balance: nothing to balance (it needs two ranks, whole experts a "
++                        "rank and --expert-profile with this model's decode counts)");
++    }
+     /* A container converted before the head was declared (or with --max-spec 0) has none of its
+      * tensors. Only a serve reads a container (rad-convert reads the checkpoint, which has them),
+      * so this is a speculative serve: refused by name rather than left to the missing weight.
+@@ -1143,7 +1235,9 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+             return RAD_E_UNSUPPORTED;
+         }
+         const int ml = (int)s.n_sub;
++        const int32_t* const mtp_order = m.mtp_moe_cfg.order;   /* probe_trunk's, for its probe */
+         m.mtp_moe_cfg = m.moe_cfg;
++        m.mtp_moe_cfg.order = mtp_order;
+         m.mtp_moe_cfg.combine = true;
+         m.mtp_moe_cfg.own_reduce = true;
+         char mtp_lat_out[64], mtp_sh_dn[64];
+@@ -1564,10 +1658,16 @@ static const RadOptionSpec kOptions[] = {
+     { "expert-split", RAD_OPT_ENUM, "experts", kExpertSplit, 2,
+       "TP expert sharding: experts keeps whole experts per rank (default, best prefill), "
+       "width slices every expert across ranks (faster Flash decode)" },
++    { "expert-balance", RAD_OPT_FLOAT, "0", nullptr, 0,
++      "two ranks with whole experts and --expert-profile: share the experts out by use, so that "
++      "rank 0 serves about this share of the selections (0.5 is an even load); 0 deals by number" },
++    { "expert-balance-busy", RAD_OPT_INT, "0", nullptr, 0,
++      "expert-balance: how many of rank 0's experts a layer come from the busy end (what its card "
++      "keeps in VRAM); the rest are the layer's coldest. 0: all of them" },
+ };
+-extern "C" int rad_plugin_option_count(void) { return 4; }
++extern "C" int rad_plugin_option_count(void) { return 6; }
+ extern "C" const RadOptionSpec* rad_plugin_option_at(int i) {
+-    return i >= 0 && i < 4 ? &kOptions[i] : nullptr;
++    return i >= 0 && i < 6 ? &kOptions[i] : nullptr;
+ }
+ /* Every per-instance state above is indexed by slot (rad_build_slot / rad_slot). */
+ RAD_ARCH_MULTI_INSTANCE()
+diff --git a/arch/mistrallarge5/rad_block_latent_moe.h b/arch/mistrallarge5/rad_block_latent_moe.h
+index f94cccd5..0b2d2412 100644
+--- a/arch/mistrallarge5/rad_block_latent_moe.h
++++ b/arch/mistrallarge5/rad_block_latent_moe.h
+@@ -301,6 +301,11 @@ struct NemoChonkMoe {
+     struct Config {
+         /* This rank's whole experts [expert_base, expert_base + n_expert) of the model's. 0: all. */
+         int64_t n_expert = 0, expert_base = 0;
++        /* This layer's experts in router-label order, [experts] label -> the model's expert
++         * (expert-balance). The rank serves labels [expert_base, expert_base + n_expert); the
++         * router's rows and biases are read in the same order, so every token still gets exactly
++         * the experts it would have had. Null: the checkpoint's numbering. */
++        const int32_t* order = nullptr;
+         /* Tokens per routed pass (MoeQ::Config::rows); 0 is the whole step. */
+         int64_t rows = 0;
+         /* Add the shared expert into `out` (bf16). Off: `out` is the routed update and `sout` the
+@@ -467,7 +472,7 @@ struct NemoChonkMoe {
+                     (long long)(c.expert_base + ne));
+             return RAD_E_INVAL;
+         }
+-        if (c.width_split && (ne != s.experts || c.expert_base != 0))
++        if (c.width_split && (ne != s.experts || c.expert_base != 0 || c.order))
+             return RAD_E_INVAL;
+         return RAD_OK;
+     }
+@@ -508,6 +513,8 @@ struct NemoChonkMoe {
+         mc.n_expert = local_experts(s, c);
+         mc.n_expert_all = s.experts;
+         mc.expert_base = c.expert_base;
++        mc.expert_ids = c.order ? c.order + c.expert_base : nullptr;
++        mc.router_order = c.order;
+         mc.top_k = s.top_k;
+         mc.n_ff_exp = local_expert_ff(g, s, c);
+         mc.ff_lo[0] = c.ff_lo[0];
+diff --git a/tests/mistrallarge5_test.cpp b/tests/mistrallarge5_test.cpp
+index 72df6a72..aab4f393 100644
+--- a/tests/mistrallarge5_test.cpp
++++ b/tests/mistrallarge5_test.cpp
+@@ -13,6 +13,7 @@
+ #include "plugin_loader.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <set>
+ 
+ /* ==================================================================== the plugin under test */
+@@ -347,6 +348,113 @@ TEST(mistrallarge5_expert_split_splits_experts_and_rejects_invalid_lists) {
+     }
+ }
+ 
++/* expert-balance: the experts of a layer in the profile are dealt by use. Both ranks declare the
++ * same label order, the router's rows and biases are read in it, and rank r's local expert i is
++ * the model's order[base + i], so every selection reaches the expert it was scored for. A layer the
++ * profile leaves out keeps the checkpoint's numbering, and without the option nothing changes. */
++TEST(mistrallarge5_expert_balance_deals_by_use_and_relabels_the_router) {
++    Chonk f;
++    /* Few hot, many cold, in an order that is not the index's; layer 9 is the MTP head's. */
++    std::map<int, std::vector<float>> prof;
++    std::map<int, std::vector<int>> place;           /* model expert -> its place by use, 0 busiest */
++    for (int l : { 3, 9 }) {
++        prof[l].resize(512);
++        place[l].resize(512);
++        for (int p = 0; p < 512; ++p) {
++            const size_t e = (size_t)((p * 167 + l * 31) % 512);
++            prof[l][e] = std::pow(0.96f, (float)p);
++            place[l][e] = p;
++        }
++    }
++    const int64_t n0 = 160, busy = 60;
++    const int64_t base[2] = { 0, n0 }, cnt[2] = { n0, 512 - n0 };
++    RadParam opts[2] = { RAD_F64("expert-balance", 0.5), RAD_INT("expert-balance-busy", busy) };
++    RadModelMeta meta = *f.meta();
++    std::vector<RadParam> all(meta.options, meta.options + meta.n_options);
++    all.insert(all.end(), opts, opts + 2);
++    meta.options = all.data();
++    meta.n_options = (int32_t)all.size();
++    std::map<int, std::vector<int32_t>> order0;     /* rank 0's router row order a layer */
++    std::map<int, std::set<int>> seen;               /* the experts named a layer, both ranks */
++    for (int rank = 0; rank < 2; ++rank) {
++        RadBuilder b;
++        native_encs(b);
++        b.expert_profile = prof;
++        RadBuildCtx ctx = build_ctx(rank, 2);
++        ctx.expert_split = "160,352";
++        ctx.max_spec = 3;
++        REQUIRE_EQ(mistrallarge5::declare(&b, &meta, &ctx), RAD_OK);
++        std::map<int, std::vector<int32_t>> router, bias;
++        std::map<int, std::vector<int>> names;      /* layer -> [local expert] model expert */
++        for (const RecWeight& w : b.weights) {
++            const char* s = w.name.c_str();
++            if (!std::strncmp(s, "mtp.", 4)) s += 4;
++            int l = -1;
++            long long e = -1;
++            char tail[64] = {};
++            if (std::sscanf(s, "blk.%d.ffn_gate_up_exps.%lld.%63s", &l, &e, tail) == 3) {
++                if (std::strcmp(tail, "weight")) continue;
++                std::vector<int>& v = names[l];
++                const int local = w.d.group.expert;
++                if ((int)v.size() <= local) v.resize((size_t)local + 1, -1);
++                v[(size_t)local] = (int)e;
++            } else if (std::sscanf(s, "blk.%d.glm_router.%63s", &l, tail) == 2) {
++                if (!std::strcmp(tail, "weight")) router[l] = w.row_order;
++                else if (!std::strcmp(tail, "correction")) bias[l] = w.row_order;
++            }
++        }
++        for (int l : { 3, 5, 9 }) {
++            const std::vector<int>& n = names[l];
++            REQUIRE_EQ((int64_t)n.size(), cnt[rank]);
++            seen[l].insert(n.begin(), n.end());
++            REQUIRE(router.count(l) && bias.count(l));
++            if (l == 5) {
++                CHECK(router[l].empty() && bias[l].empty());
++                for (size_t i = 0; i < n.size(); ++i) CHECK_EQ(n[i], (int)(base[rank] + (int64_t)i));
++                continue;
++            }
++            REQUIRE_EQ(router[l].size(), (size_t)512);
++            CHECK(router[l] == bias[l]);
++            if (rank == 0) order0[l] = router[l];
++            else CHECK(router[l] == order0[l]);
++            for (size_t i = 0; i < n.size(); ++i)
++                CHECK_EQ(n[i], router[l][(size_t)base[rank] + i]);
++            const std::vector<float>& v = prof[l];
++            double sum = 0.0, mine = 0.0;
++            for (const float x : v) sum += x;
++            for (const int e : n) mine += v[(size_t)e];
++            CHECK(std::fabs(mine / sum - 0.5) < 0.02);
++            if (rank == 0)                           /* `busy` busy ones, then the coldest 100 */
++                for (size_t i = 0; i < n.size(); ++i)
++                    CHECK_EQ(place[l][(size_t)n[i]] >= 412, (int64_t)i >= busy);
++        }
++        CHECK(order0[3] != order0[9]);
++        /* The renamed expert reads its own tensors. */
++        const std::string e0 = std::to_string(names[3][0]);
++        const RecMap* mp = find_map(b, "blk.3.ffn_gate_up_exps." + e0 + ".weight");
++        REQUIRE(mp != nullptr);
++        CHECK_EQ(join(mp->src), "layers.3.experts." + e0 + ".w1.weight");
++    }
++    for (int l : { 3, 5, 9 }) CHECK_EQ(seen[l].size(), (size_t)512);
++
++    /* Off, the profile alone changes nothing, and neither does the option without a profile. */
++    for (int rank = 0; rank < 2; ++rank) {
++        uint64_t h[3] = {};
++        for (int i = 0; i < 3; ++i) {
++            RadBuilder b;
++            native_encs(b);
++            if (i == 1) b.expert_profile = prof;
++            RadBuildCtx ctx = build_ctx(rank, 2);
++            ctx.expert_split = "160,352";
++            REQUIRE_EQ(mistrallarge5::declare(&b, i == 2 ? &meta : f.meta(), &ctx), RAD_OK);
++            h[i] = graph_hash(b);
++            for (const RecWeight& w : b.weights) CHECK(w.row_order.empty());
++        }
++        CHECK_EQ(h[0], h[1]);
++        CHECK_EQ(h[0], h[2]);
++    }
++}
++
+ /* The checkpoint side of the name map follows skeleton.md §7: the mixer's ports under its own
+  * index, a dense FFN's under the `-` index, every MoE tensor of a shortcut block under the MIXER's
+  * index and nothing under the `E` index; the top-level embedding, readout, norm and untied head. */

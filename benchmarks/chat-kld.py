@@ -36,7 +36,8 @@ PORT (another engine with llama-server's /completion, e.g. Radiance); with --ref
 tokens from the reference instead of /apply-template + /tokenize. FORCE_TEMP sets the forcing requests'
 temperature (default -1, llama-server's raw softmax; Radiance wants 0 and reports the raw distribution's logprobs
 either way). BIN, MODELS, FLAGS and LOGDIR override the llama-server binary, model directory, flags and log
-directory (e.g. upstream llama-server on a rented GPU).
+directory (e.g. upstream llama-server on a rented GPU). PARALLEL (default 1): prompts scored at once on an external
+server; the batching adds rounding noise of the size of a second run's, so do not mix it into a close comparison.
 """
 import json, math, os, subprocess, sys, time, urllib.request
 
@@ -44,6 +45,7 @@ BIN = os.environ.get("BIN", "/home/nipuna/llama.cpp/build/bin/llama-server")
 MODELS = os.environ.get("MODELS", "/home/nipuna/llama.cpp/models")
 PORT = int(os.environ.get("PORT", 8099))
 K = int(os.environ.get("K", 100))
+PARALLEL = int(os.environ.get("PARALLEL", "1"))
 EXTERNAL = False
 TEMPLATE_KWARGS = os.environ.get("TEMPLATE_KWARGS", '{"enable_thinking": false}')  # Inkling: {"reasoning_effort": 0}
 N_ANSWER = int(os.environ.get("N_ANSWER", 160))
@@ -143,7 +145,15 @@ def run(label, model, out, ref=None):
         refd = json.load(open(ref)) if ref else None
         if EXTERNAL and not refd:
             sys.exit("an external server is scored against a reference: give --ref")
-        for n, text in enumerate(PROMPTS):
+        if EXTERNAL and PARALLEL > 1:  # several prompts at once; each position's request is the same as one at a time
+            from concurrent.futures import ThreadPoolExecutor
+            def one(n):
+                r = refd["items"][n]
+                return {"prompt": PROMPTS[n], "prompt_tokens": r["prompt_tokens"], "answer": r["answer"], "top": force(r["prompt_tokens"], r["answer"])}
+            t0 = time.time()
+            with ThreadPoolExecutor(PARALLEL) as pool: items = list(pool.map(one, range(len(PROMPTS))))
+            print(f"  {len(items)} prompts, {PARALLEL} at once, forced in {time.time()-t0:.0f}s", flush=True)
+        for n, text in enumerate(PROMPTS if not items else []):
             ptoks = refd["items"][n]["prompt_tokens"] if EXTERNAL else prompt_tokens(text)
             if refd:
                 assert refd["items"][n]["prompt_tokens"] == ptoks, f"prompt {n} tokenises differently"

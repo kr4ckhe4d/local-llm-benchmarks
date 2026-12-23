@@ -246,6 +246,7 @@ BUDGET = None  # run --budget N: thinking tokens per turn, sent as thinking_budg
 # the model card's (YASAKANI serves Qwen4 greedy unless asked); unset, the server's own defaults apply, as before.
 SAMPLING = {}
 MAX_TOKENS = 12288  # run --max-tokens: reply limit per turn, thinking included
+EFFORT = None  # run --effort LEVEL: sent as reasoning_effort (a server may default to less than the model does)
 
 
 def chat(host, model, messages, think, timeout=1800):
@@ -253,6 +254,8 @@ def chat(host, model, messages, think, timeout=1800):
             "chat_template_kwargs": {"enable_thinking": think}}
     if BUDGET is not None:
         body["thinking_budget_tokens"] = BUDGET
+    if EFFORT:
+        body["reasoning_effort"] = EFFORT
     body.update(SAMPLING)
     if model:
         body["model"] = model
@@ -353,8 +356,9 @@ def server_info(host):
 
 
 def cmd_run(a):
-    global BUDGET, SYSTEM_EXTRA, SAMPLING, MAX_TOKENS
+    global BUDGET, SYSTEM_EXTRA, SAMPLING, MAX_TOKENS, EFFORT
     MAX_TOKENS = a.max_tokens
+    EFFORT = a.effort
     BUDGET = a.budget
     SAMPLING = {k: v for k, v in (("temperature", a.temperature), ("top_p", a.top_p), ("top_k", a.top_k)) if v is not None}
     SYSTEM_EXTRA = a.system_extra
@@ -386,6 +390,7 @@ def cmd_run(a):
             f"# host  : {a.host} {info.get('build') or ''}".rstrip(),
             f"# date  : {datetime.now().isoformat(timespec='seconds')}",
             f"# repeats: {a.repeats}", f"# max_tokens: {a.max_tokens} per turn"] + ([f"# budget : {a.budget} thinking tokens per turn"] if a.budget is not None else []) \
+        + ([f"# effort : {a.effort} (reasoning_effort, sent with every request)"] if a.effort else []) \
         + ([f"# system+: {a.system_extra}"] if a.system_extra else []) \
         + ([f"# sampling: {json.dumps(SAMPLING)} (sent with every request)"] if SAMPLING else [])
     write_summary(a.label, out, rows, tasks, head)
@@ -451,6 +456,7 @@ def main():
     r.add_argument("--budget", type=int, help="thinking tokens per turn (thinking_budget_tokens); "
                    "for Inkling, whose 'off' still thinks: the router otherwise caps it at 1024")
     r.add_argument("--max-tokens", type=int, default=12288, help="reply limit per turn, thinking included")
+    r.add_argument("--effort", help="reasoning_effort sent with every request (default: the server's)")
     r.add_argument("--tasks", nargs="*")
     r.add_argument("--temperature", type=float, help="sent with every request (default: the server's)")
     r.add_argument("--top-p", type=float, help="sent with every request (default: the server's)")

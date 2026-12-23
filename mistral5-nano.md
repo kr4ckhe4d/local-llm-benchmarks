@@ -3,7 +3,7 @@
 Mistral released Mistral 5 Nano as an open-weight preview on 2026-12-17: `mistralai/NemoChonk-Nano-95B-A7B-Preview`,
 pretrained with NVIDIA through the Nemotron Coalition. This page covers getting it onto the router, and its speed,
 long-context recall, vision and tool calls. It does not cover answer quality: no KLD (there is no BF16 GGUF to compare
-against here) and no coding or agent evals.
+against here) and no coding or agent evals (the Radiance build's are in [mistral5-nano-radiance.md](mistral5-nano-radiance.md#coding-at-effort-high-2026-12-23)).
 
 **Summary.** The unsloth UD-Q8_K_XL build (54 GiB) runs on both cards with ~11-13 layers of experts in RAM. Through
 the router it decodes **31.5 tok/s** (30.0 at 32K deep) and prefills **~690 tok/s**. Needle recall is 5/5 at 8K, 66K and
@@ -26,9 +26,9 @@ not pay off. For scale, the 6B-active Qwen3.8-Flash-Next on Strata (IQ3_XXS) dec
 llama.cpp support: upstream `80ca635e1` (`#35028`, 2026-12-17) and the built-in MTP head `3ea58b123` (`#35052`,
 2026-12-18). Still open upstream: tensor-parallel support (`#35165`) and a replay fix for the GDP layers' recurrent state
 (`#35025`). The fork's router branch was rebased onto `e922afc6e` for this (see the 2026-12-19 entry in
-[qwen4-llama-decode.md](qwen4-llama-decode.md)). Strata does not support the model. Stock Radiance does not either, but
-an unmerged port does, and with an uneven expert split across the two cards it runs ~4x faster than llama.cpp here:
-see [mistral5-nano-radiance.md](mistral5-nano-radiance.md).
+[qwen4-llama-decode.md](qwen4-llama-decode.md)). Strata does not support the model. Radiance has since
+2.11.0 (2026-12-19): with an uneven expert split across the two cards it runs ~4x faster than llama.cpp here, and ~6x faster with the
+settings and the re-converted file of 2026-12-23: see [mistral5-nano-radiance.md](mistral5-nano-radiance.md).
 
 ## Files
 
