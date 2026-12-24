@@ -1,8 +1,8 @@
 #!/bin/bash
 # The Qwen4 preset through the router itself (:8090) instead of a server of its own: the same tests as check-hooks.sh and qwen4-sweep.py.
-# Usage: router-check.sh [OUTDIR]. Needs the router up; the first request loads the model. The idle unload is tested apart, with
+# Usage: [MODEL=preset] router-check.sh [OUTDIR]. Needs the router up; the first request loads the model. The idle unload is tested apart, with
 # ../mistral5-nano/radiance/router-idle.sh PRESET, because that one restarts the router.
-set -u; D=$(cd "$(dirname "$0")" && pwd); B=$D/..; H=http://127.0.0.1:8090; M=qwen4-35B-A3B-radiance-iq6r-256k; o=${1:-$D/router-20261224}; mkdir -p "$o"
+set -u; D=$(cd "$(dirname "$0")" && pwd); B=$D/..; H=http://127.0.0.1:8090; M=${MODEL:-qwen4-35B-A3B-radiance-iq6r-256k}; o=${1:-$D/router-20261224}; mkdir -p "$o"
 say() { echo "== $(date +%H:%M:%S) $*"; }
 R="python3 $B/mistral5-nano/radiance/replay-bench.py --host $H --model $M"
 say "coding turns, Mistral 5 Nano's saved sessions";   $R --rep 1 --json "$o/replay.json" | tee "$o/replay.txt"
@@ -15,5 +15,5 @@ say "standard speed test";                             python3 "$B/radiance-q6/e
 say "image and tool calls";                            HOST=$H python3 "$B/mistral5-nano/vision-tools.py" $M | tee "$o/vision-tools.txt"
 say "thinking levels";                                 HOST=$H MODEL=$M python3 "$B/mistral5-nano/radiance/effort.py" - none low medium high xhigh | tee "$o/effort.txt"
 say "thinking, OpenAI and Anthropic requests";         python3 "$B/thinking-check.py" --url $H --model $M | tee "$o/thinking-check.txt"
-say "five facts in 240K tokens";                       python3 "$B/radiance-long/needle.py" --host $H --model $M --sizes 245000 --json "$o/needle.json" | tee "$o/needle.txt"
+say "five facts in 240K tokens";                       python3 "$B/radiance-long/needle.py" --host $H --model $M --sizes 245000 --recall-tokens 1500 --json "$o/needle.json" | tee "$o/needle.txt"
 say done

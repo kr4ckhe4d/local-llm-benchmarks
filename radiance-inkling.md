@@ -13,6 +13,9 @@ does not load in any Radiance release. Built from the pull request it was made w
 prefill as the IQ4R. A file converted here for the current release ([below](#a-near-int8-file-for-the-current-release)), int8
 attention with 6-bit experts and DFlash2, gets close to both: KLD 0.0027 at 164 tok/s on one card and 230 on both.
 
+**Since 2026-12-25** the router serves that 6-bit file with Radiance 2.13.0 and coupled drafts, on both cards: 205 tok/s on coding turns instead of 161, and a follow-up starts in 0.26 s instead of 0.50
+([below](#faster-205-toks-on-coding-turns-up-from-161-2026-12-25)).
+
 **Download:** the 6-bit file (int8 attention, 6-bit experts, DFlash2, vision; 20.55 GiB) is on Hugging Face as
 [kr4ckhe4d/inkling-2-mini-i8-u6e-dflash2-radiance](https://huggingface.co/kr4ckhe4d/inkling-2-mini-i8-u6e-dflash2-radiance), with its recipe
 and a config to run it (uploaded 2026-12-13; all the quants built here are on the [landing page](https://huggingface.co/spaces/kr4ckhe4d/research)).
@@ -171,6 +174,107 @@ Later that day the preset moved to both cards (`tp: 2`, `tp-wire: exact`): 230.9
 163.7 on the R9700 alone. The KV cache then holds 1.7 full 128K sessions instead of 2.5, since the 16 GB card sets
 each card's share.
 
+## Faster: 205 tok/s on coding turns, up from 161 (2026-12-25)
+
+[Mistral 5 Nano](mistral5-nano-radiance.md), [Muse Glimmer](glimmer-uncensored-radiance.md) and [Qwen4](radiance-qwen4.md#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24) all got
+quicker on Radiance 2.13.0, so the user asked to try it on the models still served by 2.9.0: this one, [huihui's uncensored build](huihui-radiance.md) of it and
+[Gemma 4 12B](radiance-gemma4-12b.md#faster-194-toks-on-coding-turns-up-from-159-2026-12-25). The model files stay as they are. What changes is the engine and how it drafts, which needed a small change to Radiance.
+
+**On the router since 2026-12-25**, both under their old names ([inkling2-mini-u6e.yaml](radiance/inkling2-mini-u6e.yaml), [huihui-inkling2-mini-u6e.yaml](radiance/huihui-inkling2-mini-u6e.yaml)). The setups
+before them are kept as [ink-now.yaml](benchmarks/radiance-213/ink-now.yaml) and [hink-now.yaml](benchmarks/radiance-213/hink-now.yaml).
+
+| | setup of 2026-12-12 | **new setup** | huihui's, 2026-12-12 | **huihui's, new** |
+|---|---:|---:|---:|---:|
+| Writing, coding turns | 161 tok/s | **205 tok/s** | 160 tok/s | **203 tok/s** |
+| ... gain (95% interval) | | +27% (21 to 33) | | +27% (20 to 34) |
+| Tokens a step (accepted drafts included) | 2.63 | 3.43 | 2.61 | 3.38 |
+| One step | 16.3 ms | 16.8 ms | 16.3 ms | 16.7 ms |
+| First token of a follow-up turn, average | 0.50 s | **0.26 s** | 0.50 s | **0.26 s** |
+| First token of a new conversation (~21K tokens) | 2.61 s | 2.46 s | 2.61 s | 2.46 s |
+| ... of a long one (~78K tokens) | 11.7 s | 11.8 s | 11.7 s | 11.6 s |
+| KLD against its own BF16 (lower is closer) | 0.0027 | 0.0030 | 0.0027 | 0.0029 |
+| Standard test, greedy, short prompts | 226 tok/s | 239 tok/s | 218 tok/s | 244 tok/s |
+| ... at 31K / 116K tokens | 153 / 111 | 146 / 103 | 140 / 101 | 145 / 101 |
+| Reading a 31K / 116K-token prompt | 7.9K / 6.2K tok/s | 8.2K / 5.9K | 7.9K / 6.2K | 8.2K / 5.9K |
+| Four requests at once, total | 418 tok/s | 470 tok/s | 404 tok/s | 393 tok/s |
+| Loading | 6 s | 6 s | 5 s | 6 s |
+| Locked RAM | 28.9 GiB | 29.9 GiB | 28.9 GiB | 29.9 GiB |
+
+VRAM is the same, 14.5 GiB on the R9700 and 15.2 on the RX 9070 XT.
+
+How it was measured: the waits, the writing and the steps come from [replay-bench.py](benchmarks/mistral5-nano/radiance/replay-bench.py), which sends saved agent-eval conversations again, 192 replies
+a setup: Mistral 5 Nano's on the 8 hardest coding tasks in three passes, Qwen4's own, and Cascade 3's long ones (32K to 133K tokens), with thinking at effort `high` and the preset's own sampling. The
+standard test is [engine-bench.py](benchmarks/radiance-q6/engine-bench.py), one run each, so differences of 5 to 10% in it are mostly noise. Everything on both cards with the 256K window, without
+the router, in [benchmarks/radiance-213/](benchmarks/radiance-213/) ([summary.py](benchmarks/radiance-213/summary.py) prints these numbers).
+
+### Where it comes from
+
+The stock Inkling on the same 96 coding turns (six replies of up to 800 tokens in each of 16 conversations), one change after the other, good to about ±4% in tok/s:
+
+| Change | Writing, tok/s | tokens a step | one step | follow-up's first token |
+|---|---:|---:|---:|---:|
+| the setup of 2026-12-12: Radiance 2.9.0 | 155 | 2.47 | 16.0 ms | 0.48 s |
+| Radiance 2.13.0, same settings | 173 | 2.65 | 15.4 ms | 0.44 s |
+| + coupled drafts, all 7 checked on every step | 183 | 3.43 | 18.8 ms | 0.44 s |
+| + checked only while the drafter is sure enough | 192 | 3.22 | 16.8 ms | 0.44 s |
+| + text copied from earlier in the conversation | 203 | 3.38 | 16.7 ms | 0.44 s |
+| **+ the drafter's own window kept between turns: the new setup** | 201 | 3.35 | 16.7 ms | **0.26 s** |
+
+- **Radiance 2.13.0** gains 12%.
+- **Coupled drafts** (`draft-coupling`, `draft-verify: traversal`) land 30% more tokens a step: the drafter samples its guesses with the same dice the model then uses, so the two agree as often as they
+  can, and the odds of every word stay the model's. Checking all seven guesses on every step takes longer, though, about 1 ms a guess.
+- **Stopping when the drafter is unsure** (`draft-depth: adaptive`) gets most of that time back. A guess costs ~1 ms to check and a token saves ~5 ms, so a guess is worth checking when it has a chance
+  of about 1 in 5. Stops of 0.2 and 0.3 were level, so the setup uses 0.25.
+- **Copied text** (`draft-suffix`, up to 7 tokens): when the last six tokens occurred before, the ones that followed them there become the guesses. Coding turns repeat a lot of code.
+- **The drafter's window** (`checkpoint-draft-window`): Inkling's drafter looks at the last 2,048 tokens itself, and Radiance read those again at the start of every turn. The snapshots a turn resumes
+  from now hold that part too, so a follow-up reads ~1,100 tokens instead of ~2,700. It costs 1 GiB of locked RAM.
+
+### The change to Radiance
+
+2.13.0 refuses to couple Inkling's drafts. Its drafter (incoai's DFlash2) guesses seven tokens at once and then corrects each by the one before it, and it was trained with a soft limit (30) on its scores
+*after* that correction. The coupling kernel makes the correction itself and did not know the limit. The change gives the kernel the limit as a parameter and lets this model use coupling. The limit matters:
+
+| coupled, all 7 checked, the same 48 replies | tokens a step | Writing, tok/s |
+|---|---:|---:|
+| without the limit | 2.91 | 155 |
+| with the limit on the scores before the correction | 3.14 | 166 |
+| **with the limit where the training had it** | **3.56** | **189** |
+
+The same patch connects Gemma's drafter to the coupling ([radiance-gemma4-12b.md](radiance-gemma4-12b.md#faster-194-toks-on-coding-turns-up-from-159-2026-12-25)). It is [coupled-drafts.patch](benchmarks/radiance-213/coupled-drafts.patch)
+(12 files, 168 lines added) on top of the 2.13.0 release, on a local branch of the fork that is not published. [build-plugins.sh](benchmarks/radiance-213/build-plugins.sh) turns it into the image
+`radiance:coupled-drafts` in two minutes. Radiance's own test of the coupling kernel passes, with a case added for the limit.
+
+### Checks
+
+Each against the served file, both cards, as the router would run it ([accuracy.sh](benchmarks/radiance-213/accuracy.sh)):
+
+- **Closeness to the original.** KLD against BF16 is 0.0030 (0.0027 before), with the same top token at 98.5% of 5,000 positions, as before. huihui's build: 0.0029 (0.0027), 98.2% as before. Taken position
+  by position both are +0.0003 ± 0.0001 further away, so the difference is probably real. It is small: the 4-bit IQ4R-V4 build is at 0.0072. Whether it comes from the newer engine or from the kernel libraries (coupling
+  needs more than the one the old setup loaded) was not looked into.
+- **Drafting leaves the model's odds alone.** Four answers, continued 1,500 times each, six tokens at a time: how often each token came against the odds the model states
+  ([law-check.py](benchmarks/radiance-213/law-check.py)): p = 0.10, huihui's p = 0.22. A small p, below about 0.01, would mean that drafting changes what the model writes.
+- **Writing agrees with reading.** The odds stated while writing with drafts against those stated when the same text is read back: KLD 0.0021 over 7,086 positions, huihui's 0.0022.
+- **Images, two tool calls in one reply, thinking at none, low, medium and high** work on both.
+- **Recall:** all five facts hidden in 120K and in 242K tokens, on both. Inkling thinks before it answers even with thinking off, so the test needs room for that (`needle.py --recall-tokens 1500`).
+- **Twelve minutes of mixed coding traffic** each, one to four sessions at once: 320 and 322 requests, no error, no freeze.
+- **Through the router:** ([its results](benchmarks/radiance-213/router-20261225/inkling-2-mini-radiance-u6e-256k/), [huihui's](benchmarks/radiance-213/router-20261225/huihui-inkling-2-mini-abliterated-radiance-u6e-256k/)): asked for by an old name, each loads and answers in 7 s. 201 and
+  200 tok/s on three sets of saved coding turns, 240 and 244 in the standard test. Images, tool calls, thinking levels and the five facts (243K tokens) as above.
+
+**Near the end of the window** (250K tokens), six sampled replies of 500 tokens on the same text ([very-deep.py](benchmarks/radiance-213/very-deep.py)): 88 tok/s against 79 in the setup before
+(+11%, which can still be luck: 95% interval -8 to +36), and 0.5 s to the first token of a follow-up instead of 1.2. Only a greedy request (temperature 0) is slower there, 67 tok/s against 76 on one
+summary each: the stop reads the odds a guess was drawn with, a greedy request has none, so all seven guesses are checked.
+
+**Not run:** the coding tasks of [agent-eval.md](agent-eval.md) on either build.
+
+### Tried and not used
+
+| | Result |
+|---|---|
+| Radiance's adaptive window with coupled drafts, instead of the stop | 193 tok/s against 192 (96 replies): level, but it cannot be combined with the stop |
+| A stop of 0.1 | 188 tok/s |
+| Up to 15 copied tokens instead of 7 | the same steps, 202 against 203 tok/s |
+| Copied text without coupling | 152 tok/s against 179 with the adaptive window (48 replies): both cannot be used together |
+
 ## Trade-offs
 
 - **For speed, Radiance's IQ4R-V4 is far ahead:**
@@ -178,10 +282,10 @@ each card's share.
   - A 64K prompt read in 8-12 s instead of 96 s.
   - 542 tok/s total over 4 streams on both cards, against 79.
 - **The 6-bit file on 2.9.0 is the practical middle:** KLD 0.0027 (2.6x closer to BF16 than the IQ4R) at 164 tok/s
-  on one card, on the release the router runs.
+  on one card, on the release the router ran then. Since 2026-12-25 the router serves this file with 2.13.0 on both cards (above).
 - **The int8 build sits between them:** close to the Q8's fidelity (0.0020 against 0.0014) at 1.5x its decode
   without a drafter and 2x with DSpark, with Radiance's prefill. But it only runs on an unreleased tree that the
-  router's 2.9.0 cannot serve, and with drafters on it is 37% slower than the IQ4R on one card.
+  router's 2.9.0 of that day could not serve, and with drafters on it is 37% slower than the IQ4R on one card.
 - **For fidelity, llama.cpp's Q8 is the closer file.** 5x lower KLD, and on 1.4 points more positions it picks the
   same top token as BF16. Whether 0.007 matters depends on the task; llama.cpp's own ~4-bit Qwen4 files sit at
   0.05 on this test.

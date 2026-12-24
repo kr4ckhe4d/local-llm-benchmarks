@@ -9,7 +9,7 @@ names (and their aliases) are aliases of it in `models-preset.ini` and in each R
 |---|---|---|
 | `qwen4-35B-A3B-radiance-iq6r-256k` (default) | `-128k`, `-512k`, `-1m` | host pool 6.5 -> 9.5 GiB, bf16 KV kept |
 | `qwen4-35B-A3B-radiance-iq8r-256k` | `-128k` | host pool 12 -> 16 GiB |
-| `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-256k` | `-128k`, `-512k` | host pool 12 -> 16 GiB |
+| `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-256k` (since 2026-12-25 a faster 6-bit one, `huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-256k`: [huihui-qwen4-inkling.md](huihui-qwen4-inkling.md); this name is its alias) | `-128k`, `-512k` | host pool 12 -> 16 GiB |
 | `inkling-2-mini-radiance-u6e-256k` | `-128k` | host pool 0 -> 4 GiB |
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-256k` | `-128k`, `-512k` | host pool 0 -> 4 GiB |
 | `mistral5-nano-radiance-iq8r-256k` | `-128k` | window only (its 48 GiB pool already covered it) |

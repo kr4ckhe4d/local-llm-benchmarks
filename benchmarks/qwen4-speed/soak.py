@@ -4,7 +4,8 @@
 Two-card Qwen4 could stop dead on Radiance up to 2.10.1 (its issue 1008: both cards at 100%, no tokens), after 20 to 60 minutes of agent traffic, and the setup
 here changes which kernels run chained, so it gets a long mixed run: one to four saved coding sessions at once (the number changes every 30 s), short ones and
 ones of 26K to 103K tokens, replies of up to 100 to 1,200 tokens, one stream in seven cut off by the client. No token on any open request for 60 s is a freeze:
-it says so and stops, and leaves the server as it is to be looked at."""
+it says so and stops, and leaves the server as it is to be looked at. (One request may wait longer than that while others are answered: a 119K-token prompt behind
+other long ones did on Gemma. The longest such wait is reported; a request that hears nothing for 300 s counts as an error.)"""
 import json, os, random, sys, threading, time, urllib.request
 from pathlib import Path
 
@@ -60,7 +61,7 @@ def worker(k):
 W = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(max(ACTIVE))]; [w.start() for w in W]; said = 0
 while any(w.is_alive() for w in W):
     time.sleep(1); late = [k for k, t in list(seen.items()) if time.time() - t > 60]
-    if late: print(f"FROZEN after {(time.time() - t0) / 60:.1f} min: no token for 60 s on {len(late)} request(s); {T}", flush=True); frozen.set(); break
+    if late and len(late) == len(seen): print(f"FROZEN after {(time.time() - t0) / 60:.1f} min: no token for 60 s on {len(late)} request(s); {T}", flush=True); frozen.set(); break
     if time.time() - t0 > said + 300: said += 300; print(f"  {said // 60} min: {T['requests']} requests, {T['tokens']} tokens, {len(T['errors'])} errors", flush=True)
 steps = json.loads(urllib.request.urlopen(HOST + "/stats", timeout=10).read()).get("steps_decode") if not frozen.is_set() else None
 print(f"{'FROZE' if frozen.is_set() else 'no freeze'} in {(time.time() - t0) / 60:.0f} min: {T['requests']} requests ({T['cut']} cut off by the client), {T['tokens']} tokens written, {T['prompt'] / 1e6:.1f}M prompt tokens, "

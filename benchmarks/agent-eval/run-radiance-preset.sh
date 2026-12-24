@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Run a hook (an agent-eval run) against a router preset that Radiance serves, without the router: radiance-child.py
-# starts the preset's own yaml exactly as the router would, on port 8060, and is told to exit when the hook is done.
+# starts the preset's own yaml exactly as the router would, on a free port from 8060 on, and is told to exit when the hook is done.
 # The router must be off; it is left off.
 #   YAML=qwen4-35B-A3B-iq6r MODEL=qwen4-35B-A3B-radiance-iq6r-256k LABEL=qwen4-35B-A3B-iq6r-think \
 #     HOOK=../deepseek-v41-1214/hook-think.sh OUT=dir ./run-radiance-preset.sh
 # HOOK is called as NAME PORT OUTDIR with MODEL and LABEL in the environment. A watchdog kills the container when
 # MemAvailable falls below MINFREE_MIB.
 set -u
-REPO=$HOME/code/local-llm-benchmarks; PORT=8060; MINFREE_MIB=${MINFREE_MIB:-5120}
+REPO=$HOME/code/local-llm-benchmarks; MINFREE_MIB=${MINFREE_MIB:-5120}
 : "${YAML:?radiance/NAME.yaml}" "${MODEL:?preset name}" "${LABEL:?results label}" "${HOOK:?script}" "${OUT:?output dir}"
 export MODEL LABEL; mkdir -p "$OUT"
 curl -sf -m3 http://127.0.0.1:8090/health >/dev/null && { echo "the router is up; stop it first"; exit 1; }
-ss -ltn | grep -q ":$PORT " && { echo "port $PORT is taken"; exit 1; }
+# a port with no connection left on it: the closed ones of a Radiance before 2.13 keep a 2.13 server off its port for a minute (it binds with SO_REUSEADDR alone, they were opened with SO_REUSEPORT)
+for PORT in $(seq 8060 8079) none; do [ $PORT != none ] && [ -z "$(ss -Htan "sport = :$PORT")" ] && break; done
+[ $PORT != none ] || { echo "ports 8060 to 8079 are taken"; exit 1; }
 ( while sleep 0.5; do a=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo); if (( a < MINFREE_MIB )); then
     echo "WATCHDOG: MemAvailable ${a} MiB, killing the container" | tee -a "$OUT/watchdog.log" >&2
     docker ps -q -f label=radiance-router | xargs -r docker kill >/dev/null; sleep 5; fi; done ) & MW=$!

@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HOST, OUT = sys.argv[1], sys.argv[2]; N = int(os.environ.get("TOKENS", 256)); MODEL = os.environ.get("MODEL", "qwen4")
-REF = json.load(open(Path(__file__).resolve().parent.parent / "qwen4-q6-quality/chat-ref-bf16.json"))["items"]
+REF = json.load(open(os.environ.get("REF") or Path(__file__).resolve().parent.parent / "qwen4-q6-quality/chat-ref-bf16.json"))["items"]   # REF: another model's questions, in its own tokens
 
 
 def ask(i):

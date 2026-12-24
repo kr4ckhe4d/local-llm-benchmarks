@@ -179,6 +179,7 @@ setups. The scores cannot be set against the 63-run ones.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **Qwen4-35B-A3B IQ6R** | **24/24** | 11/24 | 0 | 17/17 | 7 | 32.7 | 1.3 min | 16.0K |
 | **Qwen4, the quicker setup** | **24/24** | not run | 0 | 17/17 | 7 | 33.5 | **1.0 min** | 14.6K |
+| Qwen4 uncensored (huihui), its new setup | 22/24 | not run | 2 | 11/13 | 11 | 39.5 | 1.4 min | 19.8K |
 | **Mistral 5 Nano 95B-A7B IQ8R** | **24/24** | not run | 0 | **24/24** | 0 | 20.9 | 1.9 min | 11.5K |
 | **Mistral 5 Nano, the faster setup** | **24/24** | not run | 0 | **24/24** | 0 | 18.9 | **1.0 min** | **11.2K** |
 | **Glimmer 1.5 30B Uncensored IQ4R-V4** | **24/24** | not run | 0 | 19/19 | 5 | 35.6 | 2.6 min | 22.8K |
@@ -211,6 +212,9 @@ Runs that pass, with minutes a run in brackets:
   too much to call that proven (p = 0.35, task by task: in one of them the model's own shell commands timed out for four minutes), but the model's part of it is measured over 800 replies:
   409 tok/s against 385, and 0.12 s to the first token of a follow-up instead of 0.32, so a reply takes 1.19 s instead of 1.58. It is on the router since
   2026-12-24: [radiance-qwen4.md](radiance-qwen4.md#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24).
+* **The uncensored Qwen4 passes 22 of 24** (2026-12-24, on [its new setup](huihui-qwen4-inkling.md#faster-402-toks-on-coding-turns-up-from-236-2026-12-24)). Both failures are
+  `click-func-type-message`, where it said it was done with a fix that misses an error message that is an empty text. Ten more runs of that task on the new setup and ten on the one it would replace passed
+  9 times each, so the setup is not the reason. Whether the uncensoring is cannot be told from this: 22 of 24 against the regular model's 48 of 48 can still be chance (p = 0.11).
 * **Glimmer 1.5 passes all 24 too, but takes longer** (2026-12-24): 2.6 min a run, about 2.4 times as long as Qwen4 or the faster Mistral 5 Nano on the same task
   (p < 0.001). It writes more (22.8K tokens a run against 16.0K and 11.2K) and more slowly (197 tok/s over all 24 runs, against 385 and 221). `slow-dedupe` takes it 6.5 min. In 5 runs
   it used every turn, each time with the bug already fixed. This is the setup with Radiance's two-card fault patched; the faulty one was not run here
@@ -239,6 +243,8 @@ Runs that pass, with minutes a run in brackets:
 
 Results: [`qwen4-35B-A3B-iq6r-think/`](benchmarks/agent-eval/results/qwen4-35B-A3B-iq6r-think/summary.txt),
 [`qwen4-35B-A3B-iq6r-fast-think/`](benchmarks/agent-eval/results/qwen4-35B-A3B-iq6r-fast-think/summary.txt),
+[`huihui-qwen4-35B-A3B-iq6r-fast-think/`](benchmarks/agent-eval/results/huihui-qwen4-35B-A3B-iq6r-fast-think/summary.txt) (and its ten extra runs of one task on
+the [new](benchmarks/agent-eval/results/huihui-qwen4-35B-A3B-iq6r-clickfunc-think/summary.txt) and the [old](benchmarks/agent-eval/results/huihui-qwen4-35B-A3B-iq8r-clickfunc-think/summary.txt) setup),
 [`mistral5-nano-iq8r-think/`](benchmarks/agent-eval/results/mistral5-nano-iq8r-think/summary.txt),
 [`mistral5-nano-iq8r-g128-think/`](benchmarks/agent-eval/results/mistral5-nano-iq8r-g128-think/summary.txt),
 [`glimmer-1.5-uncensored-iq4r-think/`](benchmarks/agent-eval/results/glimmer-1.5-uncensored-iq4r-think/summary.txt),

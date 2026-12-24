@@ -6,6 +6,9 @@ versions stay; their names route to them, so `-q6-256k` now stops at 128K). With
 ([huihui-qwen4-inkling.md](huihui-qwen4-inkling.md)) every huihui model now has a Radiance preset. Every abliterated
 preset's name says so since the same day; the older names are aliases.
 
+**Since 2026-12-25** the router serves the Inkling with Radiance 2.13.0 and coupled drafts: 203 tok/s on coding turns instead of 160, and a follow-up starts in 0.26 s instead of 0.50
+([below](#inkling-faster-203-toks-on-coding-turns-up-from-160-2026-12-25)).
+
 **Download:** both files are on Hugging Face (uploaded 2026-12-13), each with its recipe and a config to run it:
 [huihui Inkling u6e](https://huggingface.co/kr4ckhe4d/huihui-inkling-2-mini-abliterated-i8-u6e-dflash2-radiance) and
 [huihui Qwen3.8-27B IQ8R](https://huggingface.co/kr4ckhe4d/huihui-qwen3.8-27b-abliterated-iq8r-dflash2-radiance). All the quants built here: the [landing page](https://huggingface.co/spaces/kr4ckhe4d/research).
@@ -64,6 +67,32 @@ IQ8R (GPTQ) 0.00030 at 92.6 tok/s on the R9700.
   its yaml's `aliases:` (the stock presets already did this).
 - The router starts each Radiance child on a port of its own; the yaml's `port` is not used. kld.sh finds the child's
   port by its `--alias`.
+
+## Inkling faster: 203 tok/s on coding turns, up from 160 (2026-12-25)
+
+The quicker setup found for the stock Inkling ([radiance-inkling.md](radiance-inkling.md#faster-205-toks-on-coding-turns-up-from-161-2026-12-25): Radiance 2.13.0 with a small change made here, drafts
+coupled to the model's own draws, the drafter's window kept between turns) gains as much on this build. Same model file, both cards, 256K window, 192 saved coding turns a setup.
+
+**On the router since 2026-12-25** under the same name ([huihui-inkling2-mini-u6e.yaml](radiance/huihui-inkling2-mini-u6e.yaml)). The setup before it is kept as [hink-now.yaml](benchmarks/radiance-213/hink-now.yaml).
+
+| | setup of 2026-12-12 | **new setup** |
+|---|---:|---:|
+| Writing, coding turns | 160 tok/s | **203 tok/s** (+27%, 95% interval 20 to 34) |
+| First token of a follow-up turn, average | 0.50 s | **0.26 s** |
+| First token of a new conversation (~21K tokens) | 2.61 s | 2.46 s |
+| KLD against huihui's BF16 | 0.0027 | 0.0029 |
+| Same top token as BF16 | 98.2% | 98.2% |
+| Standard test, greedy, short prompts | 218 tok/s | 244 tok/s |
+| Locked RAM | 28.9 GiB | 29.9 GiB |
+
+Checked like the stock build ([how](radiance-inkling.md#checks)): drafting leaves the odds of every word alone (p = 0.22), the odds stated while writing agree with those of reading the text back (KLD 0.0022), and
+an image, two tool calls in one reply and the four thinking levels work. It finds all five facts hidden in 120K and in 242K tokens, and wrote for twelve minutes of mixed coding traffic (322 requests)
+without an error or a freeze. Through the router ([results](benchmarks/radiance-213/router-20261225/huihui-inkling-2-mini-abliterated-radiance-u6e-256k/)) it answers to its old names, loads
+in 7 s and writes 200 tok/s on coding turns and 244 in the standard test.
+
+Near the end of the window (250K tokens) it writes 87 tok/s, like the stock build's new setup (88; that one's old setup 79). Its own old setup was not measured there.
+
+The coding tasks of [agent-eval.md](agent-eval.md) were not run on it.
 
 ## Files
 

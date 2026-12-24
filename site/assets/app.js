@@ -536,7 +536,7 @@
       e.arms[0].conc.forEach((c, k) => tg.push(grp(`${c.streams} stream${c.streams > 1 ? 's' : ''}, total`, a => a.conc[k] && { v: a.conc[k].tps })));
       hbar($(`#c-eng-tg-${j}`), tg.flat(), { title: 'generation tok/s', dec: 1, rowH: 18, labW: 170 });
       const pp = e.arms[0].prefill.map((d, k) => grp(`prefill ${kib(d.tokens)}`, a => a.prefill[k] && { v: a.prefill[k].tps, n: a.prefill[k].tokens }));
-      hbar($(`#c-eng-pp-${j}`), pp.flat(), { title: 'prefill tok/s', dec: 0, rowH: 18, labW: 170 });
+      if (pp.length) hbar($(`#c-eng-pp-${j}`), pp.flat(), { title: 'prefill tok/s', dec: 0, rowH: 18, labW: 170 });
     });
     rp.forEach((r, j) => hbar($(`#c-rp-${j}`), r.rows.map(x => ({ label: x.label, value: x.tps, dim: !x.best, href: fileHref(x.path),
       tip: tipRows(x.label, [['writing', fmt(x.tps, 1) + ' tok/s'], ['one step', fmt(x.ms, 1) + ' ms'], ['tokens a step', fmt(x.per, 2)], ['first token, follow-up turn', fmt(x.warm, 2) + ' s'],
@@ -1143,6 +1143,7 @@
     const isThink = a => /-think$/.test(a.label);
     const THINK = [['qwen4-35B-A3B-iq6r-think', 'qwen4-35B-A3B-q6', 'Qwen4-35B-A3B'],
       ['qwen4-35B-A3B-iq6r-fast-think', null, 'Qwen4, quicker setup'],
+      ['huihui-qwen4-35B-A3B-iq6r-fast-think', null, 'Qwen4 abliterated'],
       ['mistral5-nano-iq8r-think', null, 'Mistral 5 Nano'],
       ['mistral5-nano-iq8r-g128-think', null, 'Mistral 5 Nano, faster setup'],
       ['deepseek-v41-1214-rad-think', 'deepseek-v41-1214-rad', 'DeepSeek 1214'],
@@ -1189,7 +1190,7 @@
       ${THINK.length ? `<div class="section-h"><h2>Thinking on: the eight hardest tasks</h2></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">The scores above are with thinking off. These are the 8 tasks that DeepSeek or Qwen4 failed at least once that way, run three times each with thinking on at high effort. They cannot be compared with the 63-run scores.</p>
       <div class="grid2">
-        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off (Mistral 5 Nano, Cascade 3 and Glimmer were not run that way).</p><div id="g-think"></div></div>
+        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off (Mistral 5 Nano, Cascade 3, Glimmer and the abliterated Qwen4 were not run that way).</p><div id="g-think"></div></div>
         <div class="card"><h3>Time per run, thinking on</h3><p class="sub">Average minutes from the bug report to the last turn, tool calls included.</p><div id="g-thinkt"></div></div>
       </div>
       <div class="tbl heat"><table><thead><tr><th>task</th>${THINK.map(m => `<th class="n">${esc(m.name)}, on</th>${m.off ? `<th class="n">off</th>` : ''}`).join('')}</tr></thead><tbody>

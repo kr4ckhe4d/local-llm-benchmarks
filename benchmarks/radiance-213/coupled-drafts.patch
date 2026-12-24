@@ -1,0 +1,501 @@
+diff --git a/abi/rad_spechub.h b/abi/rad_spechub.h
+index 107a0fc9..f08aa39c 100644
+--- a/abi/rad_spechub.h
++++ b/abi/rad_spechub.h
+@@ -409,6 +409,12 @@ static inline RAD_SPECHUB_HD int32_t rad_dflash_couple_step(
+     return s->x;
+ }
+ 
++/* A softcap taken over a candidate's whole score (unary + edge), cap * tanh(x / cap), for a drafter
++ * trained with it there (dflash_config.selector_softcap_mode "after_correction"). cap 0: none. */
++static inline RAD_SPECHUB_HD float rad_dflash_softcap(float x, float cap) {
++    return cap > 0.0f ? (float)((double)cap * ::tanh((double)x / (double)cap)) : x;
++}
++
+ /* One sequence's whole walk on the host: the reference the device kernel is checked against, and
+  * what the tests drive. `cand`/`unary` are `steps` rows at pitches `ld_cand`/`ld_unary`, `hp`
+  * `steps` rows at `ld_hp` (null: ones), `tokens` the `steps` tokens dflash_select wrote (rewritten
+@@ -421,7 +427,7 @@ static inline void rad_dflash_couple_walk(const int32_t* cand, const float* unar
+                                           const uint16_t* succ, int K,
+                                           int64_t R, int64_t vocab, int64_t steps, float q_temp,
+                                           const RadMtpCoupleDraw& d, bool card_ok, int32_t* tokens,
+-                                          uint32_t* state, int64_t st_round) {
++                                          uint32_t* state, int64_t st_round, float cap = 0.0f) {
+     float   a[RAD_DFLASH_COUPLE_MAX_R], sc[RAD_DFLASH_COUPLE_MAX_K] = {};
+     int32_t pid = anchor;
+     for (int64_t l = 0; l < steps; ++l) {
+@@ -439,7 +445,7 @@ static inline void rad_dflash_couple_walk(const int32_t* cand, const float* unar
+                 if (id[c] >= 0 && id[c] < vocab)
+                     for (int j = 0; j < RAD_DFLASH_EDGE_PARTS; ++j)
+                         acc += rad_dflash_edge_part(a, succ + (int64_t)id[c] * R, R, j);
+-                sc[c] = un[c] + acc;
++                sc[c] = rad_dflash_softcap(un[c] + acc, cap);
+             }
+         }
+         pid = rad_dflash_couple_step(sc, id, K, q_temp, d, card_ok, (int)l + 1, vocab, tokens[l],
+diff --git a/arch/common/rad_block_dflash2.h b/arch/common/rad_block_dflash2.h
+index 94a57245..102348d1 100644
+--- a/arch/common/rad_block_dflash2.h
++++ b/arch/common/rad_block_dflash2.h
+@@ -151,8 +151,9 @@ struct Dflash2 {
+         /* `scap` taken after the selector adds its edge score to the unary logit rather than over
+          * the draft logits (dflash_config.selector_softcap_mode "after_correction"). The greedy
+          * walk takes each position's argmax of that sum, which an increasing cap leaves where it
+-         * is, so the unary logits stay uncapped and no cap op is declared; a tree and the coupled
+-         * walk weigh the scores themselves and are refused. */
++         * is, so the unary logits stay uncapped and no cap op is declared. The coupled walk samples
++         * from the capped sum (dflash_couple_propose's `cap`). A tree weighs the scores and is
++         * refused. */
+         bool    cap_after = false;
+         /* Candidates only from ids below this (the target's unpadded vocabulary): the head's rows
+          * past it are filled with -1e30 before the top-K. 0: every row of the head. */
+@@ -428,10 +429,9 @@ inline int Dflash2::declare(RadBuilder* b, Names& nm, const Geom& geom, const Co
+     }
+     if (cfg.block < 2 || cfg.n_taps <= 0 || (!cfg.lili && (cfg.sel_rank <= 0 || cfg.sel_topk <= 0)))
+         return RAD_E_INVAL;
+-    if (cfg.cap_after && (cfg.tree || wire.couple_draws || wire.couple_state)) {
++    if (cfg.cap_after && cfg.tree) {
+         fprintf(stderr, "radiance: dflash2: this drafter's softcap is taken after the selector's "
+-                        "edge score, which only the greedy walk serves (no draft tree, no "
+-                        "--draft-coupling)\n");
++                        "edge score, which a draft tree does not serve\n");
+         return RAD_E_UNSUPPORTED;
+     }
+     if (w_thead && g.world > 1 && !head_sharded(g)) {
+@@ -1255,6 +1255,18 @@ inline int Dflash2::declare(RadBuilder* b, Names& nm, const Geom& geom, const Co
+             cfg.sel_topk > RAD_DFLASH_COUPLE_MAX_K)
+             return RAD_E_UNSUPPORTED;
+         auto couple = [&](int64_t steps, int64_t stride) {
++            if (cfg.cap_after && cfg.scap > 0.0)
++                return rw(b, RAD_OP(b, "dflash_couple_propose",
++                             RAD_PARAMS(RAD_RANGE("M", 1, g.max_seqs), RAD_INT("steps", steps),
++                                        RAD_INT("top_k", cfg.sel_topk),
++                                        RAD_INT("rank", cfg.sel_rank),
++                                        RAD_INT("n_vocab", g.n_vocab_all),
++                                        RAD_INT("anchor_stride", stride),
++                                        RAD_INT("max_rounds", cfg.steps()),
++                                        RAD_F64("q_temp", cfg.q_temp), RAD_F64("cap", cfg.scap)),
++                             RAD_WEIGHTS(w_pred, w_succ)),
++                          {w.cand, w.unary, w.hp, w.couple_draws, w.tokens},
++                          {w.tokens, w.couple_state});
+             return rw(b, RAD_OP(b, "dflash_couple_propose",
+                          RAD_PARAMS(RAD_RANGE("M", 1, g.max_seqs), RAD_INT("steps", steps),
+                                     RAD_INT("top_k", cfg.sel_topk), RAD_INT("rank", cfg.sel_rank),
+diff --git a/arch/common/rad_gemma4_common.h b/arch/common/rad_gemma4_common.h
+index c23cf88d..d4aca0db 100644
+--- a/arch/common/rad_gemma4_common.h
++++ b/arch/common/rad_gemma4_common.h
+@@ -5,9 +5,12 @@
+ 
+ #include "rad_arch.h"
+ #include "rad_block_dflash1.h"
++#include "rad_draft_head.h"
++#include "rad_spechub.h"
+ 
+ #include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <type_traits>
+ #include <vector>
+@@ -167,10 +170,19 @@ struct Gemma4HeadT {
+     rad_op op_hsrc = 0, op_hcopy = 0, op_embed = 0, op_embed_ar = 0, op_ecopy = 0, op_norm = 0,
+            op_logits = 0, op_cap = 0;
+ 
++    /* --draft-coupling: each round's token is sampled from the head's best eight (Q, softmax of its
++     * capped logits / q_temp) instead of the sampler's argmax, and the target's draw is coupled to
++     * it (docs/OPS.md, mtp_couple_propose). The proposal is then column 0 of b_cidx. */
++    enum { kCoupleR = 8 };
++    int       couple_rounds = 0;   /* 0: uncoupled, the sampler proposes */
++    rad_buf   b_cidx = 0, b_cval = 0, b_cpair = 0, b_cgath = 0, couple_draws = 0, couple_state = 0;
++    DraftTopK topk{};
++    rad_op    op_couple[RAD_MTP_COUPLE_MAX_ROUNDS] = {};
++
+     int declare(RadBuilder* b, Names& nm, const RadModelMeta* meta, const Geom& trunk,
+                 const ClassGeom& cs, const ClassGeom& cg, rad_kvgroup kv_s, rad_kvgroup kv_g,
+                 int last_sliding, int last_full, int64_t n_main, const TokT& tok_embd,
+-                rad_buf trunk_h, rad_buf trunk_logits) {
++                rad_buf trunk_h, rad_buf trunk_logits, int couple = 0) {
+         g = trunk;
+         rows = trunk.max_seqs > 0 ? trunk.max_seqs : 1;
+         g.max_tok = rows;
+@@ -480,6 +492,9 @@ struct Gemma4HeadT {
+                           RAD_NOWEIGHTS),
+                         {logits}, {logits});
+         if (!op_norm || !op_logits || (softcap > 0.0 && !op_cap)) return RAD_E_INVAL;
++        /* Before ln_post: b_hn is the next round's input, and the planner may give bytes that are
++         * dead by its last op to a buffer first used after it. */
++        if (couple) RAD_ARCH_TRY(declare_couple(b, nm, couple));
+         RAD_ARCH_TRY(ln_post.declare(b, nm, g, nm.f("mtp.post_proj"), { nm.ckpt("draft.post_projection.weight") },
+                                      n_trunk, n, RAD_SHARD_NONE, grp_layer((int)(base + n_l)),
+                                      b_hd, b_hn));
+@@ -492,9 +507,62 @@ struct Gemma4HeadT {
+         return RAD_OK;
+     }
+ 
++    int declare_couple(RadBuilder* b, Names& nm, int rounds) {
++        double q_temp = 1.0;
++        if (const char* t = std::getenv("RADIANCE_GEMMA4_QTEMP"))
++            if (std::atof(t) > 0.0) q_temp = std::atof(t);
++        if (rounds < 1 || rounds > RAD_MTP_COUPLE_MAX_ROUNDS) {
++            fprintf(stderr, "radiance: gemma4 assistant: --draft-coupling takes 1..%d drafts a step, "
++                            "not %d\n", RAD_MTP_COUPLE_MAX_ROUNDS, rounds);
++            return RAD_E_UNSUPPORTED;
++        }
++        if (!rad_op_declared(b, "mtp_couple_propose")) {
++            fprintf(stderr, "radiance: gemma4 assistant: load the spechub kernels for "
++                            "--draft-coupling\n");
++            return RAD_E_UNSUPPORTED;
++        }
++        const bool sh = g.world > 1;
++        b_cidx = decl_b(b, nm.f("mtp_cidx"), RAD_I32, {rows, kCoupleR});
++        b_cval = decl_b(b, nm.f("mtp_cval"), RAD_F32, {rows, kCoupleR});
++        if (sh) {
++            b_cpair = decl_b(b, nm.f("mtp_cpair"), RAD_F32, {rows, kCoupleR, 2});
++            b_cgath = decl_b(b, nm.f("mtp_cgath"), RAD_F32, {rows, (int64_t)g.world * kCoupleR, 2});
++        }
++        /* bound by the engine by these names */
++        couple_draws = decl_b(b, nm.f("mtp_couple_draws"), RAD_U32,
++                              {rows, RAD_MTP_COUPLE_DRAW_WORDS}, RAD_BUF_PERSIST);
++        couple_state = decl_b(b, nm.f("mtp_couple_state"), RAD_U32,
++                              {rounds, rows, RAD_MTP_COUPLE_STATE_WORDS}, RAD_BUF_PERSIST);
++        if (!b_cidx || !b_cval || (sh && (!b_cpair || !b_cgath)) || !couple_draws || !couple_state)
++            return RAD_E_INVAL;
++        RAD_ARCH_TRY(topk.declare_merge(b, g, rows, g.n_vocab, kCoupleR, "f32", g.dtype, sh,
++                                        logits, b_cidx, b_cval, b_cpair, b_cgath));
++        for (int rd = 1; rd <= rounds; ++rd) {
++            op_couple[rd - 1] = rw(b, RAD_OP(b, "mtp_couple_propose",
++                                      RAD_PARAMS(RAD_RANGE("M", 1, rows),
++                                                 RAD_INT("n_vocab", g.n_vocab_all),
++                                                 RAD_INT("round", rd), RAD_INT("max_rounds", rounds),
++                                                 RAD_F64("q_temp", q_temp)),
++                                      RAD_NOWEIGHTS),
++                                   {b_cidx, b_cval, couple_draws}, {b_cidx, couple_state});
++            if (!op_couple[rd - 1]) return RAD_E_INVAL;
++        }
++        couple_rounds = rounds;
++        rad_note(b, "the assistant head is coupled: x~Q (softmax of its best eight / %g) each of %d "
++                    "round(s), and the sampler couples the target's own draw to it", q_temp, rounds);
++        return RAD_OK;
++    }
++
+     void step(RadCtx* c, const RadBatch* batch) const {
+         const int64_t T = batch->n_tok;
+         if (T <= 0) return;
++        /* the history pass is round one */
++        const int rd = batch->draft_pass < 0 ? 1 : (int)batch->draft_pass;
++        if (couple_rounds && (rd < 1 || rd > couple_rounds || T != batch->n_seq)) {
++            rad_step_fail(c, "the coupled gemma4 assistant head was handed a round outside the "
++                             "declared drafts, or not one row a drafting sequence");
++            return;
++        }
+         if (batch->draft_pass < 0) {
+             if (batch->n_draft_out != T || batch->n_out != T) {
+                 rad_step_fail(c, "the gemma4 assistant head was handed a history pass that is not one row "
+@@ -573,6 +641,13 @@ struct Gemma4HeadT {
+         if (!entry_normed) RAD_ISSUE(c, op_norm, brows(b_x, T), RAD_W(w_norm), brows(b_hd, T));
+         RAD_ISSUE_N(c, op_logits, T, brows(b_hd, T), RAD_W(w_lm), brows(logits, T));
+         if (op_cap) RAD_ISSUE_N(c, op_cap, T, brows(logits, T), brows(logits, T));
++        if (couple_rounds) {
++            topk.step_topk(c, T, logits, b_cidx, b_cval, b_cpair);
++            topk.step_merge(c, T, b_cpair, b_cgath, b_cidx, b_cval);
++            RAD_ISSUE_N(c, op_couple[rd - 1], T, brows(b_cidx, T), brows(b_cval, T),
++                        praw(batch->seq_ids, RAD_I32, batch->n_seq), brows(couple_draws, T),
++                        RAD_B(couple_state));
++        }
+         ln_post.step(c, b_hd, b_hn, T);
+     }
+ };
+diff --git a/arch/gemma4/gemma4.cpp b/arch/gemma4/gemma4.cpp
+index 767ac4ab..1633c683 100644
+--- a/arch/gemma4/gemma4.cpp
++++ b/arch/gemma4/gemma4.cpp
+@@ -1900,8 +1900,10 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+          * class is simply the last sliding / full layer. */
+         for (int64_t l = 0; l < m.n_layer; ++l)
+             (m.layers[(size_t)l].full ? last_f : last_s) = (int)l;
++        /* --draft-coupling: the head samples its proposals itself (Gemma4HeadT::declare_couple). */
+         RAD_ARCH_TRY(m.head.declare(b, m.nm, meta, m.g, class_from_kind(m.ks, false), class_from_kind(m.kf, true),
+-                                    m.ks.kv, m.kf.kv, last_s, last_f, m.n_layer, m.w_tok, m.b_h, m.b_logits));
++                                    m.ks.kv, m.kf.kv, last_s, last_f, m.n_layer, m.w_tok, m.b_h, m.b_logits,
++                                    ctx->draft_coupling ? ctx->max_spec : 0));
+         m.have_head = true;
+ 
+         /* Serial drafter: `max_spec` dependent passes, each embedding the last one's proposal,
+@@ -1911,8 +1913,8 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+         dd.name           = "mtp";
+         dd.kind           = RAD_DRAFT_SERIAL;
+         dd.depth          = ctx->max_spec;
+-        dd.proposal       = 0;
+-        dd.proposal_pitch = 1;
++        dd.proposal       = m.head.b_cidx;   /* 0 when uncoupled */
++        dd.proposal_pitch = m.head.b_cidx ? Gemma4Head::kCoupleR : 1;
+         dd.mask_token     = -1;
+         RAD_ARCH_TRY(rad_declare_drafter(b, &dd));
+         RAD_ARCH_TRY(rad_drafter_shared_kv(b, kHeadPosOffset));
+diff --git a/arch/gemma4_bf16/gemma4_bf16.cpp b/arch/gemma4_bf16/gemma4_bf16.cpp
+index 9434f833..9377067b 100644
+--- a/arch/gemma4_bf16/gemma4_bf16.cpp
++++ b/arch/gemma4_bf16/gemma4_bf16.cpp
+@@ -1949,8 +1949,10 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+         /* the last layer of each class that keeps a cache (a KV-shared layer reads another's) */
+         for (int64_t l = 0; l < m.n_main; ++l)
+             if (kv_src[(size_t)l] < 0) (is_global[(size_t)l] ? last_f : last_s) = (int)l;
++        /* --draft-coupling: the head samples its proposals itself (Gemma4HeadT::declare_couple). */
+         RAD_ARCH_TRY(m.head.declare(b, nm, meta, g, m.cs, m.cg, m.kv_s, m.kv_g, last_s, last_f,
+-                                    m.n_main, m.w_tok, m.b_h, m.b_logits));
++                                    m.n_main, m.w_tok, m.b_h, m.b_logits,
++                                    ctx->draft_coupling ? ctx->max_spec : 0));
+         m.have_head = true;
+ 
+         /* Serial drafter: `max_spec` dependent passes, each embedding the last one's proposal,
+@@ -1960,8 +1962,8 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+         dd.name           = "mtp";
+         dd.kind           = RAD_DRAFT_SERIAL;
+         dd.depth          = ctx->max_spec;
+-        dd.proposal       = 0;
+-        dd.proposal_pitch = 1;
++        dd.proposal       = m.head.b_cidx;   /* 0 when uncoupled */
++        dd.proposal_pitch = m.head.b_cidx ? Gemma4Head::kCoupleR : 1;
+         dd.mask_token     = -1;
+         RAD_ARCH_TRY(rad_declare_drafter(b, &dd));
+         RAD_ARCH_TRY(rad_drafter_shared_kv(b, kHeadPosOffset));
+diff --git a/arch/inkling2/inkling2_dflash2.h b/arch/inkling2/inkling2_dflash2.h
+index af17c9cb..478a71e8 100644
+--- a/arch/inkling2/inkling2_dflash2.h
++++ b/arch/inkling2/inkling2_dflash2.h
+@@ -34,6 +34,7 @@
+ 
+ #include <arch/rad_arch.h>
+ #include <arch/rad_block_dflash2.h>
++#include <cstdlib>
+ #include <arch/rad_linear.h>
+ 
+ #include <cstring>
+@@ -100,13 +101,6 @@ inline int InkDflash2::declare(RadBuilder* b, Names& nm, const RadModelMeta* met
+                 (long long)rad_meta_geti(meta, "draft.hidden_size", 0), (long long)E);
+         return RAD_E_UNSUPPORTED;
+     }
+-    if (ctx->draft_coupling) {
+-        fprintf(stderr, "radiance: inkling2: the DFlash2 drafter's selector caps its scores after "
+-                        "the edge correction, which the greedy walk serves; --draft-coupling "
+-                        "samples the walk and is not served here\n");
+-        return RAD_E_UNSUPPORTED;
+-    }
+-
+     /* the taps: applications in [0, n_apps), sorted, the last the final norm (n_apps) */
+     {
+         int ids[kMaxTaps];
+@@ -169,6 +163,22 @@ inline int InkDflash2::declare(RadBuilder* b, Names& nm, const RadModelMeta* met
+         }
+     }
+     dc.vocab_real = vocab_real;
++    /* --draft-coupling: the walk sampled from its own scores (rad_block_dflash2.h), at the
++     * request's temperature, which the engine packs into each draw (q_temp is the op's fallback).
++     * The walk caps each score after adding the edge, as the drafter was trained. For comparison,
++     * RADIANCE_INKLING2_CAP=unary takes the cap over the draft logits before the edge. */
++    if (ctx->draft_coupling) {
++        if (dc.steps() > RAD_MTP_COUPLE_MAX_ROUNDS || dc.sel_topk > RAD_DFLASH_COUPLE_MAX_K ||
++            dc.sel_rank % RAD_DFLASH_EDGE_PARTS || dc.sel_rank > RAD_DFLASH_COUPLE_MAX_R) {
++            fprintf(stderr, "radiance: inkling2: --draft-coupling takes at most %d drafts, %d "
++                            "candidates and a selector rank that is a multiple of %d up to %d\n",
++                    RAD_MTP_COUPLE_MAX_ROUNDS, RAD_DFLASH_COUPLE_MAX_K, RAD_DFLASH_EDGE_PARTS,
++                    RAD_DFLASH_COUPLE_MAX_R);
++            return RAD_E_UNSUPPORTED;
++        }
++        if (const char* t = std::getenv("RADIANCE_INKLING2_CAP"))
++            if (std::strcmp(t, "unary") == 0) dc.cap_after = false;
++    }
+     RAD_ARCH_TRY(Dflash2::probe_i8(b, nm, "draft", &dc.act_i8, &dc.act_g8));
+     dc.fc_mapped = true;
+     /* Windowed decode scratch refuses max_ctx=0 (e.g. rad-tune on a container with no context
+@@ -229,6 +239,20 @@ inline int InkDflash2::declare(RadBuilder* b, Names& nm, const RadModelMeta* met
+         if (!w.dpair || !w.dgath) return RAD_E_INVAL;
+     }
+     w.tokens  = decl_b(b, nm.f("dflash_tokens"), RAD_I32, {dg.max_seqs, dc.steps()});
++    if (ctx->draft_coupling) {
++        /* bound by the engine by these names */
++        w.couple_draws = decl_b(b, nm.f("mtp_couple_draws"), RAD_U32,
++                                {dg.max_seqs, RAD_MTP_COUPLE_DRAW_WORDS}, RAD_BUF_PERSIST);
++        w.couple_state = decl_b(b, nm.f("mtp_couple_state"), RAD_U32,
++                                {dc.steps(), dg.max_seqs, RAD_MTP_COUPLE_STATE_WORDS},
++                                RAD_BUF_PERSIST);
++        if (!w.couple_draws || !w.couple_state) return RAD_E_INVAL;
++        rad_note(b, "DFlash2 coupled: the walk samples x~Q (softmax of its scores over the best eight "
++                    "candidates at the request's temperature, the trained softcap of %g %s) at each "
++                    "of %lld positions, and the sampler couples the target's own draw to it",
++                 dc.scap, dc.cap_after ? "taken after the edge score" : "taken before it",
++                 (long long)dc.steps());
++    }
+     for (rad_buf h : { w.c, w.ck, w.cv, w.x, w.h, w.h2, w.coef, w.q, w.k, w.v, w.attn, w.gate_up,
+                        w.ffn, w.srcq, w.srcs, w.cq, w.cs, w.h2q, w.h2s, w.atq, w.ats, w.ffq, w.ffs,
+                        w.sel_h, w.hp, w.dlog, w.cand, w.unary, w.tokens })
+diff --git a/docs/OPS.md b/docs/OPS.md
+index ad109ffe..55e05799 100644
+--- a/docs/OPS.md
++++ b/docs/OPS.md
+@@ -475,7 +475,7 @@ Temperature/top-k/top-p/min-p filtering, GBNF grammar masking, penalties and mul
+ | `mtp_couple_propose` | `M`(range) `n_vocab` `round` `max_rounds` `q_temp`:f64/opt | `idx`:inout, `val`, `seq_ids`, `draw` → `state`:inout, `tokens`?, `prev`? |
+ | `mtp_couple_verify` | `M`(range) `n_cand` `n_vocab` | `cand_idx`, `cand_val`, `params`, `state` → `token`:inout |
+ | `mtp_trav_verify` | `M`(range) `n_cand` `n_vocab` | `cand_idx`, `cand_val`, `params`, `state` → `token`:inout, `topo` |
+-| `dflash_couple_propose` | `M`(range) `steps` `top_k` `rank` `n_vocab` `anchor_stride` `max_rounds` `q_temp`:f64/opt | `cand`, `unary`, `hp`?, `anchor`, `pred`w, `succ`w, `seq_ids`, `draw`, `tokens`:inout → `state`:inout |
++| `dflash_couple_propose` | `M`(range) `steps` `top_k` `rank` `n_vocab` `anchor_stride` `max_rounds` `q_temp`:f64/opt `cap`:f64/opt | `cand`, `unary`, `hp`?, `anchor`, `pred`w, `succ`w, `seq_ids`, `draw`, `tokens`:inout → `state`:inout |
+ | `sample_dry` | `M` `n_vocab` `vocab_off`/opt | `logits`:inout, `params`, `history`, `breakers`? |
+ | `sample_ngram_ban` | `M` `n_vocab` `vocab_off`/opt | `logits`:inout, `params`, `history`, `ngram`, `whitelist`? |
+ | `sample_typical` | `M` `n_cand` | `cand_idx`:inout, `cand_val`:inout, `params` |
+diff --git a/plugin/spechub/ref_spechub.cpp b/plugin/spechub/ref_spechub.cpp
+index 3de3046d..e61a9e20 100644
+--- a/plugin/spechub/ref_spechub.cpp
++++ b/plugin/spechub/ref_spechub.cpp
+@@ -44,7 +44,7 @@ int rad_ref_dflash_couple(const RadArgs* a, RadStream) {
+                                c.hp ? c.hp + s * c.steps * c.ld_hp : nullptr, c.ld_hp,
+                                c.anchor[s * c.anchor_stride], c.pred, c.succ, (int)c.K, c.R,
+                                c.vocab, c.steps, c.q_temp, d, d.card == c.card[s],
+-                               c.tokens + s * c.ld_tok, c.state + s * c.st_row, c.st_round);
++                               c.tokens + s * c.ld_tok, c.state + s * c.st_row, c.st_round, c.cap);
+     }
+     return RAD_OK;
+ }
+diff --git a/plugin/spechub/spechub.cpp b/plugin/spechub/spechub.cpp
+index e23ca981..ed58dfe3 100644
+--- a/plugin/spechub/spechub.cpp
++++ b/plugin/spechub/spechub.cpp
+@@ -19,6 +19,7 @@ const RadParamSpec kVerifyParams[] = { PI("M"), PI("n_cand"), PI("n_vocab") };
+ const RadParamSpec kDflashParams[] = {
+     PI("M"), PI("steps"), PI("top_k"), PI("rank"), PI("n_vocab"), PI("anchor_stride"),
+     PI("max_rounds"), { "q_temp", RAD_P_F64, RAD_OPTIONAL, 0 },
++    { "cap", RAD_P_F64, RAD_OPTIONAL, 0 },
+ };
+ #undef PI
+ 
+@@ -81,9 +82,10 @@ const RadOpSchema kSchemas[] = {
+       "r(x)=0; a state with `blk` >= 1 is the first row of a block, verified together with the rows after "
+       "it (Block Verification, arXiv 2403.10444). Rows whose state is not status 1, not bound to params seed/pos, malformed, or whose "
+       "(P,Q) admit no coupling keep the ordinary token." },
+-    { "dflash_couple_propose", kDflashParams, 8, kDflashOperands, 10,
++    { "dflash_couple_propose", kDflashParams, 9, kDflashOperands, 10,
+       "DFlash2's candidate walk, sampled: at each step Q = FP64 softmax of (unary + low-rank edge "
+-      "from the previous token) / q_temp over the best eight in-vocabulary candidates, x~Q at the "
++      "from the previous token) / q_temp over the best eight in-vocabulary candidates (`cap` > 0: "
++      "each score s taken as cap * tanh(s / cap) first), x~Q at the "
+       "draw's (seed, base, KEY_DRAFT + step + 1), x the next step's predecessor; tokens and "
+       "state[step][row] written. mode0 rows keep tokens (status 0); a Q that cannot be built or "
+       "seq_ids != draw.card takes the walk's argmax (status -1)." },
+@@ -448,6 +450,8 @@ int rad_dflash_couple_args(const RadArgs* a, RadDflashCoupleCall* out) {
+     c.M = M; c.steps = steps; c.K = K; c.R = R; c.vocab = v; c.anchor_stride = astr;
+     c.q_temp = (float)rad_param_getf(a->p, a->n_p, "q_temp", 1.0);
+     if (!(c.q_temp > 0.0f) || c.q_temp > 1e6f) return RAD_E_INVAL;
++    c.cap = (float)rad_param_getf(a->p, a->n_p, "cap", 0.0);
++    if (!(c.cap >= 0.0f) || c.cap > 1e6f) return RAD_E_INVAL;
+     if ((c.ld_cand  = plane2(t[0], RAD_I32, M * steps, K)) < 0) return RAD_E_SHAPE;
+     if ((c.ld_unary = plane2(t[1], RAD_F32, M * steps, K)) < 0) return RAD_E_SHAPE;
+     if (t[2].data && (c.ld_hp = plane2(t[2], RAD_BF16, M * steps, R)) < 0) return RAD_E_SHAPE;
+diff --git a/plugin/spechub/spechub.h b/plugin/spechub/spechub.h
+index 34a4444c..981d771e 100644
+--- a/plugin/spechub/spechub.h
++++ b/plugin/spechub/spechub.h
+@@ -79,6 +79,7 @@ struct RadDflashCoupleCall {
+     int64_t M, steps, K, R, vocab, anchor_stride;
+     int64_t ld_cand, ld_unary, ld_hp, ld_draw, ld_tok, st_round, st_row;
+     float   q_temp;
++    float   cap;              /* softcap over a candidate's whole score; 0: none */
+ };
+ 
+ int rad_mtp_couple_propose_shape(const RadParam*, int, int, RadOpdDesc*);
+diff --git a/plugin/spechub/spechub.hip b/plugin/spechub/spechub.hip
+index 23f94355..818b92b9 100644
+--- a/plugin/spechub/spechub.hip
++++ b/plugin/spechub/spechub.hip
+@@ -578,7 +578,7 @@ __device__ void dflash_couple_body(
+     const uint16_t* pred, const uint16_t* succ, const int32_t* card, const uint32_t* draw,
+     int32_t* tokens, uint32_t* state, int64_t steps, int64_t K, int64_t R, int64_t vocab,
+     int64_t astr, int64_t ld_cand, int64_t ld_unary, int64_t ld_hp, int64_t ld_draw,
+-    int64_t ld_tok, int64_t st_round, int64_t st_row, float q_temp) {
++    int64_t ld_tok, int64_t st_round, int64_t st_row, float q_temp, float cap) {
+     __shared__ float   sa[RAD_DFLASH_COUPLE_MAX_R];
+     __shared__ float   part[kDfThreads];
+     __shared__ float   sc[RAD_DFLASH_COUPLE_MAX_K];
+@@ -657,7 +657,7 @@ __device__ void dflash_couple_body(
+             if (sid[tid] >= 0 && sid[tid] < vocab)
+                 for (int q = 0; q < RAD_DFLASH_EDGE_PARTS; ++q)
+                     acc += part[tid * RAD_DFLASH_EDGE_PARTS + q];
+-            sc[tid] = un + acc;
++            sc[tid] = rad_dflash_softcap(un + acc, cap);
+         }
+         if (tid < 8) slot_id[tid] = -2;
+         __syncthreads();
+@@ -766,11 +766,11 @@ __global__ __launch_bounds__(kDfThreads) void dflash_couple(
+     const uint16_t* pred, const uint16_t* succ, const int32_t* card, const uint32_t* draw,
+     int32_t* tokens, uint32_t* state, int64_t steps, int64_t K, int64_t R, int64_t vocab,
+     int64_t astr, int64_t ld_cand, int64_t ld_unary, int64_t ld_hp, int64_t ld_draw,
+-    int64_t ld_tok, int64_t st_round, int64_t st_row, float q_temp) {
++    int64_t ld_tok, int64_t st_round, int64_t st_row, float q_temp, float cap) {
+     if (CH::on) r4d_chain_wait();
+     dflash_couple_body(cand, unary, hp, anchor, pred, succ, card, draw, tokens, state, steps, K, R,
+                        vocab, astr, ld_cand, ld_unary, ld_hp, ld_draw, ld_tok, st_round, st_row,
+-                       q_temp);
++                       q_temp, cap);
+     if (CH::on) r4d_chain_done();
+ }
+ 
+@@ -785,7 +785,7 @@ int rad_mine_dflash_couple_launch(const RadArgs* a, RadStream stream) {
+                     dim3((unsigned)c.M), dim3(kDfThreads), 0,
+                     c.cand, c.unary, c.hp, c.anchor, c.pred, c.succ, c.card, c.draw, c.tokens,
+                     c.state, c.steps, c.K, c.R, c.vocab, c.anchor_stride, c.ld_cand, c.ld_unary,
+-                    c.ld_hp, c.ld_draw, c.ld_tok, c.st_round, c.st_row, c.q_temp);
++                    c.ld_hp, c.ld_draw, c.ld_tok, c.st_round, c.st_row, c.q_temp, c.cap);
+ }
+ 
+ int rad_mine_mtp_couple_propose_launch(const RadArgs* a, RadStream stream) {
+diff --git a/tests/spechub_dflash_couple_test.cpp b/tests/spechub_dflash_couple_test.cpp
+index 730c3ddb..e327f4d4 100644
+--- a/tests/spechub_dflash_couple_test.cpp
++++ b/tests/spechub_dflash_couple_test.cpp
+@@ -341,8 +341,9 @@ double run_loop(int trials, float q_temp, int fallback_every, uint64_t salt, dou
+ 
+ /* THE WALK'S Q: the stored law is the softmax of the walk's own scores over its best eight, and x
+  * follows it. Scores are recomputed here from the lattice in FP64 (the product of two bf16 values
+- * is exact in f32 and in f64), so the comparison is to rounding. */
+-TEST(the_walk_stores_and_samples_the_softmax_of_its_edge_scores) {
++ * is exact in f32 and in f64), so the comparison is to rounding. `cap` > 0: each score, edge
++ * included, is taken as cap * tanh(score / cap). */
++static void walk_law(float cap) {
+     static const Codebooks cb;
+     Lattice lat;
+     draft_lattice({2, 5, 1}, &lat);
+@@ -357,7 +358,7 @@ TEST(the_walk_stores_and_samples_the_softmax_of_its_edge_scores) {
+         RadMtpCoupleState st[kSteps];
+         rad_dflash_couple_walk(lat.cand, lat.unary, kK, kK, lat.hp, kR, anchor, cb.pred, cb.succ,
+                                kK, kR, kV, kSteps, q_temp, d, true, tok,
+-                               reinterpret_cast<uint32_t*>(st), RAD_MTP_COUPLE_STATE_WORDS);
++                               reinterpret_cast<uint32_t*>(st), RAD_MTP_COUPLE_STATE_WORDS, cap);
+         for (int k = 0; k < kSteps; ++k) {
+             CHECK_EQ(st[k].status, 1);
+             CHECK_EQ(st[k].round, k + 1);
+@@ -375,7 +376,8 @@ TEST(the_walk_stores_and_samples_the_softmax_of_its_edge_scores) {
+         for (int r = 0; r < kR; ++r)
+             e += (double)rad_dflash_bf2f(cb.pred[anchor * kR + r]) * rad_dflash_bf2f(lat.hp[r]) *
+                  rad_dflash_bf2f(cb.succ[id * kR + r]);
+-        sc[c] = ((double)lat.unary[c] + e) / q_temp;
++        const double s = (double)lat.unary[c] + e;
++        sc[c] = (cap > 0 ? cap * std::tanh(s / cap) : s) / q_temp;
+         top = std::max(top, sc[c]);
+     }
+     double z = 0;
+@@ -386,10 +388,15 @@ TEST(the_walk_stores_and_samples_the_softmax_of_its_edge_scores) {
+     for (int i = 0; i < first.count; ++i)
+         CHECK_NEAR(first.q[i], Q[(size_t)first.ids[i]], 1e-5);
+     const double tail = chi_tail(cnt, Q, draws);
+-    std::fprintf(stderr, "  position 0's drafts against the stated Q: chi2 p %.3f\n", tail);
++    std::fprintf(stderr, "  position 0's drafts against the stated Q, cap %g: chi2 p %.3f\n", cap,
++                 tail);
+     CHECK(tail > 0.01);
+ }
+ 
++TEST(the_walk_stores_and_samples_the_softmax_of_its_edge_scores) { walk_law(0.0f); }
++
++TEST(the_walk_takes_a_trained_cap_over_the_whole_score) { walk_law(1.25f); }
++
+ namespace {
+ void loop_case(const char* name, float q_temp, int fallback_every) {
+     std::vector<double> pv;

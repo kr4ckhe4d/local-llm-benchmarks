@@ -14,18 +14,47 @@
 #   sent, and Radiance answers only to its ids and aliases.
 # radiance-child.py sets server host/port and renames the model to the preset name; the model path is on the host
 # and is mounted into the container. Benchmarks: radiance-gemma4-12b.md.
+# - Since 2026-12-25 (the setup before it: benchmarks/radiance-213/gem-now.yaml) on Radiance 2.13.0 with a change made here (image radiance:coupled-drafts, benchmarks/radiance-213/build-plugins.sh and coupled-drafts.patch; radiance-gemma4-12b.md): Google's
+#   assistant drafter can be coupled. Coding turns 159 -> 194 tok/s, first token of a follow-up 0.39 -> 0.22 s, loads in 5 s from the NVMe (was 30), same weights and KLD.
+#   - draft-coupling, draft-verify traversal: the guesses are drawn with the dice the model then uses; the odds of every word stay the model's.
+#   - RADIANCE_GEMMA4_QTEMP 2.0 (a switch of that change): the assistant is too sure of itself; its odds are softened before a guess is drawn from them.
+#   - up to 10 guesses a step (was 3), draft-depth adaptive with draft-depth-load from 1 request on: another guess is made while its chance is worth its time (about 5 a step, 3 in very long
+#     conversations). That is a chance above ~0.3 at every length, set by draft-depth-load-calib static and the three price lists (for 1, 2, 3, 4 requests at once): tokens a ms x (ms a checked
+#     token + ms a round). Learned prices (calib online) lag ~2,000 steps behind a change of length: 57 tok/s instead of 67 at 237K tokens. The stop of 0.5 is not used.
+#   - draft-suffix up to 10 tokens: also guess what followed the last tokens the previous time they occurred. draft-hybrid off: that one's older sibling.
+#   - prefix-resume nearest: a follow-up resumes at the nearest snapshot and re-reads ~1,000 tokens instead of ~2,000.
+router-image: radiance:coupled-drafts
+router-env: {RADIANCE_GEMMA4_QTEMP: "2.0"}
 server: {host: 127.0.0.1, port: 8060}
 memory: {gpu-headroom-mib: 768}
 models:
   gemma4-12b:
     aliases: [gemma4-12B-radiance-i8g, gemma4-12B-bf16-vision-256k, gemma4-12b-bf16-vision-256k]
-    model: /home/nipuna/radiance-models/gemma4-12b/gemma4-12b-i8g.rad
+    model: /mnt/fast/radiance-models/gemma4-12b/gemma4-12b-i8g.rad
     tp: 2
     tp-wire: exact
     kv-cache-dtype: bf16
     max-num-seqs: 4
     max-model-len: 262144
     prefix-cache-mib: 16384
+    prefix-resume: nearest
+    num-speculative-tokens: 10
+    draft-window: fixed
+    draft-depth: adaptive
+    draft-depth-stop: 0.5
+    draft-depth-load: "on"
+    draft-depth-load-from: 1
+    draft-depth-load-min: 1
+    draft-depth-load-calib: static
+    draft-depth-load-tok-ms: "0.2,0.35,0.4,0.5"
+    draft-depth-load-row-ms: "0.75,0.5,0.5,0.45"
+    draft-depth-load-round-ms: "0.75,1.0,1.1,1.2"
+    draft-coupling: "on"
+    draft-verify: traversal
+    draft-suffix: "on"
+    draft-suffix-max: 10
+    draft-suffix-min-score: 0.1
+    draft-hybrid: "off"
     temp: 1.0
     top-p: 0.95
     top-k: 64

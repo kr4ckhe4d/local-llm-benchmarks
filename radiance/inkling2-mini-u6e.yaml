@@ -18,7 +18,16 @@
 #   conversation's KV is copied to a 16 GiB pinned host tier, so one pushed out of VRAM comes back from RAM instead
 #   of being prefilled again. ~100K-token conversation sent back after three others (benchmarks/radiance-prefix):
 #   Qwen4 IQ6R 8.5 -> 1.5 s to first token, Inkling 15.7 -> 0.6 s, Qwen3.8-27B (60K) 26.3 -> 8.7 s. Locks 16 GiB more.
-server: {host: 127.0.0.1, port: 8060, kernels: libr4d}
+# - Since 2026-12-25 (the setup before it: benchmarks/radiance-213/ink-now.yaml) on Radiance 2.13.0 with a change made here (image radiance:coupled-drafts, benchmarks/radiance-213/build-plugins.sh and coupled-drafts.patch; radiance-inkling.md): its DFlash2
+#   drafter can be coupled. Coding turns 161 -> 205 tok/s, first token of a follow-up 0.50 -> 0.26 s, same file, KLD 0.0027 -> 0.0030.
+#   - draft-coupling, draft-verify traversal: the guesses are drawn with the dice the model then uses; the odds of every word stay the model's. Needs the kernel libraries the old
+#     "kernels: libr4d" left out, so that key is gone.
+#   - draft-window fixed, draft-depth adaptive, stop 0.25: of the 7 guesses, those are checked that the drafter is sure enough of (a checked guess costs ~1 ms, a token saves ~5).
+#   - draft-suffix up to 7 tokens: also guess what followed the last tokens the previous time they occurred. draft-hybrid off: that one's older sibling.
+#   - prefix-resume nearest + checkpoint-draft-window: a follow-up resumes at the nearest snapshot, and the snapshots hold the drafter's 2,048-token window (1 GiB more locked RAM), which was
+#     read again on every turn before.
+router-image: radiance:coupled-drafts
+server: {host: 127.0.0.1, port: 8060}
 memory: {gpu-headroom-mib: 768}
 models:
   inkling2-mini:
@@ -31,9 +40,19 @@ models:
     max-model-len: 262144
     max-num-seqs: 4
     prefix-cache-mib: 16384
+    prefix-resume: nearest
+    checkpoint-draft-window: true
     vision-tower-placement: ram
     num-speculative-tokens: 7
-    draft-window: adaptive
+    draft-window: fixed
+    draft-depth: adaptive
+    draft-depth-stop: 0.25
+    draft-coupling: "on"
+    draft-verify: traversal
+    draft-suffix: "on"
+    draft-suffix-max: 7
+    draft-suffix-min-score: 0.1
+    draft-hybrid: "off"
     chat-template-kwargs: {reasoning_effort: 0}
     reasoning-effort-budgets:
       low: {max-tokens: 2048}
