@@ -172,11 +172,13 @@ Results: [`results/deepseek-v41-1214-rad/`](benchmarks/agent-eval/results/deepse
 Everything above is with thinking off. This reruns the 8 tasks that DeepSeek 1214 or Qwen4 had failed at least once, three times
 each, with thinking on at high effort ("high" for Qwen4, Mistral 5 Nano and DeepSeek; `xhigh`, its template's top level, for Glimmer), up to
 32,768 tokens a reply, and the reasoning sent back every turn. Qwen4, Mistral 5 Nano (also called NemoChonk) and Cascade 3 ran as the router
-serves them, on Radiance with both cards and 256K; Glimmer on its new setup of 2026-12-24. The scores cannot be set against the 63-run ones.
+serves them, on Radiance with both cards and 256K; Glimmer on its new setup of 2026-12-24. The two "quicker" and "faster" rows are the same models on newer
+setups. The scores cannot be set against the 63-run ones.
 
 | | runs pass | same tasks, thinking off | false claims | right when it says "done" | turn limit | turns / run | wall / run | tokens / run |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **Qwen4-35B-A3B IQ6R** | **24/24** | 11/24 | 0 | 17/17 | 7 | 32.7 | 1.3 min | 16.0K |
+| **Qwen4, the quicker setup** | **24/24** | not run | 0 | 17/17 | 7 | 33.5 | **1.0 min** | 14.6K |
 | **Mistral 5 Nano 95B-A7B IQ8R** | **24/24** | not run | 0 | **24/24** | 0 | 20.9 | 1.9 min | 11.5K |
 | **Mistral 5 Nano, the faster setup** | **24/24** | not run | 0 | **24/24** | 0 | 18.9 | **1.0 min** | **11.2K** |
 | **Glimmer 1.5 30B Uncensored IQ4R-V4** | **24/24** | not run | 0 | 19/19 | 5 | 35.6 | 2.6 min | 22.8K |
@@ -205,6 +207,10 @@ Runs that pass, with minutes a run in brackets:
 * **A faster Mistral 5 Nano setup draws level with Qwen4 on time too**: 24 of 24 pass at 1.0 min a run, 45% less time per task than before (p < 0.001) and equal to Qwen4's task by
   task (p = 0.95, [compare-time.py](benchmarks/agent-eval/compare-time.py)). With only the settings changed it was 23 of 24 at 1.2. It is on the router since
   2026-12-24: [mistral5-nano-radiance.md](mistral5-nano-radiance.md).
+* **A quicker Qwen4 setup scores the same** (2026-12-24): 24 of 24, with the same number of turns and of rightly finished runs. A run took 1.0 min instead of 1.3. The runs vary
+  too much to call that proven (p = 0.35, task by task: in one of them the model's own shell commands timed out for four minutes), but the model's part of it is measured over 800 replies:
+  409 tok/s against 385, and 0.12 s to the first token of a follow-up instead of 0.32, so a reply takes 1.19 s instead of 1.58. It is on the router since
+  2026-12-24: [radiance-qwen4.md](radiance-qwen4.md#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24).
 * **Glimmer 1.5 passes all 24 too, but takes longer** (2026-12-24): 2.6 min a run, about 2.4 times as long as Qwen4 or the faster Mistral 5 Nano on the same task
   (p < 0.001). It writes more (22.8K tokens a run against 16.0K and 11.2K) and more slowly (197 tok/s over all 24 runs, against 385 and 221). `slow-dedupe` takes it 6.5 min. In 5 runs
   it used every turn, each time with the bug already fixed. This is the setup with Radiance's two-card fault patched; the faulty one was not run here
@@ -232,6 +238,7 @@ Runs that pass, with minutes a run in brackets:
   ([the excluded run](benchmarks/agent-eval/results/pilot-deepseek-v41-think-excluded/README.md)).
 
 Results: [`qwen4-35B-A3B-iq6r-think/`](benchmarks/agent-eval/results/qwen4-35B-A3B-iq6r-think/summary.txt),
+[`qwen4-35B-A3B-iq6r-fast-think/`](benchmarks/agent-eval/results/qwen4-35B-A3B-iq6r-fast-think/summary.txt),
 [`mistral5-nano-iq8r-think/`](benchmarks/agent-eval/results/mistral5-nano-iq8r-think/summary.txt),
 [`mistral5-nano-iq8r-g128-think/`](benchmarks/agent-eval/results/mistral5-nano-iq8r-g128-think/summary.txt),
 [`glimmer-1.5-uncensored-iq4r-think/`](benchmarks/agent-eval/results/glimmer-1.5-uncensored-iq4r-think/summary.txt),

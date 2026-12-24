@@ -24,14 +24,16 @@ router serves both engines: llama.cpp presets as llama-server child processes, R
 Speeds are decode, greedy, from the write-ups; presets and their measurements are in
 [`models-preset.ini`](models-preset.ini) and [radiance/](radiance/).
 
-**Radiance** (2.9.0, Docker image `stilldeadcode/radiance`; Mistral 5 Nano runs 2.13.0, Glimmer 2.13.0 with a fix of ours, and Cascade 3 a 2.11.0
-build, each named by `router-image:` in its yaml)
+**Radiance** (2.9.0, Docker image `stilldeadcode/radiance`; since 2026-12-24 the default Qwen4 and Glimmer run 2.13.0 with small fixes of ours and Mistral 5 Nano
+2.13.0 as released, and Cascade 3 runs a 2.11.0 build, each named by `router-image:` in its yaml)
 
 Radiance 2.10.1 (2026-12-16) was tried on 2026-12-18 and rolled back: it refuses the Qwen4 IQ6R containers (no
 kernel for their 6-bit experts on its new int8-activation MoE path, `moe_gemm_q_gated ... dtype=i8a8h`), serves the
 IQ8R ones as garbage (needle recall 0/5, 149 tok/s), and drops `checkpoint-dir`. Qwen3.8, Inkling and Gemma were fine
 on it. `latest` on this PC is retagged to 2.9.0; 2.10.1 stays pulled. Results:
-[benchmarks/radiance-prefix/verify-20261218-r2101/](benchmarks/radiance-prefix/verify-20261218-r2101/README.md).
+[benchmarks/radiance-prefix/verify-20261218-r2101/](benchmarks/radiance-prefix/verify-20261218-r2101/README.md). Radiance
+2.13.0 (2026-12-23) serves the Qwen4 IQ6R file again, as close to BF16 as 2.9.0 does, and the default preset runs on it since 2026-12-24
+([radiance-qwen4.md](radiance-qwen4.md#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24)). The IQ8R presets stay on 2.9.0.
 
 Every preset has a 256K window since 2026-12-19, one preset per model (the 128K, 512K and 1M presets' names are
 aliases of it); each recalled 5/5 facts from a ~246K-token prompt ([radiance-256k.md](radiance-256k.md)). Decode below
@@ -39,7 +41,7 @@ is at a short prompt.
 
 | Preset | Model | Cards | Decode |
 |---|---|---|---:|
-| `qwen4-35B-A3B-radiance-iq6r-256k` (default) | Qwen4 35B-A3B, IQ6R, MTP drafter, E4M3 hyper-connection weights | both | ~366 tok/s |
+| `qwen4-35B-A3B-radiance-iq6r-256k` (default) | Qwen4 35B-A3B, IQ6R, MTP drafter (up to 15 drafts a step), E4M3 hyper-connection weights, vision; Radiance 2.13.0 with two small changes made here (since 2026-12-24, [radiance-qwen4.md](radiance-qwen4.md#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24)). 404 tok/s on coding turns (385 before), a follow-up starts in 0.16 s (0.45 before). Coding with thinking on: 24/24 on the 8 hardest agent-eval tasks at 1.0 min a run | both | ~366 tok/s |
 | `qwen4-35B-A3B-radiance-iq8r-256k` | Qwen4 35B-A3B, IQ8R, DFlash2 drafter | both | ~309 tok/s |
 | `inkling-2-mini-radiance-u6e-256k` | Inkling 2 Mini: int8 attention, 6-bit experts, DFlash2 drafter, vision | both | ~231 tok/s |
 | `gemma4-12B-radiance-i8g-256k` | Gemma 4 12B, int8, drafter, vision and audio | both | ~196 tok/s |
@@ -114,6 +116,7 @@ in the linked files.
 | [radiance-inkling.md](radiance-inkling.md) | Inkling-2-Mini on Radiance 2.8 against llama.cpp: StillDeadcode's IQ4R-V4 with the DFlash2 drafter decodes 199 tok/s on the R9700 (269 on both cards) against llama.cpp UD-Q8_K_XL's 62, and prefills 7-8x faster, but drifts 5x as far from BF16 (KLD 0.0072 against 0.0014). The int8 Radiance build does not load: its DSpark drafter is refused |
 | [radiance-gemma4-12b.md](radiance-gemma4-12b.md) | Gemma 4 12B on Radiance 2.8 against llama.cpp, R9700 alone: an int8 .rad converted here from Google's release decodes 112 tok/s against llama.cpp BF16's 41.5 and prefills 13x faster, at KLD 0.0053 against BF16 (a BF16 .rad: 0.0007, 58 tok/s) |
 | [radiance-qwen38-27b.md](radiance-qwen38-27b.md) | Qwen3.8-27B on Radiance 2.8 against llama.cpp: StillDeadcode's published IQ8R + DFlash2 decodes 93 tok/s on the R9700 at 128K against llama.cpp Q8_0 + MTP's 38.6 on both cards, prefills 1.7x faster and holds 53 tok/s after a 60K prompt (28), at the same quality (KLD against BF16 0.00030 vs 0.00023). Both cards reach 163 tok/s but fit only ~25K tokens. Now the router's Qwen3.8 |
+| [radiance-qwen4.md](radiance-qwen4.md) | **Qwen4-35B-A3B on Radiance**, the router's default model: the ~6-bit IQ6R against llama.cpp's Q6 (as close to BF16, 1.65x the decode and about 3x the prefill on one card), then on both cards with its n-gram table read from the NVMe, and the quicker setup on the router since 2026-12-24: a follow-up starts in 0.16 s instead of 0.45, coding turns 404 tok/s instead of 385, loads in 8 s |
 | [radiance-qwen4-long.md](radiance-qwen4-long.md) | Qwen4 on Radiance past 128K: 512K (now a router preset, i8 KV, 11.5 GiB locked RAM) and 1M both load on the two cards. Needle recall 5/5 from 128K to 1,000,377 tokens; a ~500K prompt prefills in 59 s and decodes at 271 tok/s, 1M in 3 min 48 s at 85 tok/s. i8 KV beat bf16 at every depth; 1M became a preset on 2026-12-18 ([radiance-128gb-ram.md](radiance-128gb-ram.md)) |
 | [deepseek-v41-1214.md](deepseek-v41-1214.md) | **DeepSeek V4.1 Flash 1214** (552B MoE) at ~1.83 bits on both cards with ~98 GiB of experts in RAM, on the author's Radiance fork: ~43 tok/s, 36 after a 248K prompt, recall 5/5 to 248K. agent-eval 53/63 against Qwen4's 50/63 (inside the noise) at about twice the time per run. With thinking on, on the 8 hardest tasks: 22/24, but Qwen4 solves 24/24 nine times faster. Model files deleted 2026-12-23; never on the router. Also the RAM fault it exposed: bit flips at DDR5-5600, clean at 4800 |
 | [radiance-128gb-ram.md](radiance-128gb-ram.md) | Radiance presets after the RAM went from ~30 to 123 GiB: every preset keeps finished conversations in a 16 GiB pinned tier, so one pushed out of VRAM comes back from RAM (a ~100K conversation picked up again: Qwen4 8.5 -> 1.5 s to first token, Inkling 15.7 -> 0.6 s, Qwen3.8 26.3 -> 8.7 s at 60K) at no decode cost; Qwen4 1M is a router preset (5/5 needle recall to 989K). KV streaming from RAM (`kv-resident`) lost at 128K (decode 245 vs 344 at 120K) and 1M |
@@ -3084,10 +3087,10 @@ What is on disk now (2026-12-22) first; every row marked deleted or moved is kep
 
 | Model | Total | Active | Type | Quant | Size | On disk |
 |---|---|---|---|---|---|---|
-| **Qwen4-35B-A3B** (default) | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | Radiance IQ6R, MTP | 52.0GB | yes |
+| **Qwen4-35B-A3B** (default) | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | Radiance IQ6R, MTP | 52.0GB | yes, twice: the NVMe copy is served since 2026-12-24, the first one is still on `/` |
 | Qwen4-35B-A3B | 35B (+20B Engram) | ~3B | same model, DFlash2 drafter | Radiance IQ8R | 58.2GB | yes |
 | Huihui-Qwen4-35B-A3B-abliterated | 35B (+20B Engram) | ~3B | same architecture, DFlash2 drafter | Radiance IQ8R (converted here) | 58.2GB | yes |
-| Qwen4 n-gram tables | 20B n-gram embeddings | — | read from NVMe, `/mnt/fast/radiance-ngram` | — | 3 x 20.5GB | yes |
+| Qwen4 n-gram tables | 20B n-gram embeddings | — | read from NVMe, `/mnt/fast/radiance-ngram` | — | 20.5GB (one file, linked under a name for each `.rad`) | yes |
 | Inkling-2-Mini | 26B | — | Looped MoE (24 stored layers, 6-18 run three times), vision, DFlash2 drafter | Radiance int8 + 6-bit experts | 22.1GB | yes |
 | Huihui-Inkling-2-Mini-abliterated | 26B | — | same architecture and recipe | Radiance int8 + 6-bit experts (converted here) | 22.1GB | yes |
 | Mistral 5 Nano | 95B | 6.7B | MoE, vision, MTP | Radiance IQ8R, MXFP4 experts (converted here) | 59.2GB | yes |

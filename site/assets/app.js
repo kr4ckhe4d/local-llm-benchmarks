@@ -481,27 +481,27 @@
     setTitle(name);
     const files = D.files.filter(f => f.p.startsWith(`benchmarks/${name}/`) || f.p.startsWith(`benchmarks/q8ref/${name}/`));
     const docs = D.docs.filter(d => d.links.includes(name));
-    const t = m.tput, k = m.kldv, b = m.base;
+    const t = m.tput, k = m.kldv || m.kld.chat, b = m.base;   // chat-format KLD where no wikitext one was taken
     const runs = [...m.code].sort((a, b) => b.pass - a.pass);
     const spec = (D.m.spec || []).find(x => x.model === name);
-    const eng = (D.m.engines || []).filter(x => x.model === name && x.arms.length);
+    const eng = (D.m.engines || []).filter(x => (x.model === name || x.also === name) && x.arms.length);
     const mk = (D.m.moek || []).find(x => x.model === name);
     const pt = (D.m.prefixtier || []).filter(x => x.model === name);
-    const rp = (D.m.replay || []).filter(x => x.model === name);
+    const rp = (D.m.replay || []).filter(x => x.model === name || x.also === name);
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><div class="eyebrow"><a href="/models">Models</a> / ${esc(m.family)}</div><h1 style="word-break:break-word">${esc(name)}</h1>
       <p>${t?.gguf || b?.gguf ? `<span class="mono">${esc(t?.gguf || b?.gguf)}</span>` : ''}${t?.flags ? ` · flags <code>${esc(t.flags)}</code>` : ''}${t?.ctx ? ` · ctx ${esc(t.ctx)}` : ''}</p></div>
       <div class="tiles">
         <div class="tile"><div class="v">${t ? fmt(t.tg, 1) : '—'}<small>tok/s</small></div><div class="k">Generation</div><div class="s">${t?.engine === 'strata' ? 'Strata, production config' : t?.draft ? `${/dflash|dspine/i.test(t.gguf || "") ? "draft" : "MTP"} accept ${t.draft}%` : t ? 'mean of ' + t.tg_runs.length + ' runs' : 'not probed'}</div></div>
         <div class="tile"><div class="v">${t?.pp ? fmt(t.pp, 0) : '—'}<small>tok/s</small></div><div class="k">Prefill</div><div class="s">${t?.vram ? fmtInt(t.vram) + ' MiB VRAM' : ''}</div></div>
-        <div class="tile"><div class="v">${k ? k.kld.toFixed(4) : '—'}</div><div class="k">Mean KLD</div><div class="s">${k ? `vs ${k.ref.toUpperCase()} · top-1 same ${k.same_top}%` : 'not measured'}</div></div>
+        <div class="tile"><div class="v">${k ? k.kld.toFixed(4) : '—'}</div><div class="k">Mean KLD</div><div class="s">${k ? `${k.ref === 'chat' ? `<a href="/kld/chat">chat format</a>, vs ${esc(k.base)}` : `vs ${k.ref.toUpperCase()}`} · top-1 same ${k.same_top}%` : 'not measured'}</div></div>
         <div class="tile"><div class="v">${b ? b.pass : '—'}<small>/ 50</small></div><div class="k">Code quality (baseline)</div><div class="s">${b ? (cqCorrected(b) ? 'corrected prompts' : 'old prompts') : ''}${m.best && m.best !== b ? ` · best ${m.best.pass}` : ''}${m.seeds ? ` · ${m.seeds.n} seeds ${fmt(m.seeds.mean, 1)} ± ${fmt(m.seeds.sd, 1)}` : ''}</div></div>
         <div class="tile"><div class="v">${m.cdn ? m.cdn.pct + '%' : '—'}</div><div class="k">Emitted URLs that resolve</div><div class="s">${m.cdn ? `${m.cdn.ok}/${m.cdn.total}` : ''}</div></div>
         <div class="tile"><div class="v">${m.fit ? ctxK(m.fit.max_ctx) : '—'}</div><div class="k">Largest context that fit</div><div class="s">${m.fit ? 'from fit.txt' : ''}</div></div>
       </div>
       ${name.endsWith('-strata') ? `<div class="note">Runs on the Strata engine, not llama.cpp. ${t?.probe ? esc(t.probe) + '. ' : ''}<a href="/strata">Strata tuning, card split and expert-mode results →</a></div>` : ''}
       ${spec ? `<div class="card"><h3>Speculative decoding: drafter comparison</h3><p class="sub">Generation tok/s on the same target, 700 tokens, temp 0, thinking off; hover for draft acceptance and tokens per step. <a href="${fileHref(spec.path)}">${esc(spec.path)}</a></p><div class="legend">${SPEC_TASKS.map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-spec"></div></div>` : ''}
-      ${rp.map((r, j) => `<div class="card"><h3>${esc(r.title)}</h3><p class="sub">${esc(r.note)} Hover for the time a step takes, tokens a step and passes. Write-up: <a href="/doc/${esc(r.doc)}">${esc(r.doc)}</a> · <a href="/files/${esc(r.dir)}/">${esc(r.dir)}/</a></p><div id="c-rp-${j}"></div></div>`).join('')}
+      ${rp.map((r, j) => `<div class="card"><h3>${esc(r.title)}</h3><p class="sub">${esc(r.note)} Hover for the time a step takes, tokens a step and passes. Write-up: <a href="/doc/${esc(r.doc)}">${esc(r.doc)}</a> · <a href="/files/${esc(r.dir)}/">${esc(r.dir)}/</a></p><div id="c-rp-${j}"></div><p class="sub">Wait for the first token of a follow-up turn, seconds (shorter is better):</p><div id="c-rpw-${j}"></div></div>`).join('')}
       ${eng.length ? eng.map((e, j) => `<div class="card"><h3>${esc(e.title)}</h3><p class="sub">${esc(e.note)} Write-up: <a href="/doc/${esc(e.doc)}">${esc(e.doc)}</a> · <a href="/files/${esc(e.run)}/">${esc(e.run)}/</a></p><div class="legend">${e.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${esc(a.label)}</span>`).join('')}</div><div id="c-eng-tg-${j}"></div><div id="c-eng-pp-${j}"></div></div>`).join('') : ''}
       ${pt.map((p, j) => `<div class="card"><h3>${esc(p.label)}: a conversation coming back from RAM (2026-12-18)</h3><p class="sub">Time to first token, thinking off, through the router. A is a ~${Math.round(p.arms[0].size / 1000)}K-token prompt; then other prompts of the same size push it out of the VRAM KV cache; A' is A again with a new question (a conversation picked up again), A'' once more right after. Without a host tier (prefix-cache-mib 0, the setting while the PC had 30 GiB of RAM) A' is prefilled again; with 16 GiB of pinned RAM it is restored. Write-up: <a href="/doc/${esc(p.doc)}">${esc(p.doc)}</a> · <a href="/files/${esc(p.dir)}/">${esc(p.dir)}/</a></p><div class="legend">${p.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${a.mib ? 'prefix tier ' + a.mib / 1024 + ' GiB' : 'no prefix tier'}</span>`).join('')}</div><div id="c-pt-${j}"></div></div>`).join('')}
       ${mk ? `<div class="card"><h3>Active experts k and Eq. 4 (2026-12-13)</h3><p class="sub">Stock is 8 of 256 experts per token. Eq. 4 (arXiv:2612.13386) keeps the trained top-8 router mass as the denominator. Accuracy: AIME 2025, HMMT Feb 2025 and MATH-500 level 5 (194 problems), thinking on, seeds 1 and 2 pooled, on an MI325X. KLD and speed: wikitext-2 and llama-batched-bench on the local cards. Write-up: <a href="/doc/${esc(mk.doc)}">${esc(mk.doc)}</a> · <a href="/files/${esc(mk.dir)}/">${esc(mk.dir)}/</a></p>
@@ -541,6 +541,9 @@
     rp.forEach((r, j) => hbar($(`#c-rp-${j}`), r.rows.map(x => ({ label: x.label, value: x.tps, dim: !x.best, href: fileHref(x.path),
       tip: tipRows(x.label, [['writing', fmt(x.tps, 1) + ' tok/s'], ['one step', fmt(x.ms, 1) + ' ms'], ['tokens a step', fmt(x.per, 2)], ['first token, follow-up turn', fmt(x.warm, 2) + ' s'],
         ['reading an uncached conversation', fmtInt(x.cold) + ' tok/s'], ['passes / tokens', `${x.passes} / ${fmtInt(x.tokens)}`]]) })), { title: 'tok/s', dec: 0, rowH: 24, labW: 290 }));
+    rp.forEach((r, j) => hbar($(`#c-rpw-${j}`), r.rows.map(x => ({ label: x.label, value: x.warm, text: fmt(x.warm, 2) + ' s', dim: !x.best, href: fileHref(x.path),
+      tip: tipRows(x.label, [['first token, follow-up turn', fmt(x.warm, 2) + ' s'], ['reading an uncached conversation', fmtInt(x.cold) + ' tok/s']]) })),
+      { title: 'seconds to the first token', dec: 2, rowH: 24, labW: 290, tickFmt: v => fmt(v, 1) }));
     pt.forEach((p, j) => {
       const names = p.arms[0].steps.map(x => x.name).filter(n => n === 'A' || n.startsWith("A'"));
       const lab = { "A": 'A, first time', "A'": "A', after the others", "A''": "A'', right after" };
@@ -651,7 +654,7 @@
       $('#kchat').style.display = ref === 'chat' ? '' : 'none';
       const rs = rows.filter(r => ref ? r.ref === ref : r.ref !== 'chat').sort((a, b) => a.kld - b.kld);
       $('#kcount').textContent = `${rs.length} measurements`;
-      const lab = r => (r.folder === 'raw' ? r.model.replace('/raw/', '') : r.model).replace('-abliterated-', ' ').replace('qwen3.8-27B-', 'Q3.8-27B ').replace('qwen3.6-35B-A3B-', 'Q3.6-35B ')
+      const lab = r => (r.folder === 'raw' ? r.model.replace('/raw/', '') : r.model).replace('-abliterated-', ' ').replace('qwen3.8-27B-', 'Q3.8-27B ').replace('qwen3.6-35B-A3B-', 'Q3.6-35B ').replace('qwen4-35B-A3B-radiance-', 'Qwen4 ')
         .replace('glimmer-1.5-uncensored-', 'glimmer ').replace('IQ4R-V4-i8head-both-cards-as-released', 'both cards, bug').replace('IQ4R-V4-i8head-both-cards-fixed', 'both cards, fixed').replace(/^(glimmer|huihui-.*) radiance-/, '$1 ');
       redraws.length = 0;
       for (const id of ['#c-k1', '#c-k2']) { const c = $(id); c.replaceWith(c.cloneNode()); }
@@ -1139,6 +1142,7 @@
     // sit next to the same models on the same 8 tasks, never next to the 63-run scores
     const isThink = a => /-think$/.test(a.label);
     const THINK = [['qwen4-35B-A3B-iq6r-think', 'qwen4-35B-A3B-q6', 'Qwen4-35B-A3B'],
+      ['qwen4-35B-A3B-iq6r-fast-think', null, 'Qwen4, quicker setup'],
       ['mistral5-nano-iq8r-think', null, 'Mistral 5 Nano'],
       ['mistral5-nano-iq8r-g128-think', null, 'Mistral 5 Nano, faster setup'],
       ['deepseek-v41-1214-rad-think', 'deepseek-v41-1214-rad', 'DeepSeek 1214'],

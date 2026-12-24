@@ -390,6 +390,8 @@ CHAT_KLD_MODELS = {
     "qwen4-radiance-IQ8R": "qwen4-35B-A3B-radiance-IQ8R",
     "qwen4-radiance-IQ6R-2.9": "qwen4-35B-A3B-radiance-IQ6R-2.9",
     "qwen4-radiance-IQ6R-2.9-hc-e4m3": "qwen4-35B-A3B-radiance-IQ6R-2.9-hc-e4m3",
+    "qwen4-radiance-IQ6R-2.13": "qwen4-35B-A3B-radiance-IQ6R-2.13",
+    "qwen4-radiance-IQ5R-V4": "qwen4-35B-A3B-radiance-IQ5R-V4",
     "inkling-UD-Q8_K_XL": "inkling-2-mini-UD-Q8_K_XL",
     "inkling-radiance-IQ4R-V4": "inkling-2-mini-radiance-IQ4R-V4",
     "inkling-radiance-i8-pr586": "inkling-2-mini-radiance-i8-pr586",
@@ -910,7 +912,7 @@ def _model_card(m, measurements):
             tput = r
     base = next((r for r in measurements["code"] if r["path"] == f"benchmarks/{m}/code-quality.txt"), None)
     kld = {r["ref"]: r for r in measurements["kld"] if r["model"] == m and r.get("folder") != "raw"}
-    kld = kld.get("bf16") or kld.get("q8_0")
+    kld = kld.get("bf16") or kld.get("q8_0") or kld.get("chat")
     tools = next((r for r in measurements["tools"] if r["model"] == m), None)
     stats, desc = [], []
     if tput and tput.get("tg"):
@@ -924,11 +926,11 @@ def _model_card(m, measurements):
         desc.append(f"code quality {base['pass']}/{base['total']}")
     if kld:
         stats.append(f"KLD {kld['kld']:.4f}")
-        desc.append(f"KL divergence {kld['kld']:.4f} vs {'BF16' if kld['ref'] == 'bf16' else 'Q8_0'}")
+        desc.append(f"KL divergence {kld['kld']:.4f} vs " + {"bf16": "BF16", "q8_0": "Q8_0"}.get(kld["ref"], f"{kld.get('base')} (chat format)"))
     if tools:
         desc.append("tool calling " + ("clean" if tools.get("ok") else "broken"))
     title = f"{m} benchmark" + (f": {', '.join(stats[:2])}" if stats else "")
-    d = (f"{m} measured with {'Radiance' if (tput or {}).get('engine') == 'radiance' else 'llama.cpp'} on an RX 9070 XT + Radeon AI PRO R9700"
+    d = (f"{m} measured with {'Radiance' if (tput or {}).get('engine') == 'radiance' or '-radiance-' in m else 'llama.cpp'} on an RX 9070 XT + Radeon AI PRO R9700"
          + (": " + ", ".join(desc) + "." if desc else ": throughput, VRAM fit and quality probes."))
     return title, d, stats
 
@@ -1202,17 +1204,22 @@ def main():
 
     # what the router serves now, for a model whose folder also holds runs of older setups (Mistral 5 Nano: its llama.cpp preset,
     # a batch-size test, Radiance before 2026-12-24; Glimmer: the stock model on llama.cpp, removed): the headline number, and the
-    # only one on the front page's chart
+    # only one on the front page's chart. Qwen4's goes on the page that has its accuracy; qwen4-speed's two charts are there too (ALSO_ON)
+    QWEN4_NOW = "qwen4-35B-A3B-radiance-IQ6R-2.13"
+    ALSO_ON = {"benchmarks/qwen4-speed/run-bench": QWEN4_NOW, "benchmarks/qwen4-speed/run-long": QWEN4_NOW}
     served = {"mistral5-nano": "benchmarks/mistral5-nano/radiance/router-20261224/throughput.txt",
-              "glimmer-1.5": "benchmarks/glimmer-uncensored-radiance/router-20261224/throughput.txt"}
+              "glimmer-1.5": "benchmarks/glimmer-uncensored-radiance/router-20261224/throughput.txt",
+              QWEN4_NOW: "benchmarks/qwen4-speed/router-20261224/throughput.txt"}
     for r in measurements["throughput"]:
         if r["path"].startswith("benchmarks/glimmer-uncensored-radiance/"):   # its charts are on glimmer-1.5's page
             r.update(model="glimmer-1.5", engine="radiance", label="glimmer-1.5-uncensored-iq4r", gguf="glimmer-unc-iq4r-v4.rad with Meta's DFlash2 drafter")
+        if r["path"].startswith("benchmarks/qwen4-speed/"):
+            r.update(model=QWEN4_NOW, engine="radiance", label="qwen4-35B-A3B-iq6r", gguf="qwen4-35b-a3b-iq6r-mtp-ple8.rad")
         if r["path"] == served.get(r["model"]):
             r.update(served=True, engine="radiance")
-        # the router's other Radiance presets, same probe (radiance-256k.md); that folder's Mistral 5 Nano run is of its old setup
+        # the router's other Radiance presets, same probe (radiance-256k.md); that folder's Mistral 5 Nano and Qwen4 IQ6R runs are of their old setups
         m = re.match(r"benchmarks/radiance-256k/run-20261219-1817/throughput-(.+)-radiance-(.+)-256k[.]txt$", r["path"])
-        if m and m[1] != "mistral5-nano":
+        if m and (m[1], m[2]) not in (("mistral5-nano", "iq8r"), ("qwen4-35B-A3B", "iq6r")):
             r.update(engine="radiance", label=f"{m[1].replace('-abliterated', '')}-{m[2]}")
     measurements["throughput"].sort(key=lambda r: not r.get("served"))   # first, so the pickers below keep it
 
@@ -1364,6 +1371,12 @@ def main():
     # llama.cpp's single-stream tests in branch-np1.json and its streams test in branch-np4.json
     # (run folder, model page it belongs on, write-up, card title, card note, [(json files, arm label, engine)])
     OTHER_ENGINE_RUNS = [
+        ("benchmarks/qwen4-speed/run-bench", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4.md",
+         "Radiance IQ6R: the setup of 2026-12-12 against the quicker one of 2026-12-24",
+         "The same model file, both cards, 256K window, greedy, thinking off, timed from the client, one run each, so 5-10% is noise. This test does not show "
+         "what changed most: the wait before a follow-up turn and the server's start (see the write-up). The new setup is Radiance 2.13.0 with two small changes and up to 15 drafts a step.",
+         [(("bench-now.json",), "setup of 2026-12-12 (Radiance 2.9.0)", "radiance"),
+          (("bench-dg15.json",), "on the router since 2026-12-24 (Radiance 2.13.0, changed)", "radiance")]),
         ("benchmarks/radiance-q6/run-20261210-1637", "qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4.md",
          "Other engines on the same card",
          "All on the R9700 alone at 80K context, n-gram table pinned in RAM, timed from the client, greedy, "
@@ -1591,13 +1604,19 @@ def main():
                          "prefill": [{"tokens": r["prompt_tokens"], "tps": round(r["prefill_tps"])} for r in one.get("prefill", [])],
                          "conc": [{"streams": c["streams"], "tps": round(c["aggregate_tps"], 1)} for c in conc.get("conc", [])]})
         else:
-            measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "title": title,
+            measurements["engines"].append({"run": run, "model": model, "also": ALSO_ON.get(run), "doc": doc_slug(doc), "title": title,
                                             "note": note, "arms": arms})
 
     # Saved coding conversations sent again (benchmarks/mistral5-nano/radiance/replay-bench.py): one JSON per setup and saved run (NAME,
     # NAME-2, NAME-3), pooled over the passes there are; steps = tokens not accepted from a draft. Rows: file name, label, 1 = the new setup
     measurements["replay"] = []
     for model, doc, rp, title, note, rp_rows in [
+        ("qwen4-35B-A3B-UD-Q6_K_XL", "radiance-qwen4.md", "benchmarks/qwen4-speed/run-long",
+         "Qwen4-35B-A3B IQ6R on Radiance: writing speed and waits on real coding turns, change by change (2026-12-24)",
+         "Saved agent-eval conversations (Mistral 5 Nano's, on the 8 hardest tasks) sent again: six turns each, up to 800 tokens a reply, thinking at "
+         "effort high. Each bar adds to the one above and is 144 replies in three passes, good to about \u00b14% for the writing speed; the waits are steady.",
+         [("now", "setup of 2026-12-12", 0), ("nohyb", "stock Radiance 2.13.0", 0), ("lg", "+ matrix kernel launched early", 0),
+          ("lg7", "+ 7 drafts, resume at snapshot", 0), ("dg15", "+ up to 15 drafts: on the router", 1)]),
         ("mistral5-nano", "mistral5-nano-radiance.md", "benchmarks/mistral5-nano/radiance/run-20261223-speed",
          "Mistral 5 Nano: writing speed on real coding turns, change by change (2026-12-23)",
          "Saved agent-eval conversations sent again: the 8 hardest tasks, three turns each, up to 400 tokens a reply, thinking on. Each bar adds "
@@ -1625,7 +1644,7 @@ def main():
                              "warm": round(sum(j["warm_ttft"] for j in js) / len(js), 2),
                              "cold": round(sum(j["cold_prefill_tok_s"] for j in js) / len(js))})
         if len(rows) == len(rp_rows):
-            measurements["replay"].append({"model": model, "doc": doc_slug(doc), "dir": rp, "title": title, "note": note, "rows": rows})
+            measurements["replay"].append({"model": model, "also": ALSO_ON.get(rp), "doc": doc_slug(doc), "dir": rp, "title": title, "note": note, "rows": rows})
 
     # Radiance's pinned prefix tier (benchmarks/radiance-prefix/prefix.py, radiance-128gb-ram.md): time to first token
     # of a ~60-100K conversation sent, pushed out of VRAM by others, then sent back; one JSON per preset and tier size

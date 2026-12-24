@@ -7,6 +7,119 @@ speed, about 3x its prefill, and 2.2x its 4-stream throughput**, against the [UD
 the router serves. Evidence: [benchmarks/radiance-q6/](benchmarks/radiance-q6/). Against BF16 its output is as close as the
 GGUF's (KLD 0.028 vs 0.027, same top token 95.8% vs 96.4%; [Quality](#quality)).
 
+**A quicker setup (2026-12-24):** [below](#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24). The same model file at the same accuracy, but a follow-up turn starts in
+0.16 s instead of 0.45, coding turns are written about 5% faster, and the model loads in 8 s instead of 61. On the router since 2026-12-24.
+
+## Quicker starts and follow-ups, and 5% faster writing (2026-12-24)
+
+The user asked whether Qwen4 could be made faster as well, after [Mistral 5 Nano](mistral5-nano-radiance.md#faster-234-toks-on-coding-turns-up-from-121-2026-12-23) (1.9 times) and
+[Muse Glimmer](glimmer-uncensored-radiance.md#faster-and-more-accurate-on-two-cards-2026-12-24) (1.8 times). There was much less to find here: this setup had been tuned when it was
+made (up to 6 drafts a step with an adaptive stop, lighter number formats). Writing gains about 5%. The waits shrink a lot more: the first token of a follow-up turn, a new conversation, the model's load, and
+most of all several sessions at once.
+
+**On the router since the evening of 2026-12-24** as `qwen4-35B-A3B-radiance-iq6r-256k`, under the same names as before
+([radiance/qwen4-35B-A3B-iq6r.yaml](radiance/qwen4-35B-A3B-iq6r.yaml)). The setup of 2026-12-12 is kept in [preset-20261224.yaml](benchmarks/qwen4-speed/preset-20261224.yaml).
+
+| | setup of 2026-12-12 | **new setup** |
+|---|---:|---:|
+| First token of a follow-up turn, average (median) | 0.45 s (0.34) | **0.16 s** (0.13) |
+| A whole follow-up reply (about 240 tokens) | 1.09 s | **0.75 s** |
+| Follow-ups that waited over a second | 21 of 264 (up to 3.0 s) | 2 of 264 (up to 2.4 s) |
+| First token of a new conversation (~19K tokens) | 2.00 s | **1.38 s** |
+| ... of a long one (~65K tokens) | 6.26 s | **5.06 s** |
+| Writing, coding turns | 385 tok/s | **404 tok/s** (+5.2%, 95% interval 1.9 to 9.0) |
+| Tokens a step (accepted drafts included) | 3.38 | 3.79 |
+| One step | 8.8 ms | 9.4 ms |
+| Writing, over 24 whole coding runs (about 800 replies) | 385 tok/s | **409 tok/s** |
+| ... a reply there, with the wait before it | 1.58 s | **1.19 s** |
+| agent-eval's 8 hardest tasks x3, thinking on | 24/24, 1.3 min a run | **24/24**, 1.0 min a run |
+| Three coding sessions at once: tokens a second, waits included | 151 | **378** |
+| ... first token of a follow-up turn | 1.48 s | **0.14 s** |
+| Standard test, greedy, short prompts | 364 tok/s | 366 tok/s |
+| ... at 30K / 112K / 183K tokens | 358 / 332 / 267 | 341 / 288 / 317 |
+| Reading a 30K / 109K / 184K-token prompt | 11.3K / 11.1K / 10.7K tok/s | 13.4K / 11.8K / 9.8K tok/s |
+| Four requests at once, total | 631 tok/s | 601 tok/s |
+| KLD against BF16 (lower is closer) | 0.0283 | 0.0284 |
+| Same top token as BF16 | 95.95% | 95.95% |
+| Loading | 61 s | **8 s** |
+| Locked RAM | 28.4 GiB | 36.1 GiB |
+
+How it was measured: the waits, the writing and the steps come from [replay-bench.py](benchmarks/mistral5-nano/radiance/replay-bench.py), which sends saved agent-eval conversations
+again: Mistral 5 Nano's on the 8 hardest tasks (twice, with replies of up to 400 and up to 800 tokens), Qwen4's own, and Cascade 3's long ones (26K to 103K tokens); thinking at
+effort `high`, the preset's own sampling, 360 replies a setup ([pool.py](benchmarks/qwen4-speed/pool.py) puts them together and resamples the conversations for the interval). The
+standard test is [engine-bench.py](benchmarks/radiance-q6/engine-bench.py), one run each, so differences of 5 to 10% in it are mostly noise. Several sessions at once:
+[parallel.py](benchmarks/qwen4-speed/parallel.py). Everything on both cards with the 256K window, on one day, in [benchmarks/qwen4-speed/](benchmarks/qwen4-speed/).
+
+One thing got slower: with two to four requests at once, each writes 3 to 9% slower than before (both tests agree; it comes with 2.13.0, not with the longer chains). In
+real sessions the shorter waits outweigh that by far: two at once get 295 tokens a second in all instead of 174, three get 378 instead of 151.
+
+### Where it comes from
+
+One set of coding turns (six a conversation, up to 800 tokens each, 144 replies a row), one change after the other:
+
+| Change | Writing, tok/s | step with 2 / 4 / 6 drafts, ms | tokens a step | follow-up's first token | new conversation |
+|---|---:|---:|---:|---:|---:|
+| the setup of 2026-12-12: Radiance 2.9.0, up to 6 drafts a step | 365 | 7.51 / 9.37 / 11.33 | 3.20 | 0.37 s | 2.00 s |
+| Radiance 2.13.0, `draft-hybrid: off` | 361 | 7.85 / 9.51 / 11.44 | 3.24 | 0.18 s | 1.37 s |
+| + a matrix kernel that is launched ahead | 383 | 7.57 / 9.25 / 11.12 | 3.36 | 0.18 s | 1.37 s |
+| + up to 7 drafts, `prefix-resume: nearest` | 380 | 7.57 / 9.19 / 10.86 | 3.35 | 0.14 s | 1.38 s |
+| **+ up to 15 drafts** | **392** | 7.57 / 9.20 / 10.87 | 3.65 | 0.14 s | 1.38 s |
+
+The text of two setups differs, so a row's tok/s is good to about 4%. The step times do not depend on the text and repeat to within 1%.
+
+- **Radiance 2.13.0** brings the waits down, not the writing. It keeps the snapshots of the recurrent layers, which a follow-up turn resumes from, in RAM. 2.9.0 wrote them to
+  the SATA drive and lost some while the drive was busy ("checkpoint not committed" in its log), and the follow-up then read thousands of tokens again: worst with several
+  sessions at once. Its steps are 3% slower, the price of a barrier that fixes a freeze of two-card setups (Radiance
+  [issue 1008](https://codeberg.org/StillDeadcode/radiance/issues/1008): both cards at 100% and no more tokens, reported with Qwen4 up to 2.10.1). The setup of 2026-12-12 still
+  has that flaw, though no freeze has been noticed here.
+- **The matrix kernel** wins that 3% back. Radiance queues most of a step's work ahead: a "chained" kernel is launched early and waits on the card for the one before it. In
+  2.11.0 the recurrent layers got a new int8 matrix kernel that cannot do this, 30 times a step. One compare changed in the kernel library
+  ([patch-libr4d.py](benchmarks/qwen4-speed/patch-libr4d.py)) makes it take the older kernel, which can. The answers stay the same (KLD 0.0284 with either).
+- **`prefix-resume: nearest`** lets a follow-up resume at the last snapshot instead of the last full 2,048 tokens, so about 900 tokens fewer are read again.
+- **Longer chains of drafts.** The drafter goes on for as long as it is sure (it has to be 85% sure), so a higher limit only matters where the text is easy to guess. Until now a limit
+  above 7 made *every* step 0.4 ms slower, because the model's plugin then dropped the kernel that does two of the recurrent layers' jobs in one. The kernel itself has served short
+  steps behind a deeper cache since Radiance 2.5.0; only the plugin's rule was never updated. [deep-chain.patch](benchmarks/qwen4-speed/deep-chain.patch) changes that one
+  condition: steps of up to 7 drafts stay as fast as they were, and only the longer ones take the two slower kernels. The limit can go to 15 for no extra VRAM.
+- **Loading** is quick because the model file now lies on the NVMe drive instead of the SATA one. The old setup loads as fast from there.
+
+[build-image.sh](benchmarks/qwen4-speed/build-image.sh) makes the image (`radiance:qwen4-deep-chains`) from the 2.13.0 release with these two changes, in about three minutes.
+
+### Checks
+
+All on the preset exactly as the router starts it ([run-served/](benchmarks/qwen4-speed/run-served/)), on both cards:
+
+- **Accuracy:** KLD against BF16 0.0284, the same as the setup of 2026-12-12 position by position (+0.0001 ± 0.0003).
+- **Accuracy while drafting:** the probabilities written with drafts were compared with those the server gives when it reads the same text back
+  ([write-check.py](benchmarks/qwen4-speed/write-check.py)). They differ by 0.024 with chains of up to 15, 0.020 on the release with up to 7 and 0.022 in the old setup: the model's own
+  rounding noise. On the same text the longer chains make no difference (-0.0008 ± 0.0015).
+- **Coding:** 24 of 24 on agent-eval's 8 hardest tasks x3 with thinking on, as before, with as many turns (33.5 a run, 32.7 before) and no false claims. The runs were shorter, 1.0 min
+  against 1.3, but with this much spread between runs that is not proven (p = 0.35, task by task). The model's own part is clearer: 1.19 s a reply instead of 1.58
+  ([agent-eval.md](agent-eval.md#thinking-on-the-8-hardest-tasks-2026-12-23-and-24-qwen4-mistral-5-nano-and-glimmer-solve-all-24-runs)).
+- **Image and tools:** read the probe image right and made two tool calls at once, then answered from both.
+- **Through the router** ([router-20261224/](benchmarks/qwen4-speed/router-20261224/), [router-check.sh](benchmarks/qwen4-speed/router-check.sh)): the speed is the same. Coding turns
+  406 tok/s with 0.14 s to a follow-up's first token, where the same three sets without the router gave 382 and 0.14 (the replies are sampled, so the text differs); the standard test
+  365. The router's own short probe, one greedy coding prompt, went from 459 (2026-12-19) to 529 tok/s. Image, two tool calls, the thinking levels and 5 of 5 facts at 241K
+  tokens are right there too. The first request after an unload is answered in 8 s. With the idle limit set to 20 s for the test, a reply of 25 s was not cut off, and afterwards
+  both cards and the RAM were free. An unload takes 1 s, where Radiance 2.8 hung on exit and had to be killed (5.5 s).
+- **Recall:** 5 of 5 facts at 120K and at 240K tokens. A 240K-token prompt is read in 24.8 s, and it writes 285 tok/s at that depth.
+- **Thinking levels:** none, low, medium and high all act, with the right answer each time.
+- **Freezes:** none in 40 minutes of mixed traffic, one to four sessions at once ([soak.py](benchmarks/qwen4-speed/soak.py): 2,232 requests, 453K tokens written, 78 replies cut off by
+  the client, no errors). The longest silence inside a reply was 0.29 s. The freezes in the Radiance issue came after 20 to 60 minutes, so this is good evidence, not proof.
+
+### Tried and not used
+
+- **5-bit experts.** StillDeadcode's newer [IQR-V4 series](https://huggingface.co/StillDeadcode/qwen4-35b-a3b-iqr-v4) packs the experts at 5 bits with a better calibration. Put into our
+  file ([take-weights.py](benchmarks/qwen4-speed/take-weights.py) fetches only those weights, 23 of the 47.5 GB), they make a step 3% faster and read prompts 8% faster, but the
+  answers move away from BF16: KLD 0.0328 against 0.0284 (+0.0044 ± 0.0016, [kld-paired.py](benchmarks/qwen4-speed/kld-paired.py)).
+- **DFlash2 drafters** in place of the model's own: 241 tok/s (RadixArk's) and 270 (one tuned for agents) against 337 with the model's own in the same setup. They guess seven
+  tokens in one pass, but only about a quarter of those are accepted, and a step takes longer.
+- **Another way of stopping**: with the stop decided before each draft instead of one draft late, steps are 2% slower and nothing is gained. Letting the drafter go on when it is
+  less sure (60 or 70% instead of 85) gains nothing either: it drafts more and gets less accepted.
+- **Copying drafts from earlier text** (`draft-hybrid`, on by default in 2.13.0): 3% slower steps, no more tokens.
+- **A second kernel edit**, for the attention layers: steps another 1.6% faster, but reading 3 to 4% slower.
+- **The cards' exchanges packed to 8 bits** (`tp-wire: wht6`): a 68K-token conversation is read 8% faster (4.86 s against 5.27), writing is the same, and it rounds. Left out.
+- 8-bit KV cache, the n-gram table in RAM, the word embeddings in VRAM, room for every expert in VRAM, wider reading steps: nothing gained, or less room for conversations.
+
 ## Setup
 
 Both engines on the Radeon AI PRO R9700 alone (ROCm device 1), 80K context, timed from the client over the OpenAI
@@ -63,7 +176,8 @@ the IQ6R's speed and quality ([8-bit](#8-bit-iq8r-runs-on-both-cards-no-better-t
 
 ## In the router
 
-Since 2026-12-10 the router serves it as `qwen4-35B-A3B-radiance-iq6r-128k`. Since 2026-12-11 it is the only Qwen4 preset
+Since 2026-12-10 the router serves it as `qwen4-35B-A3B-radiance-iq6r-128k` (now `-256k`, and since 2026-12-24 with the
+[quicker setup](#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24)). Since 2026-12-11 it is the only Qwen4 preset
 and the launchers' default: the llama.cpp UD-Q6_K_XL and Q8_0 files and their presets were deleted (the IQ6R, IQ8R and
 GGUFs all scored the same against BF16, [8-bit](#8-bit-iq8r-runs-on-both-cards-no-better-than-the-iq6r-here)). It
 answers to the old preset names (`qwen4-35B-A3B-q6-vision-128k`, `-256k`, `qwen4-128k`, ...) through the preset's
