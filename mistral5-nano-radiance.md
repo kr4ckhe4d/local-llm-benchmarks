@@ -172,7 +172,7 @@ Scripts: [speed-sweep.py](benchmarks/mistral5-nano/radiance/speed-sweep.py) (one
     card count. The shared MoE block it feeds already handles uneven runs (GLM uses it).
   - `80d85ae1`: the port's unit test calls the new signature, and checks uneven splits (`160,352`, three ranks) and
     refusals (a list that does not sum to 512, an odd count).
-- **Image:** `docker/build.sh -t gfx1201` gives `radiance:80d85ae191e2`. All 221 host tests passed. The build fetches
+- **Image:** `docker/build.sh -t gfx1201` gives `radiance:80d85ae191e2` (deleted on 2026-12-24, with the container). All 221 host tests passed. The build fetches
   ffmpeg's source from ffmpeg.org, which reset the connection three times; a retry got it.
 - **Container:** Mistral's own release (`mistralai/NemoChonk-Nano-95B-A7B-Preview`, 59 GB, downloaded to `~/hf-src/nemochonk-nano` and deleted on 2026-12-19 after the conversion),
   tokenizer from `tools/tekken_to_hf.py`, converted with the port's `nemochonk-nano-iq8r-head.recipe` (8-bit trunk and LM
@@ -253,7 +253,8 @@ Loaded, it holds 31,987 MiB on the R9700 and 15,667 on the 9070 XT, 679 of them 
 - **Idle unload** ([router-idle.sh](benchmarks/mistral5-nano/radiance/router-idle.sh), with the limit cut from 900 s to 20): a 42 s reply was not cut short, the
   model unloaded 23 s after it, all VRAM and RAM came back, and the next request loaded it again.
 
-The setup before ran the fork image `radiance:80d85ae191e2` with a bf16 cache and two drafts a step; its yaml is in git history (commit `6dac7b3`).
+The setup before ran the fork image `radiance:80d85ae191e2` with a bf16 cache and two drafts a step; its yaml is in git history (commit `6dac7b3`). Its model file
+(59.5 GB) and image were deleted on 2026-12-24 (user: "Delete them"). Going back means downloading Mistral's release again, building the fork branch and converting with its recipe ([Build](#build-2026-12-19)).
 
 ## The other Radiance presets
 
@@ -303,7 +304,8 @@ preset as it was then, up to 32,768 tokens a reply. The requests named effort `h
   turns halfway through an edit. One miss in 24 is within luck (p = 1.0).
 - **No overthinking here.** The longest of its replies was 5,935 tokens and the longest run took 5.8 minutes. [One published test](https://lowvramlab.com/notes/mistral-5-nano-8gb-vram)
   of a Q4 build, writing whole programs in one reply at `high`, hit its 24K limit on all 8 tasks. This is an 8-bit build working in short turns.
-- **Ask for `high` when coding with it.** `low`, what the router gives by default, was not tested.
+- **Ask for `high` when coding with it.** `low`, what the router gives by default, was not tested. In DeepSeek Harness, picking "high" sends `high` since
+  2026-12-24 (it sent `max` before): [templates/dsh-cordis.patch.yml](templates/dsh-cordis.patch.yml).
 - **It takes more of the PC**: 46 GiB of VRAM and 63 GiB of locked RAM, against Qwen4's 29 and 28 as the router runs them now.
 
 Per task: [agent-eval.md](agent-eval.md). Scripts: [hook-think-high.sh](benchmarks/mistral5-nano/hook-think-high.sh),
