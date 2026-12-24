@@ -38,6 +38,7 @@ temperature (default -1, llama-server's raw softmax; Radiance wants 0 and report
 either way). BIN, MODELS, FLAGS and LOGDIR override the llama-server binary, model directory, flags and log
 directory (e.g. upstream llama-server on a rented GPU). PARALLEL (default 1): prompts scored at once on an external
 server; the batching adds rounding noise of the size of a second run's, so do not mix it into a close comparison.
+EVERY (default 1): score only every EVERY-th prompt, for a quick look; cmp then compares the prompts both files have.
 """
 import json, math, os, subprocess, sys, time, urllib.request
 
@@ -46,6 +47,7 @@ MODELS = os.environ.get("MODELS", "/home/nipuna/llama.cpp/models")
 PORT = int(os.environ.get("PORT", 8099))
 K = int(os.environ.get("K", 100))
 PARALLEL = int(os.environ.get("PARALLEL", "1"))
+EVERY = int(os.environ.get("EVERY", "1"))
 EXTERNAL = False
 TEMPLATE_KWARGS = os.environ.get("TEMPLATE_KWARGS", '{"enable_thinking": false}')  # Inkling: {"reasoning_effort": 0}
 N_ANSWER = int(os.environ.get("N_ANSWER", 160))
@@ -151,9 +153,11 @@ def run(label, model, out, ref=None):
                 r = refd["items"][n]
                 return {"prompt": PROMPTS[n], "prompt_tokens": r["prompt_tokens"], "answer": r["answer"], "top": force(r["prompt_tokens"], r["answer"])}
             t0 = time.time()
-            with ThreadPoolExecutor(PARALLEL) as pool: items = list(pool.map(one, range(len(PROMPTS))))
+            with ThreadPoolExecutor(PARALLEL) as pool: items = list(pool.map(one, range(0, len(PROMPTS), EVERY)))
             print(f"  {len(items)} prompts, {PARALLEL} at once, forced in {time.time()-t0:.0f}s", flush=True)
         for n, text in enumerate(PROMPTS if not items else []):
+            if n % EVERY:
+                continue
             ptoks = refd["items"][n]["prompt_tokens"] if EXTERNAL else prompt_tokens(text)
             if refd:
                 assert refd["items"][n]["prompt_tokens"] == ptoks, f"prompt {n} tokenises differently"
@@ -174,6 +178,8 @@ def run(label, model, out, ref=None):
 def cmp(ref, test):
     R, T = json.load(open(ref)), json.load(open(test))
     klds, agree, n, skipped = [], 0, 0, 0
+    byprompt = {i["prompt"]: i for i in R["items"]}
+    R["items"] = [byprompt[t["prompt"]] for t in T["items"]]
     for ri, ti in zip(R["items"], T["items"]):
         assert ri["answer"] == ti["answer"]
         for rp, tp in zip(ri["top"], ti["top"]):

@@ -501,8 +501,8 @@
       </div>
       ${name.endsWith('-strata') ? `<div class="note">Runs on the Strata engine, not llama.cpp. ${t?.probe ? esc(t.probe) + '. ' : ''}<a href="/strata">Strata tuning, card split and expert-mode results →</a></div>` : ''}
       ${spec ? `<div class="card"><h3>Speculative decoding: drafter comparison</h3><p class="sub">Generation tok/s on the same target, 700 tokens, temp 0, thinking off; hover for draft acceptance and tokens per step. <a href="${fileHref(spec.path)}">${esc(spec.path)}</a></p><div class="legend">${SPEC_TASKS.map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-spec"></div></div>` : ''}
+      ${rp.map((r, j) => `<div class="card"><h3>${esc(r.title)}</h3><p class="sub">${esc(r.note)} Hover for the time a step takes, tokens a step and passes. Write-up: <a href="/doc/${esc(r.doc)}">${esc(r.doc)}</a> · <a href="/files/${esc(r.dir)}/">${esc(r.dir)}/</a></p><div id="c-rp-${j}"></div></div>`).join('')}
       ${eng.length ? eng.map((e, j) => `<div class="card"><h3>${esc(e.title)}</h3><p class="sub">${esc(e.note)} Write-up: <a href="/doc/${esc(e.doc)}">${esc(e.doc)}</a> · <a href="/files/${esc(e.run)}/">${esc(e.run)}/</a></p><div class="legend">${e.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${esc(a.label)}</span>`).join('')}</div><div id="c-eng-tg-${j}"></div><div id="c-eng-pp-${j}"></div></div>`).join('') : ''}
-      ${rp.map((r, j) => `<div class="card"><h3>${esc(r.title)}</h3><p class="sub">Saved agent-eval conversations sent again: the 8 hardest tasks, three turns each, up to 400 tokens a reply, thinking on. Each bar adds one change to the one above, except the last, another file; replies are sampled, so a single pass is good to about ±3%. Hover for the time a step takes, tokens a step and passes. Write-up: <a href="/doc/${esc(r.doc)}">${esc(r.doc)}</a> · <a href="/files/${esc(r.dir)}/">${esc(r.dir)}/</a></p><div id="c-rp-${j}"></div></div>`).join('')}
       ${pt.map((p, j) => `<div class="card"><h3>${esc(p.label)}: a conversation coming back from RAM (2026-12-18)</h3><p class="sub">Time to first token, thinking off, through the router. A is a ~${Math.round(p.arms[0].size / 1000)}K-token prompt; then other prompts of the same size push it out of the VRAM KV cache; A' is A again with a new question (a conversation picked up again), A'' once more right after. Without a host tier (prefix-cache-mib 0, the setting while the PC had 30 GiB of RAM) A' is prefilled again; with 16 GiB of pinned RAM it is restored. Write-up: <a href="/doc/${esc(p.doc)}">${esc(p.doc)}</a> · <a href="/files/${esc(p.dir)}/">${esc(p.dir)}/</a></p><div class="legend">${p.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${a.mib ? 'prefix tier ' + a.mib / 1024 + ' GiB' : 'no prefix tier'}</span>`).join('')}</div><div id="c-pt-${j}"></div></div>`).join('')}
       ${mk ? `<div class="card"><h3>Active experts k and Eq. 4 (2026-12-13)</h3><p class="sub">Stock is 8 of 256 experts per token. Eq. 4 (arXiv:2612.13386) keeps the trained top-8 router mass as the denominator. Accuracy: AIME 2025, HMMT Feb 2025 and MATH-500 level 5 (194 problems), thinking on, seeds 1 and 2 pooled, on an MI325X. KLD and speed: wikitext-2 and llama-batched-bench on the local cards. Write-up: <a href="/doc/${esc(mk.doc)}">${esc(mk.doc)}</a> · <a href="/files/${esc(mk.dir)}/">${esc(mk.dir)}/</a></p>
         <div class="grid2"><div><div class="legend">${['all', 'AIME 2025', 'HMMT 2025', 'MATH L5'].map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-mk-acc"></div></div>
@@ -651,7 +651,8 @@
       $('#kchat').style.display = ref === 'chat' ? '' : 'none';
       const rs = rows.filter(r => ref ? r.ref === ref : r.ref !== 'chat').sort((a, b) => a.kld - b.kld);
       $('#kcount').textContent = `${rs.length} measurements`;
-      const lab = r => (r.folder === 'raw' ? r.model.replace('/raw/', '') : r.model).replace('qwen3.8-27B-', 'Q3.8-27B ').replace('qwen3.6-35B-A3B-', 'Q3.6-35B ');
+      const lab = r => (r.folder === 'raw' ? r.model.replace('/raw/', '') : r.model).replace('-abliterated-', ' ').replace('qwen3.8-27B-', 'Q3.8-27B ').replace('qwen3.6-35B-A3B-', 'Q3.6-35B ')
+        .replace('glimmer-1.5-uncensored-', 'glimmer ').replace('IQ4R-V4-i8head-both-cards-as-released', 'both cards, bug').replace('IQ4R-V4-i8head-both-cards-fixed', 'both cards, fixed').replace(/^(glimmer|huihui-.*) radiance-/, '$1 ');
       redraws.length = 0;
       for (const id of ['#c-k1', '#c-k2']) { const c = $(id); c.replaceWith(c.cloneNode()); }
       const tipOf = r => tipRows(r.model, [['reference', r.ref === 'chat' ? 'chat-format vs ' + r.base : r.ref], ['mean KLD', r.kld.toFixed(6)], ['median KLD', r.median], ['99th pct KLD', r.kld99], ['same top token', r.same_top + '%'], ['PPL(Q)/PPL(base)', r.ppl_ratio ?? '—'], ['RMS Δp', r.rms_dp != null ? r.rms_dp + '%' : '—'], ['date', r.date ? r.date.slice(0, 10) : '—']]);
@@ -1141,7 +1142,8 @@
       ['mistral5-nano-iq8r-think', null, 'Mistral 5 Nano'],
       ['mistral5-nano-iq8r-g128-think', null, 'Mistral 5 Nano, faster setup'],
       ['deepseek-v41-1214-rad-think', 'deepseek-v41-1214-rad', 'DeepSeek 1214'],
-      ['cascade3-30B-A3B-iq6r-think', null, 'Cascade 3']]
+      ['cascade3-30B-A3B-iq6r-think', null, 'Cascade 3'],
+      ['glimmer-1.5-uncensored-iq4r-think', null, 'Glimmer 1.5 Uncensored']]
       .map(([on, off, name]) => ({ name, on: ALL.find(a => a.label === on), off: ALL.find(a => a.label === off) })).filter(m => m.on);
     const TT = THINK.length ? Object.keys(THINK[0].on.tasks).sort() : [];
     const sub8 = a => TT.reduce((n, t) => [n[0] + (a.tasks[t]?.pass ?? 0), n[1] + (a.tasks[t]?.n ?? 0)], [0, 0]);
@@ -1181,9 +1183,9 @@
         <div class="card"><h3>How runs end without passing</h3><p class="sub">Per model: false claims (said done, tests fail) and runs that hit the turn limit.</p><div id="g-fail"></div></div>
       </div>
       ${THINK.length ? `<div class="section-h"><h2>Thinking on: the eight hardest tasks</h2></div>
-      <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">The scores above are with thinking off. These are the 8 tasks that DeepSeek or Qwen4 failed at least once that way, run three times each with thinking on (each model's default effort). They cannot be compared with the 63-run scores.</p>
+      <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">The scores above are with thinking off. These are the 8 tasks that DeepSeek or Qwen4 failed at least once that way, run three times each with thinking on at high effort. They cannot be compared with the 63-run scores.</p>
       <div class="grid2">
-        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off (Mistral 5 Nano and Cascade 3 were not run that way).</p><div id="g-think"></div></div>
+        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off (Mistral 5 Nano, Cascade 3 and Glimmer were not run that way).</p><div id="g-think"></div></div>
         <div class="card"><h3>Time per run, thinking on</h3><p class="sub">Average minutes from the bug report to the last turn, tool calls included.</p><div id="g-thinkt"></div></div>
       </div>
       <div class="tbl heat"><table><thead><tr><th>task</th>${THINK.map(m => `<th class="n">${esc(m.name)}, on</th>${m.off ? `<th class="n">off</th>` : ''}`).join('')}</tr></thead><tbody>

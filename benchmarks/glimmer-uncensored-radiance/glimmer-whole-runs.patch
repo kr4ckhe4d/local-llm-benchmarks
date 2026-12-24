@@ -1,0 +1,48 @@
+diff --git a/arch/museglimmer/museglimmer.cpp b/arch/museglimmer/museglimmer.cpp
+index 2423c1fe..b2dd182e 100644
+--- a/arch/museglimmer/museglimmer.cpp
++++ b/arch/museglimmer/museglimmer.cpp
+@@ -404,19 +404,33 @@ static int declare(RadBuilder* b, const RadModelMeta* meta, const RadBuildCtx* c
+             m.rot_group = linear_w8h_group(e);
+             break;
+         }
+-    /* A rotated trunk's down projection splits along K, which must land on a `rot_group`-column
+-     * boundary. When the even TP share cuts a group (e.g. n_ff = 19968 = 78 * 256 at TP4 gives
+-     * 4992 = 19.5 * 256) but the whole width is whole groups and at least one group a rank, split
+-     * by whole groups instead: the first nb % world ranks take one group more, and the FFN
+-     * all-reduce sums the partials as usual. */
++    /* The feed-forward width splits by whole units. A rotated down projection splits along K, which
++     * must land on a `rot_group`-column boundary, and a trellis runs down gate|up's rows, so each
++     * part's cut must land on a run boundary too. The GEMM checks only the two parts' sum: 19968
++     * rows in runs of 512 are 39 runs, TP2's even share is 19.5, both parts together 39 again, so
++     * it was accepted and every run past the cut read its first rows' states from the wrong codes
++     * (Glimmer 1.5 IQ4R-V4 at TP2: KL 0.053 against 0.020 on one card). */
++    int64_t ff_unit = m.rot_group;
++    if (m.iqr_v4 && g.world > 1)
++        for (int l = 0; l < g.n_layer; ++l) {
++            RAD_ARCH_TRY(premap(l, 5));
++            RadEncoding e{};
++            if (!weight_enc(b, nm.f("blk.%d.%s.weight", l, kTrunkLinear[5]), &e)) continue;
++            const RadEncPlane* run = rad_enc_plane(&e, "trellis");
++            if (run) ff_unit = std::max<int64_t>(ff_unit, run->block[0]);  /* powers of two */
++        }
++    /* When the even TP share cuts a unit (e.g. n_ff = 19968 = 78 * 256 at TP4 gives 4992 =
++     * 19.5 * 256) but the whole width is whole units and at least one unit a rank, split by whole
++     * units instead: the first nb % world ranks take one unit more, and the FFN all-reduce sums the
++     * partials as usual. */
+     int64_t ff_lo = 0, ff_hi = 0;
+-    if (m.rotated_i8 && g.world > 1 && g.n_ff_all % m.rot_group == 0 &&
+-        g.n_ff % m.rot_group != 0 && g.n_ff_all >= (int64_t)g.world * m.rot_group) {
+-        const int64_t nb = g.n_ff_all / m.rot_group;
++    if (m.rotated_i8 && g.world > 1 && g.n_ff_all % ff_unit == 0 &&
++        g.n_ff % ff_unit != 0 && g.n_ff_all >= (int64_t)g.world * ff_unit) {
++        const int64_t nb = g.n_ff_all / ff_unit;
+         const int64_t base = nb / g.world, extra = nb % g.world;
+         const int64_t b0 = (int64_t)g.rank * base + std::min<int64_t>(g.rank, extra);
+-        ff_lo = b0 * m.rot_group;
+-        ff_hi = (b0 + base + (g.rank < extra ? 1 : 0)) * m.rot_group;
++        ff_lo = b0 * ff_unit;
++        ff_hi = (b0 + base + (g.rank < extra ? 1 : 0)) * ff_unit;
+         g.n_ff = ff_hi - ff_lo;
+     }
+     if (m.rotated_i8 && (g.n_embd % m.rot_group || q_dim % m.rot_group ||

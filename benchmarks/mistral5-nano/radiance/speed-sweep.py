@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent; REPO = HERE.parents[2]; NAME = "radiance-m5-sweep"
-FORK, STOCK = "radiance:80d85ae191e2", "stilldeadcode/radiance:2.13.0"
+FORK, STOCK = "radiance:80d85ae191e2", "stilldeadcode/radiance:2.13.0"  # FORK and RAD8 were deleted on 2026-12-24: their setups no longer run
 RAD8 = "/mnt/fast/models/mistral5-nano-rad/nemochonk-nano-iq8r-head.rad"
 RAD3S = "/mnt/fast/models/mistral5-nano-iq3r-s/nemochonk-nano-iq3r-s-mtp.rad"
 RAD8V2 = "/mnt/fast/models/mistral5-nano-rad/nemochonk-nano-iq8r-g128.rad"  # convert.sh: the release again, 2.13.0's own recipe

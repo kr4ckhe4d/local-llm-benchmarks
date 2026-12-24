@@ -7,7 +7,7 @@
 cmp takes, for every prompt and position, how often each item (a digit, or a word) came up in either set, sums a chi-square over them and
 compares it with 2,000 random relabellings of the samples: p says how often chance alone gives a difference that large.
 """
-import collections, json, random, re, sys, urllib.request
+import collections, json, os, random, re, sys, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 PROMPTS = {
@@ -20,7 +20,7 @@ PROMPTS = {
 
 def ask(a):
     host, prompt = a
-    r = urllib.request.Request(f"{host}/v1/completions", json.dumps({"model": "mistral5", "prompt": prompt, "max_tokens": 16,
+    r = urllib.request.Request(f"{host}/v1/completions", json.dumps({"model": os.environ.get("MODEL", "mistral5"), "prompt": prompt, "max_tokens": 16,
         "temperature": 1.0, "top_p": 1.0, "min_p": 0.005, "seed": random.randrange(2**31)}).encode(), {"Content-Type": "application/json"})
     return json.load(urllib.request.urlopen(r, timeout=120))["choices"][0]["text"]
 

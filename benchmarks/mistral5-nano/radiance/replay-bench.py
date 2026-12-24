@@ -21,10 +21,12 @@ p = argparse.ArgumentParser()
 p.add_argument("--host", default="http://127.0.0.1:8060"); p.add_argument("--model", default="mistral5")
 p.add_argument("--runs-dir", default=str(HERE.parents[1] / "agent-eval/results/mistral5-nano-iq8r-think/runs"))
 p.add_argument("--turns", type=int, default=3); p.add_argument("--max-tokens", type=int, default=400)
+p.add_argument("--start", type=float, default=0.45, help="how far into the conversation the replies start, 0 to 1")
 p.add_argument("--rep", type=int, default=1, help="which saved run (r1..r3) and which seeds")
 p.add_argument("--effort", default="high"); p.add_argument("--json")
 p.add_argument("--reads", action="store_true", help="also report what each card read from RAM while writing (samples /stats, so not for timing)")
 p.add_argument("--skip", default="", help="tasks to leave out, comma-separated")
+p.add_argument("--temperature", type=float, help="instead of the server's own; 0 gives every setup nearly the same text, so drafts accepted can be compared")
 a = p.parse_args()
 
 
@@ -44,7 +46,7 @@ def conversations():
             elif pending:
                 c = pending.pop(0)
                 msgs.append({"role": "tool", "tool_call_id": c.get("id", ""), "name": x["tool"], "content": x["result"]})
-        start = max(1, int(0.45 * len(prompts)))
+        start = max(1, min(int(a.start * len(prompts)), len(prompts) - a.turns))
         yield f.stem, prompts[start:start + a.turns]
 
 
@@ -63,7 +65,7 @@ def stats(sign):
 def ask(msgs, seed):
     body = {"model": a.model, "messages": msgs, "tools": ae.TOOLS, "tool_choice": "auto", "max_tokens": a.max_tokens,
             "chat_template_kwargs": {"enable_thinking": True}, "reasoning_effort": a.effort, "seed": seed,
-            "stream": True, "stream_options": {"include_usage": True}}
+            "stream": True, "stream_options": {"include_usage": True}, **({} if a.temperature is None else {"temperature": a.temperature})}
     req = urllib.request.Request(a.host + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
     t0 = time.perf_counter(); first = last = None; usage = {}
     with urllib.request.urlopen(req, timeout=300) as r:

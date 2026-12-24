@@ -410,6 +410,8 @@ CHAT_KLD_MODELS = {
     "glimmer-unc-radiance-IQ8R": "glimmer-1.5-uncensored-radiance-IQ8R",
     "glimmer-unc-radiance-IQ4R-V4": "glimmer-1.5-uncensored-radiance-IQ4R-V4",
     "glimmer-unc-radiance-IQ4R-V4-i8head": "glimmer-1.5-uncensored-radiance-IQ4R-V4-i8head",
+    "glimmer-unc-radiance-IQ4R-V4-i8head-tp2-release": "glimmer-1.5-uncensored-radiance-IQ4R-V4-i8head-both-cards-as-released",
+    "glimmer-unc-radiance-IQ4R-V4-i8head-tp2-fixed": "glimmer-1.5-uncensored-radiance-IQ4R-V4-i8head-both-cards-fixed",
     "cascade3-radiance-IQ8R": "cascade-3-radiance-IQ8R",
     "cascade3-radiance-W4I8": "cascade-3-radiance-W4I8",
     "cascade3-radiance-IQ4R-V4": "cascade-3-radiance-IQ4R-V4",
@@ -1199,9 +1201,13 @@ def main():
                 measurements["fit"].append({**common, **r})
 
     # what the router serves now, for a model whose folder also holds runs of older setups (Mistral 5 Nano: its llama.cpp preset,
-    # a batch-size test, Radiance before 2026-12-24): the headline number, and the only one on the front page's chart
-    served = {"mistral5-nano": "benchmarks/mistral5-nano/radiance/router-20261224/throughput.txt"}
+    # a batch-size test, Radiance before 2026-12-24; Glimmer: the stock model on llama.cpp, removed): the headline number, and the
+    # only one on the front page's chart
+    served = {"mistral5-nano": "benchmarks/mistral5-nano/radiance/router-20261224/throughput.txt",
+              "glimmer-1.5": "benchmarks/glimmer-uncensored-radiance/router-20261224/throughput.txt"}
     for r in measurements["throughput"]:
+        if r["path"].startswith("benchmarks/glimmer-uncensored-radiance/"):   # its charts are on glimmer-1.5's page
+            r.update(model="glimmer-1.5", engine="radiance", label="glimmer-1.5-uncensored-iq4r", gguf="glimmer-unc-iq4r-v4.rad with Meta's DFlash2 drafter")
         if r["path"] == served.get(r["model"]):
             r.update(served=True, engine="radiance")
         # the router's other Radiance presets, same probe (radiance-256k.md); that folder's Mistral 5 Nano run is of its old setup
@@ -1477,7 +1483,7 @@ def main():
          "AtomicChat's abliterated GGUF; the Radiance builds were converted here from its Q8_0 (Radiance 2.9.0, Meta's "
          "DFlash2 drafter). 128K context, greedy, reasoning effort low, timed from the client. Quality against the Q8_0 "
          "(chat KLD, top-20): Q4_K_M 0.036 (93.8% same top token), Radiance IQ4R-V4 0.025 (94.5%; GPTQ, MLP calibrated "
-         "here), Radiance W4A8 0.111 (88.9%; data-free int4 rounding), Radiance IQ8R 0.0013 (98.9%; does not fit the "
+         "here; on one card: on both cards Radiance up to 2.13.0 misreads 1% of the MLP and drifts 0.067, fixed here on 2026-12-24), Radiance W4A8 0.111 (88.9%; data-free int4 rounding), Radiance IQ8R 0.0013 (98.9%; does not fit the "
          "cards with its drafter, so it is not charted). The two-card IQ4R-V4 runs keep the vision tower in host RAM.",
          [(("run-w4a8/llama-q8-df-np1.json", "run-w4a8/llama-q8-df-np4.json"), "llama.cpp, Q8_0, DFlash-2, both cards", "llama.cpp"),
           (("run-q4/llama-q4-df-np1.json", "run-q4/llama-q4-df-np4.json"), "llama.cpp, Q4_K_M, DFlash-2, R9700", "llama.cpp"),
@@ -1490,6 +1496,13 @@ def main():
           (("run-iq4r/rad-iq4r-v4h8-tp1-ad.json",), "Radiance, IQ4R-V4 + int8 head, R9700, adaptive", "radiance"),
           (("run-iq4r/rad-iq4r-v4-tp2-vr-ad.json",), "Radiance, IQ4R-V4, both cards, adaptive", "radiance"),
           (("run-iq4r/rad-iq4r-v4h8-tp2-vr-ad.json",), "Radiance, IQ4R-V4 + int8 head, both cards, adaptive", "radiance")]),
+        ("benchmarks/glimmer-uncensored-radiance/speed-20261224/final", "glimmer-1.5", "glimmer-uncensored-radiance.md",
+         "Muse Glimmer 1.5 Uncensored on Radiance: the setup of 2026-12-20 against the faster one, on the router since 2026-12-24",
+         "The same model file, both cards, 256K window, greedy, reasoning effort low, timed from the client, one run each. The new setup is Radiance "
+         "2.13.0 with a fix for how it cuts this model's MLP between two cards (KLD against the Q8_0 0.067 -> 0.025), coupled drafts, and the drafter's copy "
+         "of the output layer at 2 bits instead of 16.",
+         [(("bench-now.json",), "setup of 2026-12-20 (Radiance 2.9.0)", "radiance"),
+          (("bench-cand.json",), "new setup (Radiance 2.13.0, fixed)", "radiance")]),
         ("benchmarks/deepseek-v41-1214", "deepseek-v41-1214", "deepseek-v41-1214.md",
          "DeepSeek V4.1 Flash 1214 (1.83 bpw): splitting the experts between the cards",
          "Radiance fork bf947001, both cards, ~98 GiB of experts in RAM, fp8 KV, DSpark drafter, thinking off. The split is "
@@ -1581,27 +1594,38 @@ def main():
             measurements["engines"].append({"run": run, "model": model, "doc": doc_slug(doc), "title": title,
                                             "note": note, "arms": arms})
 
-    # Mistral 5 Nano on its own saved coding conversations, sent again (benchmarks/mistral5-nano/radiance/replay-bench.py): one JSON
-    # per setup and saved run (NAME, NAME-2, NAME-3), pooled over the passes there are; steps = tokens not accepted from a draft
+    # Saved coding conversations sent again (benchmarks/mistral5-nano/radiance/replay-bench.py): one JSON per setup and saved run (NAME,
+    # NAME-2, NAME-3), pooled over the passes there are; steps = tokens not accepted from a draft. Rows: file name, label, 1 = the new setup
     measurements["replay"] = []
-    RP = "benchmarks/mistral5-nano/radiance/run-20261223-speed"
-    RP_ROWS = [("now", "setup of 2026-12-19", 0), ("stock-pcb", "stock Radiance 2.13.0", 0), ("coupled2", "+ coupled drafts", 0),
-               ("adapt3", "+ up to 3 drafts a step", 0), ("fast", "+ copied drafts, own word list", 0),
-               ("v2-q2", "+ file converted again: on the router", 1), ("fast3bit", "new settings, 3-bit build", 0)]
-    rows = []
-    for name, label, best in RP_ROWS:
-        fs = [f for f in (f"{RP}/{name}{x}.json" for x in ("", "-2", "-3")) if f in fileset]
-        js = [json.loads((ROOT / f).read_text()) for f in fs]
-        if js:
-            gen, sec = sum(j["gen"] for j in js), sum(j["decode_s"] for j in js)
-            steps = gen - sum(v for j in js for k, v in j["counters"].items() if k.startswith("radiance:draft_accepted_total"))
-            rows.append({"label": label, "best": best, "path": fs[0], "passes": len(js), "tokens": gen, "tps": round(gen / sec, 1),
-                         "ms": round(1000 * sec / steps, 1), "per": round(gen / steps, 2),
-                         "warm": round(sum(j["warm_ttft"] for j in js) / len(js), 2),
-                         "cold": round(sum(j["cold_prefill_tok_s"] for j in js) / len(js))})
-    if len(rows) == len(RP_ROWS):
-        measurements["replay"].append({"model": "mistral5-nano", "doc": doc_slug("mistral5-nano-radiance.md"), "dir": RP,
-                                       "title": "Mistral 5 Nano: writing speed on real coding turns, change by change (2026-12-23)", "rows": rows})
+    for model, doc, rp, title, note, rp_rows in [
+        ("mistral5-nano", "mistral5-nano-radiance.md", "benchmarks/mistral5-nano/radiance/run-20261223-speed",
+         "Mistral 5 Nano: writing speed on real coding turns, change by change (2026-12-23)",
+         "Saved agent-eval conversations sent again: the 8 hardest tasks, three turns each, up to 400 tokens a reply, thinking on. Each bar adds "
+         "one change to the one above, except the last, another file; replies are sampled, so a single pass is good to about \u00b13%.",
+         [("now", "setup of 2026-12-19", 0), ("stock-pcb", "stock Radiance 2.13.0", 0), ("coupled2", "+ coupled drafts", 0),
+          ("adapt3", "+ up to 3 drafts a step", 0), ("fast", "+ copied drafts, own word list", 0),
+          ("v2-q2", "+ file converted again: on the router", 1), ("fast3bit", "new settings, 3-bit build", 0)]),
+        ("glimmer-1.5", "glimmer-uncensored-radiance.md", "benchmarks/glimmer-uncensored-radiance/speed-20261224/final",
+         "Muse Glimmer 1.5 Uncensored: writing speed on real coding turns, change by change (2026-12-24)",
+         "Saved agent-eval conversations (Mistral 5 Nano's, on the 8 hardest tasks) sent again: six turns each, up to 800 tokens a reply, thinking at "
+         "effort high. Each bar adds to the one above and is 144 replies in three passes, good to about \u00b14%: the last two steps are within that.",
+         [("now", "setup of 2026-12-20", 0), ("eng", "stock Radiance 2.13.0", 0), ("u2", "+ drafter's output layer at 2 bits", 0),
+          ("u2-trv", "+ coupled drafts", 0), ("cand-release", "+ confidence decides how many, copied text", 0),
+          ("cand", "+ the MLP cut fixed: on the router", 1)]),
+    ]:
+        rows = []
+        for name, label, best in rp_rows:
+            fs = [f for f in (f"{rp}/{name}{x}.json" for x in ("", "-2", "-3")) if f in fileset]
+            js = [json.loads((ROOT / f).read_text()) for f in fs]
+            if js:
+                gen, sec = sum(j["gen"] for j in js), sum(j["decode_s"] for j in js)
+                steps = gen - sum(v for j in js for k, v in j["counters"].items() if k.startswith("radiance:draft_accepted_total"))
+                rows.append({"label": label, "best": best, "path": fs[0], "passes": len(js), "tokens": gen, "tps": round(gen / sec, 1),
+                             "ms": round(1000 * sec / steps, 1), "per": round(gen / steps, 2),
+                             "warm": round(sum(j["warm_ttft"] for j in js) / len(js), 2),
+                             "cold": round(sum(j["cold_prefill_tok_s"] for j in js) / len(js))})
+        if len(rows) == len(rp_rows):
+            measurements["replay"].append({"model": model, "doc": doc_slug(doc), "dir": rp, "title": title, "note": note, "rows": rows})
 
     # Radiance's pinned prefix tier (benchmarks/radiance-prefix/prefix.py, radiance-128gb-ram.md): time to first token
     # of a ~60-100K conversation sent, pushed out of VRAM by others, then sent back; one JSON per preset and tier size
