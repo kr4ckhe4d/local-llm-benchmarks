@@ -72,15 +72,19 @@ Until now the KLD had only been measured on one card, on the wrong assumption th
 | **Both cards, patched** | **0.0251** | **94.6%** |
 | llama.cpp Q4_K_M, for scale | 0.036 | 93.8% |
 
+Measured against the one-card run instead of the Q8_0, the two-card KLD is 0.045 as released and 0.0007 patched.
+
 - **Cause.** The 4-bit format stores a matrix's rows in chains: a value is decoded from its own code and the three before it, and every chain is closed on itself. Glimmer's
   gate and up matrices have 19,968 rows each, 39 chains of 512. On two cards each card takes half, 19.5 chains, so the cut falls inside a chain, and each card reads one of the two
-  matrices with its chains half a chain out of place: the first rows of every chain come out wrong. By the format that is 234 of 19,968 MLP units (1.2%) in each of the 52 layers.
+  matrices with its chains half a chain out of place: the first rows of every chain come out wrong. Decoding the model file the way each card reads it gives 234 wrong MLP units of 19,968 (1.2%) in each of the 52 layers, and none with the fix
+  ([count-wrong-rows.py](benchmarks/glimmer-uncensored-radiance/count-wrong-rows.py), [output](benchmarks/glimmer-uncensored-radiance/count-wrong-rows.txt)).
   Radiance checks that a card's rows are whole chains, but only for gate and up together (39 again), so it loads without a word.
 - **Fix.** Cut at a whole chain, 20 for one card and 19 for the other: [glimmer-whole-runs.patch](benchmarks/glimmer-uncensored-radiance/glimmer-whole-runs.patch), a few lines
   in the Glimmer plugin. [build-plugin.sh](benchmarks/glimmer-uncensored-radiance/build-plugin.sh) compiles that one file against the 2.13.0 release (45 s) and makes the image
   `radiance:glimmer-whole-runs`. The model file stays as it is and no speed is lost.
 - **Who has it.** Any Glimmer in this format (Radiance's own `museglimmer-30b-iq4r-v4` recipe, chains of 512) on two cards. Not the other models on the router: the experts of Qwen4,
-  Inkling and Cascade are cut at whole chains, and Mistral 5 Nano, Gemma and the 8-bit Qwen4 builds store no chains. Not reported to Radiance yet.
+  Inkling and Cascade are cut at whole chains, and Mistral 5 Nano, Gemma and the 8-bit Qwen4 builds store no chains.
+- **Reported** to Radiance on 2026-12-24 as [pull request 1718](https://codeberg.org/StillDeadcode/radiance/pulls/1718), with the fix and a unit test. Not merged as of that day.
 
 ### Where the speed comes from
 
