@@ -204,7 +204,8 @@ def doc_slug(path):
 def inline_text(tok):
     if tok.children is None:
         return tok.content
-    return "".join(c.content for c in tok.children if c.type in ("text", "code_inline"))
+    # a line break in the source is a space to the reader: without it the words around it run together in the search and in link previews
+    return "".join(" " if c.type in ("softbreak", "hardbreak") else c.content for c in tok.children if c.type in ("text", "code_inline", "softbreak", "hardbreak"))
 
 
 def render_doc(proj, rel, doc_slugs, fileset, dirset, tracked):
@@ -426,6 +427,7 @@ CHAT_KLD_MODELS = {
     "cascade3-radiance-IQ6R": "cascade-3-radiance-IQ6R",
     "cascade3-radiance-IQ6R-tp2": "cascade-3-radiance-IQ6R-tp2",
     "cascade3-Q4_K_M": "cascade-3-Q4_K_M",
+    "neutrino-2": "neutrino-2",
 }
 
 
@@ -1231,6 +1233,8 @@ def main():
             r.update(model=QWEN4_NOW, engine="radiance", label="qwen4-35B-A3B-iq6r", gguf="qwen4-35b-a3b-iq6r-mtp-ple8.rad")
         if r["path"].startswith("benchmarks/huihui-qwen4-speed/"):
             r.update(model=HUIHUI_Q4, engine="radiance", label="huihui-qwen4-35B-A3B-iq6r", gguf="huihui-qwen4-35b-a3b-iq6r-mtp.rad")
+        if r["path"] == "benchmarks/neutrino-2/throughput.txt":   # not on the router
+            r.update(label="neutrino-2", gguf="neutrino-2-packed.gguf with its draft head, on llama.cpp with neutrino-2/faster.patch")
         m = re.match(r"benchmarks/radiance-213/router-20261225/([^/]+)/", r["path"])
         if m and m[1] in R213:
             r.update(zip(("model", "label", "gguf"), R213[m[1]]), engine="radiance")
@@ -1704,6 +1708,12 @@ def main():
          [("now", "setup of 2026-12-20", 0), ("eng", "stock Radiance 2.13.0", 0), ("u2", "+ drafter's output layer at 2 bits", 0),
           ("u2-trv", "+ coupled drafts", 0), ("cand-release", "+ confidence decides how many, copied text", 0),
           ("cand", "+ the MLP cut fixed: on the router", 1)]),
+        ("neutrino-2", "neutrino-2.md", "benchmarks/neutrino-2/turns",
+         "Neutrino-2 on the R9700: writing speed and waits on real coding turns, change by change (2026-12-25)",
+         "Saved agent-eval conversations (Mistral 5 Nano's, on the 8 hardest tasks) sent again: six turns each, up to 800 tokens a reply, thinking at "
+         "effort high, one card. Each bar adds to the one above: 48 replies in one pass, 144 in three for the last; a single pass is good to about \u00b15%.",
+         [("as-published", "the port as published", 0), ("two-guesses", "+ two drawn guesses, no copied text", 0),
+          ("one-op", "+ a layer as one operation", 0), ("final-{}", "+ guesses stay on the card", 1)]),
     ]:
         rows = []
         for name, label, best in rp_rows:
@@ -1712,13 +1722,21 @@ def main():
             js = [json.loads((ROOT / f).read_text()) for f in fs]
             if js:
                 gen, sec = sum(j["gen"] for j in js), sum(j["decode_s"] for j in js)
-                steps = gen - sum(v for j in js for k, v in j["counters"].items() if k.startswith("radiance:draft_accepted_total"))
+                steps = gen - sum(v for j in js for k, v in j["counters"].items() if k.startswith(("radiance:draft_accepted_total", "draft_accepted_total")))   # the second from llama.cpp's log
                 rows.append({"label": label, "best": best, "path": fs[0], "passes": len(js), "tokens": gen, "tps": round(gen / sec, 1),
                              "ms": round(1000 * sec / steps, 1), "per": round(gen / steps, 2),
                              "warm": round(sum(j["warm_ttft"] for j in js) / len(js), 2),
                              "cold": round(sum(j["cold_prefill_tok_s"] for j in js) / len(js))})
         if len(rows) == len(rp_rows):
             measurements["replay"].append({"model": model, "also": ALSO_ON.get(rp), "doc": doc_slug(doc), "dir": rp, "title": title, "note": note, "rows": rows})
+
+    # Neutrino-2 on smaller computers, tried on this one (benchmarks/neutrino-2/small-computers.py, neutrino-2.md)
+    measurements["small"] = []
+    SC = "benchmarks/neutrino-2/small-computers.json"
+    if SC in fileset:
+        j = json.loads((ROOT / SC).read_text())
+        measurements["small"].append({"model": "neutrino-2", "doc": doc_slug("neutrino-2.md"), "path": SC, "when": j["when"],
+                                      "rows": [{k: r[k] for k in ("label", "writes", "reads", "window", "outside", "card_mib", "ram_mib", "kinds")} for r in j["rows"]]})
 
     # Radiance's pinned prefix tier (benchmarks/radiance-prefix/prefix.py, radiance-128gb-ram.md): time to first token
     # of a ~60-100K conversation sent, pushed out of VRAM by others, then sent back; one JSON per preset and tier size
@@ -1739,6 +1757,37 @@ def main():
         if len(arms) == 2:
             measurements["prefixtier"].append({"model": model, "preset": preset, "label": label, "dir": PT,
                                                "doc": doc_slug("radiance-128gb-ram.md"), "arms": arms})
+
+    # Picture and video questions (benchmarks/picture-test/, picture-test.md): one JSON per preset and thinking level, each reply graded there
+    measurements["pictures"], measurements["clips"] = [], []
+    PAGE_OF = {"qwen4-35B-A3B-radiance-iq6r-256k": QWEN4_NOW, "qwen4-35B-A3B-radiance-iq8r-256k": "qwen4-35B-A3B-radiance-IQ8R", "huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-256k": HUIHUI_Q4,
+               "mistral5-nano-radiance-iq8r-256k": "mistral5-nano", "muse-glimmer-1.5-uncensored-radiance-iq4r-256k": "glimmer-1.5", "bonsai2.5-27B-ternary-vision-256k": "bonsai2.5-27B-ternary-Q2_0-mtp",
+               **{p: page for p, (page, _, _) in R213.items()}}
+    PT_DIR = ROOT / "benchmarks/picture-test"
+    own = [q for n in ("screens", "charts") if (PT_DIR / f"{n}.json").exists() for q in json.loads((PT_DIR / f"{n}.json").read_text())]
+    set_of = {q["id"].rsplit("-", 1)[0]: q["set"] for q in own if q["set"] != "eyechart"} | {k: k for k in ("chartqa", "docvqa", "textvqa", "realworldqa")}   # picture name -> set
+    sizes = next((q["sizes"] for q in own if q["set"] == "eyechart"), [])   # letter heights of the eye charts, in pixels
+    for f in sorted(fileset):
+        m = re.match(r"benchmarks/picture-test/results/(video/)?([^/]+)[.](none|low|medium|high)([.][^/]+)?[.]json$", f)
+        if not m:
+            continue
+        j = json.loads((ROOT / f).read_text())
+        row = {"path": f, "preset": m[2], "model": PAGE_OF.get(m[2]), "label": re.sub(r"^muse-|-radiance|-256k|-vision|-abliterated", "", m[2]), "effort": m[3], "tag": (m[4] or "").lstrip("."), "when": j["when"][:10], "sets": {}}
+        if m[1]:
+            for a in j["answers"]:
+                x = row["sets"].setdefault(a["id"].rsplit("-", 1)[0], [0, 0]); x[0] += a.get("ok", 0); x[1] += 1
+            row["alone"] = j["alone"]; measurements["clips"].append(row)
+            continue
+        row["letters"] = {}
+        for a in j["answers"]:
+            if a["id"].startswith("eyechart"):   # right codes per letter size, on a full HD and on a 4K picture
+                x = row["letters"].setdefault("4k" if "4k" in a["id"] else "hd", [[z, 0, 0] for z in sizes])
+                for r, ok in zip(x, a.get("ok", [0] * len(sizes))):
+                    r[1] += ok; r[2] += 1
+            else:
+                k = set_of[a["id"].rsplit("-", 1)[0]]
+                x = row["sets"].setdefault(k, [0, 0]); x[0] += a.get("ok", 0); x[1] += 1
+        row["first"] = j.get("alone", {}); measurements["pictures"].append(row)
 
     # MoE expert count k and Eq. 4 (benchmarks/moe-eq4, moe-eq4.md): math battery rows per arm and seed,
     # KLD/PPL vs stock k=8 (llama-perplexity), decode tok/s per batch (llama-batched-bench, warm files)
@@ -1898,6 +1947,7 @@ def main():
           f"arc={len(measurements['arc'])} rpc={len(measurements['rpc'])} depth={len(measurements['depthsweep'])} "
           f"agent={sum(x['runs'] for x in measurements['agent'])} "
           f"photon={sum(len(x['tables']) for x in measurements.get('photon', {}).get('sections', []))}tables "
+          f"pictures={len(measurements['pictures'])} clips={len(measurements['clips'])} "
           f"demos={','.join(f"{d['id']}:{d['files']}f/{d['bytes']/1e6:.1f}MB" for d in measurements['demos'])} "
           f"routes={n_routes} size={total/1e6:.1f}MB", file=sys.stderr)
 

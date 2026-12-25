@@ -117,6 +117,30 @@ gives it up to 1,024 tokens per turn, so it thinks briefly on every turn where Q
 Results: [`results/inkling-2-mini-q8/`](benchmarks/agent-eval/results/inkling-2-mini-q8/summary.txt). The one-task pilot
 (`results/pilot-inkling/`) checked that Inkling's tool calls parse through this loop before the full run.
 
+## Neutrino-2, 2026-12-25: small programs yes, real projects no
+
+[Neutrino-2](neutrino-2.md) is Inkling 2 Mini compressed to 4.8 GB. Same harness, tasks and limits as Inkling's run above, on one Radeon with the patched llama.cpp of that page, Fermion's sampling
+(temperature 0.6, top-p 0.95) and a 131K window. "Thinking off" is effort 0 with up to 1,024 tokens a turn, as for Inkling; thinking on is effort high with up to 12,288, the makers' limit.
+
+| | runs pass | synthetic / real | false claims | correct when it says "done" | turn limit | wall / run | tokens / run |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Inkling-2-Mini Q8, thinking off | **47/63 (75%)** | 30/30 / 17/33 | 0 | 42/42 | 20 | 270 s | 12.8K |
+| **Neutrino-2, thinking off** | 28/63 (44%) | 24/30 / **4/33** | 0 | 27/27 | 34 | **77 s** | 14.3K |
+| **Neutrino-2, thinking on, 8 hardest tasks** | 11/24 (46%) | 3/3 / 8/21 | 0 | 7/7 | 12 | 236 s | 46.4K |
+
+* **The loss is mostly on the real repositories**: 4 of 33 where Inkling passed 17 (p = 0.001). On the synthetic ones it drops all three runs of `dst-scheduler`, two of `logsum-date-filter` and one of `csv-quoted-fields`
+  (24 of 30 against 30 of 30).
+* **It never said "done" when it wasn't**, like Inkling: 34 claims over both rounds, 34 passes.
+* **When it fails, it never starts on the fix.** All 35 failed runs with thinking off, and 11 of the 13 with it on, ended with the source as it was: the model reads and plans until its turns are used up. Inkling's 16 failed
+  runs look the same, so this comes with the family and not with the compression. "Off" is not quite off for either: they still wrote a thought in 56% (Inkling 66%) of their turns, which the harness does not send back.
+* **Thinking helps, from 4 to 11 of these 24 runs** (p = 0.06), but it stays far behind the models that pass all 24 ([below](#thinking-on-the-8-hardest-tasks-2026-12-23-and-24-qwen4-mistral-5-nano-and-glimmer-solve-all-24-runs)),
+  and behind Cascade 3's 20 (p = 0.01). It takes 42 of the 50 turns on average, and four runs filled the whole 131K window.
+* **Two runs ended on a tool call that never closed**, one of them with the bug already fixed (a pass).
+* The wall times are not a comparison of the models: Inkling ran on an older setup at 49 tok/s, Neutrino-2 at about 200.
+
+Results: [`results/neutrino-2/`](benchmarks/agent-eval/results/neutrino-2/summary.txt) and [`results/neutrino-2-think/`](benchmarks/agent-eval/results/neutrino-2-think/summary.txt). A first round of seven runs is not
+counted: the engine restarted thoughts that had reached their limit and could not call tools with thinking off ([what was wrong](neutrino-2.md#the-thinking-limit-did-not-work)).
+
 ## Qwen4-35B-A3B, 2026-12-05: the best score here, and the fastest
 
 Same harness, tasks and limits, one worker, on the router's `qwen4-35B-A3B-q6-vision-128k` preset (Unsloth

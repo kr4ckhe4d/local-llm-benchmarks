@@ -1,5 +1,8 @@
 # Video input on the router (2026-12-19)
 
+**Newer (2026-12-25):** four clips and 60 answers per model in [picture-test.md](picture-test.md#video): the uncensored Muse Glimmer 1.5
+on Radiance got all 60 (the stock one below is no longer installed), Bonsai 52, Gemma 48.
+
 Which router models can watch a video? The user asked ("which models can analyze videos", then "sure test video").
 llama.cpp reports `text, image, video` for two presets, Muse Glimmer 1.5 and Ternary Bonsai 2.5; Radiance's Gemma 4 has
 a video encoder and its API takes `video_url` parts. The Qwen4, Inkling and Mistral presets take images only, Nemotron

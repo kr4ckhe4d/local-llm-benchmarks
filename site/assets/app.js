@@ -162,6 +162,17 @@
   }
   let rT; addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { for (const r of redraws) if (r.el.isConnected) r.draw(); }, 120); });
 
+  // ------------------------------------------------------------------ pictures and video (benchmarks/picture-test)
+  const PIC_SETS = [['screens', 'screenshots'], ['charts', 'charts made for this'], ['chartqa', 'charts from the web'], ['docvqa', 'scanned documents'], ['textvqa', 'text in photos'], ['realworldqa', 'photos of places and things']];
+  const CLIP_SETS = [['screen', 'screen recording'], ['shapes', 'moving shapes'], ['coast', 'driving game']];
+  /* the plain runs (thinking off, no extra settings) with totals; min = the smallest letter size at which, and at every size above it, at least two of the three codes are read right */
+  function picRows(effort = 'none') {
+    const small = l => { let m = null; for (const [px, ok, n] of l || []) { if (ok < 2 / 3 * n) break; m = px; } return m ?? 40; };
+    return (D.m.pictures || []).filter(r => r.effort === effort && !r.tag).map(r => ({ ...r, ok: Object.values(r.sets).reduce((a, s) => a + s[0], 0), n: Object.values(r.sets).reduce((a, s) => a + s[1], 0), min: { hd: small(r.letters.hd), k4: small(r.letters['4k']) } }));
+  }
+  const px = v => v > 32 ? 'not even 32 px' : v + ' px';
+  const picTip = r => tipRows(r.label, [['all questions', `${r.ok} of ${r.n}`], ...PIC_SETS.filter(([k]) => r.sets[k]).map(([k, t]) => [t, r.sets[k].join(' of ')]), ['smallest letters, full HD', px(r.min.hd)], ['smallest letters, 4K', px(r.min.k4)], ...Object.entries(r.first || {}).filter(([k]) => k === 'editor' || k === 'desktop4k').map(([k, v]) => [`first token, ${k === 'editor' ? '1600 x 1000' : '4K'} picture`, `${fmt(v[0], 2)} s (${fmtInt(v[1])} tokens)`])]);
+
   // ------------------------------------------------------------------ derived data
   function models() {
     const M = {};
@@ -275,7 +286,7 @@
         <div class="hw"><dl>
           <dt>GPUs</dt><dd>RX 9070 XT 16 GB + Radeon AI PRO R9700 32 GB</dd>
           <dt>Architecture</dt><dd>RDNA4 / gfx1201, PCIe 5.0 x8 each</dd>
-          <dt>Host</dt><dd>Ryzen 7 9800X3D, 32 GB DDR5-6000</dd>
+          <dt>Host</dt><dd>Ryzen 7 9800X3D, 128 GB DDR5-4800 (32 GB DDR5-6000 before 2026-12-18)</dd>
           <dt>Stack</dt><dd>CachyOS, ROCm 10.2, llama.cpp router build (upstream + local fixes)</dd>
         </dl></div>
       </section>
@@ -305,6 +316,8 @@
         <div class="card"><h3>Code quality, baseline run</h3><p class="sub">Checks passed out of 50: the model reimplements 7 stdlib functions, scored by differential execution.</p><div id="c-cq"></div><div class="foot">Faded bars ran on the prompts before the ${CORRECTED} fix and can be up to 2 checks low.</div></div>
         <div class="card"><h3>Quantization fidelity: Qwen3.8-27B</h3><p class="sub">Mean KL divergence against the BF16 reference on wiki.test (log scale, lower is better).</p><div id="c-kld"></div><div class="foot"><a href="/kld">KLD tables and the Q8_0-reference runs →</a></div></div>
         <div class="card"><h3>Sampling is noise: Qwen3.8-27B Q8_0</h3><p class="sub">Code-quality score per run at each sampler setting (dots), mean (tick). Temp 0 repeats exactly.</p><div id="c-sweep"></div><div class="foot"><a href="/code">Every run, every task →</a></div></div>
+        ${picRows().length ? `<div class="card"><h3>Questions about pictures</h3><p class="sub">Share of ${picRows()[0].n} questions answered right with thinking off: screenshots, charts, scanned documents and photos. Hover for each kind.</p><div id="c-pic"></div><div class="foot">Glimmer, Inkling and Mistral can't switch thinking off and think briefly. <a href="/doc/picture-test">How it was tested, kind by kind →</a></div></div>
+        <div class="card"><h3>Smallest letters read on a 4K screenshot</h3><p class="sub">Codes of eight letters and digits, three at each of eight sizes from 32 to 8 pixels: the smallest font size at which a model still gets two of three right. Shorter is better.</p><div id="c-let"></div><div class="foot">Models shrink a 4K picture before they read it. On a full HD one ${(b => b.length ? `all but ${b.map(r => `${r.label} (${px(r.min.hd)})`).join(' and ')}` : 'all of them')(picRows().filter(r => r.min.hd > 8))} read 8-pixel letters.</div></div>` : ''}
       </div>
 
       <div class="section-h"><h2>Findings in the main write-up</h2><a href="/doc/readme">Open README →</a></div>
@@ -337,6 +350,12 @@
     dotStrip($('#c-sweep'), Object.entries(groups).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })).map(([g, rs]) => ({
       label: g, values: rs.map(r => ({ v: r.pass, href: fileHref(r.path), tip: tipRows(r.label, [['score', `${r.pass}/50`], ['clean tasks', `${r.clean}/7`], ...r.tasks.map(t => [t.task, `${t.pass}/${t.total}`])]) })),
     })), { min: 25, max: 50, step: 5, title: 'sampling sweep' });
+
+    if (picRows().length) {
+      const P = picRows();
+      hbar($('#c-pic'), [...P].sort((a, b) => b.ok / b.n - a.ok / a.n).map(r => ({ label: r.label, value: r.ok / r.n * 100, text: Math.round(r.ok / r.n * 100) + '%', href: r.model ? '/model/' + r.model : fileHref(r.path), tip: picTip(r) })), { title: 'questions about pictures, % right', max: 100, step: 25, tickFmt: v => v + '%', labW: 260 });
+      hbar($('#c-let'), [...P].sort((a, b) => a.min.k4 - b.min.k4 || b.ok - a.ok).map(r => ({ label: r.label, value: r.min.k4, text: r.min.k4 > 32 ? 'over 32 px' : r.min.k4 + ' px', href: r.model ? '/model/' + r.model : fileHref(r.path), tip: picTip(r) })), { title: 'smallest letters read, px', step: 8, labW: 260 });
+    }
 
     // headline table from README
     const html = await loadDoc('readme');
@@ -488,6 +507,8 @@
     const mk = (D.m.moek || []).find(x => x.model === name);
     const pt = (D.m.prefixtier || []).filter(x => x.model === name);
     const rp = (D.m.replay || []).filter(x => x.model === name || x.also === name);
+    const small = (D.m.small || []).find(x => x.model === name);
+    const picAll = picRows(), pic = picAll.find(x => x.model === name), on = picRows('high').find(x => x.model === name), clips = (D.m.clips || []).filter(x => x.effort === 'none' && !x.tag), clip = clips.find(x => x.model === name);
     app.innerHTML = `<div class="wrap">
       <div class="page-h"><div class="eyebrow"><a href="/models">Models</a> / ${esc(m.family)}</div><h1 style="word-break:break-word">${esc(name)}</h1>
       <p>${t?.gguf || b?.gguf ? `<span class="mono">${esc(t?.gguf || b?.gguf)}</span>` : ''}${t?.flags ? ` · flags <code>${esc(t.flags)}</code>` : ''}${t?.ctx ? ` · ctx ${esc(t.ctx)}` : ''}</p></div>
@@ -501,6 +522,7 @@
       </div>
       ${name.endsWith('-strata') ? `<div class="note">Runs on the Strata engine, not llama.cpp. ${t?.probe ? esc(t.probe) + '. ' : ''}<a href="/strata">Strata tuning, card split and expert-mode results →</a></div>` : ''}
       ${spec ? `<div class="card"><h3>Speculative decoding: drafter comparison</h3><p class="sub">Generation tok/s on the same target, 700 tokens, temp 0, thinking off; hover for draft acceptance and tokens per step. <a href="${fileHref(spec.path)}">${esc(spec.path)}</a></p><div class="legend">${SPEC_TASKS.map((k, i) => `<span><i style="background:var(--s${i + 1})"></i>${k}</span>`).join('')}</div><div id="c-spec"></div></div>` : ''}
+      ${small ? `<div class="card"><h3>On smaller computers (${esc(small.when)})</h3><p class="sub">Writing speed in tok/s: six short requests each, thinking off. All of it was measured on this PC, so take it as an upper limit: the small cards are the R9700 using only so much of its memory, the rows without a card are the Ryzen 9800X3D with fewer cores, or without its newer instructions (AVX2). Hover for reading speed and memory. How to set it up: <a href="/doc/${esc(small.doc)}">${esc(small.doc)}</a> · <a href="${fileHref(small.path)}">${esc(small.path)}</a></p><div class="legend"><span><i style="background:var(--s1)"></i>with a graphics card</span><span><i style="background:var(--s2)"></i>processor alone</span></div><div id="c-small"></div></div>` : ''}
       ${rp.map((r, j) => `<div class="card"><h3>${esc(r.title)}</h3><p class="sub">${esc(r.note)} Hover for the time a step takes, tokens a step and passes. Write-up: <a href="/doc/${esc(r.doc)}">${esc(r.doc)}</a> · <a href="/files/${esc(r.dir)}/">${esc(r.dir)}/</a></p><div id="c-rp-${j}"></div><p class="sub">Wait for the first token of a follow-up turn, seconds (shorter is better):</p><div id="c-rpw-${j}"></div></div>`).join('')}
       ${eng.length ? eng.map((e, j) => `<div class="card"><h3>${esc(e.title)}</h3><p class="sub">${esc(e.note)} Write-up: <a href="/doc/${esc(e.doc)}">${esc(e.doc)}</a> · <a href="/files/${esc(e.run)}/">${esc(e.run)}/</a></p><div class="legend">${e.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${esc(a.label)}</span>`).join('')}</div><div id="c-eng-tg-${j}"></div><div id="c-eng-pp-${j}"></div></div>`).join('') : ''}
       ${pt.map((p, j) => `<div class="card"><h3>${esc(p.label)}: a conversation coming back from RAM (2026-12-18)</h3><p class="sub">Time to first token, thinking off, through the router. A is a ~${Math.round(p.arms[0].size / 1000)}K-token prompt; then other prompts of the same size push it out of the VRAM KV cache; A' is A again with a new question (a conversation picked up again), A'' once more right after. Without a host tier (prefix-cache-mib 0, the setting while the PC had 30 GiB of RAM) A' is prefilled again; with 16 GiB of pinned RAM it is restored. Write-up: <a href="/doc/${esc(p.doc)}">${esc(p.doc)}</a> · <a href="/files/${esc(p.dir)}/">${esc(p.dir)}/</a></p><div class="legend">${p.arms.map((a, i) => `<span><i style="background:var(--s${i + 1})"></i>${a.mib ? 'prefix tier ' + a.mib / 1024 + ' GiB' : 'no prefix tier'}</span>`).join('')}</div><div id="c-pt-${j}"></div></div>`).join('')}
@@ -511,6 +533,7 @@
       ${m.depth ? `<div class="card"><h3>Speed as the context grows</h3><p class="sub">Code-shaped filler of the given depth before the 700-token throughput prompt, temp 0, thinking off, prompt cache off, ${[...new Set(m.depth.pts.map(p => p.runs))].length > 1 ? 'runs per point in the tooltip' : `mean of ${m.depth.pts[0].runs} runs`}; every model with a depth sweep is drawn for comparison, this one in bold. ${m.depth.recall.map(r => `<a href="${fileHref(r.path)}">${r.kind === 'needle' ? 'Verbatim' : 'Semantic'} recall ${r.pass}/${r.total} at ${fmtInt(r.tokens)} tokens</a>`).join(' · ')} · <a href="${fileHref(m.depth.txt)}">${esc(m.depth.txt)}</a></p>
         <div class="legend">${(D.m.depthsweep || []).map((d, i) => `<span><i style="background:var(--s${i % 4 + 1})"></i>${d.model === name ? `<b>${esc(d.model)}</b>` : esc(d.model)}</span>`).join('')}</div>
         <div id="c-depth-tg"></div><div id="c-depth-pp"></div></div>` : ''}
+      ${pic ? `<div class="card"><h3>Pictures${clip ? ' and video' : ''}</h3><p class="sub">Share of questions answered right, thinking off, through the router. Write-up: <a href="/doc/picture-test">picture-test</a> · <a href="${fileHref(pic.path)}">every reply</a></p><div class="legend"><span><i style="background:var(--s1)"></i>this model</span><span><i style="background:var(--s7)"></i>average of the ${clip ? 'others' : `other ${picAll.length - 1}`}</span></div><div id="c-mpic"></div><div class="foot">Smallest letters read: ${px(pic.min.hd)} on a full HD screenshot, ${px(pic.min.k4)} on a 4K one.${on ? ` With thinking on (high): ${PIC_SETS.filter(([k]) => on.sets[k]).map(([k, t]) => `${t} ${on.sets[k].join('/')}`).join(', ')}.` : ''}</div></div>` : ''}
       ${b ? `<div class="card"><h3>Code quality by task (baseline)</h3><p class="sub"><a href="${fileHref(b.path)}">${esc(b.path)}</a></p><div id="c-task"></div></div>` : ''}
       ${runs.length > 1 ? `<div class="section-h"><h2>All ${runs.length} code-quality runs</h2><a href="/code/${esc(name)}">Task matrix →</a></div><div id="c-runs" class="card"></div>` : ''}
       ${docs.length ? `<div class="section-h"><h2>Discussed in</h2></div><div class="doccards">${docs.map(d => `<a class="doccard" href="/doc/${d.slug}"><b>${esc(d.title)}</b><span>${esc(d.path)}</span></a>`).join('')}</div>` : ''}
@@ -538,6 +561,8 @@
       const pp = e.arms[0].prefill.map((d, k) => grp(`prefill ${kib(d.tokens)}`, a => a.prefill[k] && { v: a.prefill[k].tps, n: a.prefill[k].tokens }));
       if (pp.length) hbar($(`#c-eng-pp-${j}`), pp.flat(), { title: 'prefill tok/s', dec: 0, rowH: 18, labW: 170 });
     });
+    if (small) hbar($('#c-small'), small.rows.map(x => ({ label: x.label, value: x.writes, cls: x.card_mib ? '' : 'alt', href: fileHref(small.path),
+      tip: `<b>${esc(x.label)}</b><br>writes ${fmt(x.writes, 1)} tok/s (${fmt(Math.min(...Object.values(x.kinds)), 0)} to ${fmt(Math.max(...Object.values(x.kinds)), 0)} by kind of text)<br>reads ${fmtInt(x.reads)} tok/s<br>${x.card_mib ? fmt(x.card_mib / 1024, 1) + ' GB of the card' + (x.outside ? `, ${x.outside} of 24 layers' experts in RAM` : ', the whole model') : fmt(x.ram_mib / 1024, 1) + ' GB of RAM'}<br>conversation up to ${fmtInt(x.window)} tokens` })), { labW: 250, title: 'Writing speed by kind of computer' });
     rp.forEach((r, j) => hbar($(`#c-rp-${j}`), r.rows.map(x => ({ label: x.label, value: x.tps, dim: !x.best, href: fileHref(x.path),
       tip: tipRows(x.label, [['writing', fmt(x.tps, 1) + ' tok/s'], ['one step', fmt(x.ms, 1) + ' ms'], ['tokens a step', fmt(x.per, 2)], ['first token, follow-up turn', fmt(x.warm, 2) + ' s'],
         ['reading an uncached conversation', fmtInt(x.cold) + ' tok/s'], ['passes / tokens', `${x.passes} / ${fmtInt(x.tokens)}`]]) })), { title: 'tok/s', dec: 0, rowH: 24, labW: 290 }));
@@ -575,6 +600,12 @@
         pts: d.pts.filter(p => !pp || p.depth > 1000).map((p, j, a) => ({ x: p.depth, y: p[k], label: d.model === name && j === a.length - 1 ? fmt(p[k], pp ? 0 : 1) : '',
           tip: tipRows(`${d.model}, ${fmtInt(p.depth)} tokens`, [['generation', fmt(p.tg, 1) + ' tok/s'], ['prefill', fmtInt(Math.round(p.pp)) + ' tok/s'], ['MTP draft accepted', p.draft != null ? p.draft + '%' : null], ['runs', p.runs], ['flags', d.flags], ['build', d.build], ['date', d.date]]) })) })),
         { xlin: true, xfmt: v => v ? Math.round(v / 1000) + 'K' : '0', xlab: 'context depth (tokens)', ylab: lab, h: 280, title: lab });
+    }
+    if (pic) {
+      const share = x => x && x[1] ? x[0] / x[1] * 100 : null, avg = xs => { const v = xs.filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; };
+      const clipSet = (r, k) => Object.entries(r.sets).filter(([c]) => c.startsWith(k)).reduce((a, [, s]) => [a[0] + s[0], a[1] + s[1]], [0, 0]);
+      const rows = [...PIC_SETS.map(([k, t]) => [t, pic.sets[k], avg(picAll.filter(r => r !== pic).map(r => share(r.sets[k])))]), ...(clip ? CLIP_SETS.map(([k, t]) => ['video: ' + t, clipSet(clip, k), avg(clips.filter(r => r !== clip).map(r => share(clipSet(r, k))))]) : [])];
+      hbar($('#c-mpic'), rows.filter(r => r[1]).flatMap(([t, s, o]) => [{ label: t, value: share(s), text: `${s[0]}/${s[1]}`, tip: tipRows(t, [['this model', `${s[0]} of ${s[1]}`], ['average of the others', o == null ? null : Math.round(o) + '%']]) }, { label: '', value: o, text: o == null ? '' : Math.round(o) + '%', cls: 'c7', tip: tipRows(t, [['average of the others', o == null ? null : Math.round(o) + '%']]) }]), { title: 'questions about pictures, % right', max: 100, step: 25, tickFmt: v => v + '%', rowH: 18, labW: 210 });
     }
     if (b) hbar($('#c-task'), b.tasks.map(x => ({ label: x.task, value: x.pass / x.total * 100, text: `${x.pass}/${x.total}`, tip: tipRows(x.task, [['passed', `${x.pass}/${x.total}`], ['missed', x.missed.join(', ') || 'none']]) })), { max: 100, step: 25, tickFmt: v => v + '%' });
     if (runs.length > 1) hbar($('#c-runs'), runs.map(r => ({ label: r.label + (r.total !== 50 ? ` (${r.total})` : ''), value: r.pass / r.total * 50, text: `${r.pass}/${r.total}`, href: fileHref(r.path), dim: !cqCorrected(r), tip: tipRows(r.label, [['group', cqGroup(r)], ['score', `${r.pass}/${r.total}`], ['clean tasks', `${r.clean}/${r.ntasks}`], ['prompts', cqCorrected(r) ? 'corrected' : 'old'], ['file', r.path.split('/').slice(2).join('/')]]) })), { max: 50, step: 10, labW: 240 });
@@ -1148,7 +1179,8 @@
       ['mistral5-nano-iq8r-g128-think', null, 'Mistral 5 Nano, faster setup'],
       ['deepseek-v41-1214-rad-think', 'deepseek-v41-1214-rad', 'DeepSeek 1214'],
       ['cascade3-30B-A3B-iq6r-think', null, 'Cascade 3'],
-      ['glimmer-1.5-uncensored-iq4r-think', null, 'Glimmer 1.5 Uncensored']]
+      ['glimmer-1.5-uncensored-iq4r-think', null, 'Glimmer 1.5 Uncensored'],
+      ['neutrino-2-think', 'neutrino-2', 'Neutrino-2 (4.8 GB)']]
       .map(([on, off, name]) => ({ name, on: ALL.find(a => a.label === on), off: ALL.find(a => a.label === off) })).filter(m => m.on);
     const TT = THINK.length ? Object.keys(THINK[0].on.tasks).sort() : [];
     const sub8 = a => TT.reduce((n, t) => [n[0] + (a.tasks[t]?.pass ?? 0), n[1] + (a.tasks[t]?.n ?? 0)], [0, 0]);
@@ -1161,7 +1193,7 @@
       'deepseek-v41-1214-rad': 'DeepSeek 1214 1.83b',
       'yasakani-qwen4-maxq-hip-t1': 'Qwen4 YASAKANI HIP, temp 1.0', 'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL',
       'yasakani-qwen4-maxq-hip': 'Qwen4 YASAKANI HIP, greedy', 'yasakani-qwen3.8-27B-maxq-hip': 'Qwen3.8 YASAKANI max-quality', 'qwen4-35B-A3B-q6-stoprule': 'Qwen4-35B-A3B + stop-rule prompt',
-      'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
+      'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'neutrino-2': 'Neutrino-2 (4.8 GB)', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
       'inkling-2-mini-q8-b256': 'Inkling-2-Mini, think capped at 256', 'qwen3.5-27B-uncensored-q6': 'Qwen3.5-27B Uncensored Q6_K', 'qwen3.5-9B-uncensored-q8': 'Qwen3.5-9B Uncensored Q8_0',
     };
     const name = a => NAMES[a.label] || a.label;
@@ -1204,7 +1236,7 @@
       <div class="note"><b>It depends on the model.</b> Qwen3.8-27B (dense): four agents at once finish no sooner than one. Its agent turns are mostly prompt processing, which already keeps the GPUs busy with one agent, and the gain there is the tensor split. Qwen4-35B-A3B (MoE, ~3B active): four agents do about 1.6 times the runs an hour of one, because its turns are mostly generation, which batching speeds up. Pass rates (${CONC.map(a => `${a.pass}/${a.runs}`).join(', ')}) are within noise. The 1-agent Qwen3.8 tensor run and the 4-agent Qwen4 run are one repeat each.</div>` : ''}
       <div class="section-h"><h2>Per task</h2></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">Runs passing out of runs made. Partial runs covered only the first few tasks of the first repeat.</p>
-      <div class="tbl heat"><table><thead><tr><th>task</th><th>source</th>${L.map(a => `<th class="n">${esc(name(a).replace(/ (UD-)?Q\d.*$/, ''))}${a.repeats < 3 ? ' <small>(partial)</small>' : ''}</th>`).join('')}</tr></thead><tbody>
+      <div class="tbl heat"><table><thead><tr><th>task</th><th>source</th>${L.map(a => `<th class="n">${esc(name(a).replace(/ ((UD-)?Q\d|\().*$/, ''))}${a.repeats < 3 ? ' <small>(partial)</small>' : ''}</th>`).join('')}</tr></thead><tbody>
         ${tasks.map(t => `<tr><td class="mono" style="white-space:nowrap">${esc(t)}</td><td>${esc(KIND[kinds[t]] || kinds[t])}</td>${L.map(a => heat(a.tasks[t]?.pass ?? 0, a.tasks[t]?.n ?? 0)).join('')}</tr>`).join('')}
       </tbody></table></div>
       <div class="note">${(() => {
@@ -1236,8 +1268,8 @@
       hbar($('#g-turn'), CONC.map(a => ({ label: concName(a), value: spt(a), cls: 'alt', text: fmt(spt(a), 1) + ' s', href: fileHref(a.summary), tip: ctip(a) })), { labW: 240, rowH: 26, dec: 1 });
     }
     hbar($('#g-fail'), full.flatMap(a => [
-      { label: `${name(a).replace(/ (UD-)?Q\d.*$/, '')}: false claims`, value: a.fc, cls: 'alt', href: fileHref(a.summary), tip: tipFor(a) },
-      { label: `${name(a).replace(/ (UD-)?Q\d.*$/, '')}: turn limit`, value: a.limit, cls: 'c3', href: fileHref(a.summary), tip: tipFor(a) }]), { labW: 240, rowH: 24, dec: 0 });
+      { label: `${name(a).replace(/ ((UD-)?Q\d|\().*$/, '')}: false claims`, value: a.fc, cls: 'alt', href: fileHref(a.summary), tip: tipFor(a) },
+      { label: `${name(a).replace(/ ((UD-)?Q\d|\().*$/, '')}: turn limit`, value: a.limit, cls: 'c3', href: fileHref(a.summary), tip: tipFor(a) }]), { labW: 240, rowH: 24, dec: 0 });
   }
   function arcPage() {
     setTitle('Arc B580');
