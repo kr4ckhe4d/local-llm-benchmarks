@@ -34,7 +34,13 @@ instructions; an older processor is also slower per core and has slower memory. 
 
 ## Setting it up
 
-For Linux. Two commands, from a copy of this repository:
+For Linux. This gets the part of the repository that it needs (11 MB instead of 650):
+
+```bash
+git clone --depth 1 --filter=blob:none --sparse https://github.com/kr4ckhe4d/local-llm-benchmarks && cd local-llm-benchmarks && git sparse-checkout set benchmarks/neutrino-2
+```
+
+Then two commands:
 
 ```bash
 python3 benchmarks/neutrino-2/neutrino.py setup
@@ -44,7 +50,7 @@ python3 benchmarks/neutrino-2/neutrino.py setup
 python3 benchmarks/neutrino-2/neutrino.py start
 ```
 
-The first builds the program, downloads the model (4.9 GB), converts it, tries every way of running it that could work on your computer and keeps the fastest. It took four minutes here, without the download. The second opens a chat page on
+The setup builds the program, downloads the model (4.9 GB), converts it, tries every way of running it that could work on your computer and keeps the fastest. It took four minutes here, without the download. `start` opens a chat page on
 http://127.0.0.1:8080, which other programs can use as an OpenAI-compatible API. Everything is in one folder (`~/neutrino-2`), and deleting that removes it all. The programs it needs are listed by `--help`.
 
 - **It needs** a processor with AVX2 (nearly all since 2015), 8 GB of free memory and, during the setup, 17 GB of disk.
