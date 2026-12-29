@@ -94,7 +94,7 @@ All on the preset exactly as the router starts it ([run-served/](benchmarks/qwen
   rounding noise. On the same text the longer chains make no difference (-0.0008 ± 0.0015).
 - **Coding:** 24 of 24 on agent-eval's 8 hardest tasks x3 with thinking on, as before, with as many turns (33.5 a run, 32.7 before) and no false claims. The runs were shorter, 1.0 min
   against 1.3, but with this much spread between runs that is not proven (p = 0.35, task by task). The model's own part is clearer: 1.19 s a reply instead of 1.58
-  ([agent-eval.md](agent-eval.md#thinking-on-the-8-hardest-tasks-2026-12-23-and-24-qwen4-mistral-5-nano-and-glimmer-solve-all-24-runs)).
+  ([agent-eval.md](agent-eval.md#thinking-on-the-8-hardest-tasks-2026-12-23-to-30-qwen4-mistral-5-nano-and-both-glimmers-solve-all-24-runs)).
 - **Image and tools:** read the probe image right and made two tool calls at once, then answered from both.
 - **Through the router** ([router-20261224/](benchmarks/qwen4-speed/router-20261224/), [router-check.sh](benchmarks/qwen4-speed/router-check.sh)): the speed is the same. Coding turns
   406 tok/s with 0.14 s to a follow-up's first token, where the same three sets without the router gave 382 and 0.14 (the replies are sampled, so the text differs); the standard test

@@ -88,7 +88,7 @@ ARMS.update({
 
 def run(name, out):
     port = sw.fresh_port(); image, change = ARMS[name]
-    preset = yaml.safe_load((REPO / "radiance/glimmer-uncensored-iq4r.yaml" if name.startswith("cand") and not change else BASE).read_text())
+    preset = yaml.safe_load((REPO / "benchmarks/glimmer-uncensored-radiance/preset-20261224.yaml" if name.startswith("cand") and not change else BASE).read_text())
     entry = next(iter(preset["models"].values())); entry.pop("router-image", None); entry.pop("aliases", None)
     entry.update(change); env = entry.pop("_env", {}); gpus = R9700 if entry.pop("_gpus", None) else "0,1"; entry = {k: v for k, v in entry.items() if v is not None}
     conf = {"server": {"host": "127.0.0.1", "port": port}, "memory": preset["memory"], "models": {"glimmer": entry}}

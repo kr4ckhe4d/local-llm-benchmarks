@@ -1,5 +1,8 @@
 # Which of the router's models reads pictures best? (2026-12-25)
 
+**Newer (2026-12-30):** huihui's abliterated Glimmer has taken the place of the Uncensored one on the router and reads pictures and video as well: 298 of 312, five questions right that the other got wrong
+and five the other way round. Where this page says Glimmer, it holds for both.
+
 Nine of the ten presets take pictures. Until now each had only been checked with one simple picture, which shows that pictures
 arrive, not how well they are read. This is a proper test: 312 questions about screenshots, charts, scanned documents and photos,
 plus codes in ever smaller letters, and video for the three presets that take it.
@@ -12,6 +15,7 @@ with thinking off, and thinking closes most of the gap on screenshots and charts
 | right answers | screens | charts | web charts | scans | photo text | photos | all 312 | letters, px | wait, s |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Muse Glimmer 1.5 Uncensored | 40 | 32 | 58 | 60 | 58 | 50 | **298** | 8 / 9 | 2.3 / 4.3 |
+| Muse Glimmer 1.5 abliterated (huihui's, added 2026-12-30) | 40 | 32 | 57 | 60 | 57 | 52 | **298** | 8 / 11 | 2.3 / 4.3 |
 | Inkling 2 Mini, uncensored | 40 | 32 | 58 | 58 | 58 | 47 | **293** | 8 / 11 | 0.3 / 1.3 |
 | Inkling 2 Mini | 40 | 32 | 58 | 59 | 57 | 43 | **289** | 8 / 9 | 0.3 / 1.3 |
 | Mistral 5 Nano | 35 | 31 | 58 | 58 | 54 | 46 | 282 | 8 / 24 | 3.1 / 2.7 |
@@ -85,6 +89,7 @@ three presets take video.
 | preset | screen recording | moving shapes | driving | all 60 | a question takes | tokens a clip |
 |---|---:|---:|---:|---:|---:|---:|
 | Glimmer 1.5 Uncensored | 15/15 | 30/30 | 15/15 | **60** | 12 to 20 s | 3,900 to 6,700 |
+| Glimmer 1.5 abliterated (huihui's, added 2026-12-30) | 15/15 | 30/30 | 15/15 | **60** | 13 to 20 s | 3,900 to 6,700 |
 | Ternary Bonsai 2.5 | 15/15 | 22/30 | 15/15 | 52 | 12 to 17 s | 10,400 to 12,500 |
 | Gemma 4 12B | 15/15 | 21/30 | 12/15 | 48 | 0.2 to 1 s | 1,400 to 1,800 |
 
@@ -142,6 +147,7 @@ The made-up pictures cannot be in any training data; the public ones can. The pu
 **Grading** is by rule, not by a model: the exact text for screenshots, 5% either way for ChartQA's numbers, small slips allowed in DocVQA's longer
 answers, and an answer at least two people gave for TextVQA. I read every reply marked wrong, and every one marked right that was not a plain match.
 That changed the rules after the results were in: 15 questions now accept a second answer that the picture supports ("28:51" as a ratio, "590 598" written
-with a space, "red wine" for a Graciano), and two replies that had slipped through are now wrong. All models are graded by the same rules. Before
+with a space, "red wine" for a Graciano), and two replies that had slipped through are now wrong. On 2026-12-30 one of these rules was widened to take thousands written with a space ("5 828");
+no other model's score changed. All models are graded by the same rules. Before
 that the totals were Glimmer 291, uncensored Inkling 288, Inkling 282, Mistral 280, Qwen4 6-bit 278, Bonsai 274, uncensored Qwen4 274, Qwen4 8-bit 272
 and Gemma 236: nearly the same order.

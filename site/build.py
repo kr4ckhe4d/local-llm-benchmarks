@@ -420,6 +420,8 @@ CHAT_KLD_MODELS = {
     "glimmer-unc-radiance-IQ4R-V4-i8head": "glimmer-1.5-uncensored-radiance-IQ4R-V4-i8head",
     "glimmer-unc-radiance-IQ4R-V4-i8head-tp2-release": "glimmer-1.5-uncensored-radiance-IQ4R-V4-i8head-both-cards-as-released",
     "glimmer-unc-radiance-IQ4R-V4-i8head-tp2-fixed": "glimmer-1.5-uncensored-radiance-IQ4R-V4-i8head-both-cards-fixed",
+    "huihui-glimmer-radiance-IQ4R-V4": "huihui-glimmer-1.5-abliterated-radiance-IQ4R-V4-attention-uncalibrated",   # the first build, not kept
+    "huihui-glimmer-radiance-IQ4R-V4-attn": "huihui-glimmer-1.5-abliterated-radiance-IQ4R-V4",
     "cascade3-radiance-IQ8R": "cascade-3-radiance-IQ8R",
     "cascade3-radiance-W4I8": "cascade-3-radiance-W4I8",
     "cascade3-radiance-IQ4R-V4": "cascade-3-radiance-IQ4R-V4",
@@ -1210,13 +1212,15 @@ def main():
                 measurements["fit"].append({**common, **r})
 
     # what the router serves now, for a model whose folder also holds runs of older setups (Mistral 5 Nano: its llama.cpp preset,
-    # a batch-size test, Radiance before 2026-12-24; Glimmer: the stock model on llama.cpp, removed): the headline number, and the
+    # a batch-size test, Radiance before 2026-12-24; Glimmer: the stock model on llama.cpp, removed; AtomicChat's was served until 2026-12-30): the headline number, and the
     # only one on the front page's chart. Qwen4's goes on the page that has its accuracy; qwen4-speed's two charts are there too (ALSO_ON)
     QWEN4_NOW = "qwen4-35B-A3B-radiance-IQ6R-2.13"
     ALSO_ON = {"benchmarks/qwen4-speed/run-bench": QWEN4_NOW, "benchmarks/qwen4-speed/run-long": QWEN4_NOW}
     HUIHUI_Q4 = "huihui-qwen4-35B-A3B-abliterated-radiance-IQ6R"   # the uncensored Qwen4's quicker setup (huihui-qwen4-speed); the IQ8R before it has its own page
+    HUIHUI_GL = "huihui-glimmer-1.5-abliterated-radiance-IQ4R-V4"   # took the place of AtomicChat's Glimmer (glimmer-1.5's page) on 2026-12-30
     served = {"mistral5-nano": "benchmarks/mistral5-nano/radiance/router-20261224/throughput.txt",
               "glimmer-1.5": "benchmarks/glimmer-uncensored-radiance/router-20261224/throughput.txt",
+              HUIHUI_GL: "benchmarks/huihui-glimmer/radiance/router-20261230/throughput.txt",
               QWEN4_NOW: "benchmarks/qwen4-speed/router-20261224/throughput.txt",
               HUIHUI_Q4: "benchmarks/huihui-qwen4-speed/router-20261225/throughput.txt"}
     # the presets that radiance-213 made quicker: page, label, file; their router checks are in router-20261225/PRESET
@@ -1229,6 +1233,8 @@ def main():
     for r in measurements["throughput"]:
         if r["path"].startswith("benchmarks/glimmer-uncensored-radiance/"):   # its charts are on glimmer-1.5's page
             r.update(model="glimmer-1.5", engine="radiance", label="glimmer-1.5-uncensored-iq4r", gguf="glimmer-unc-iq4r-v4.rad with Meta's DFlash2 drafter")
+        if r["path"].startswith("benchmarks/huihui-glimmer/radiance/"):
+            r.update(model=HUIHUI_GL, engine="radiance", label="huihui-glimmer-1.5-iq4r", gguf="huihui-glimmer-iq4r-v4-attn.rad with Meta's DFlash2 drafter")
         if r["path"].startswith("benchmarks/qwen4-speed/"):
             r.update(model=QWEN4_NOW, engine="radiance", label="qwen4-35B-A3B-iq6r", gguf="qwen4-35b-a3b-iq6r-mtp-ple8.rad")
         if r["path"].startswith("benchmarks/huihui-qwen4-speed/"):
@@ -1558,8 +1564,15 @@ def main():
           (("run-iq4r/rad-iq4r-v4h8-tp1-ad.json",), "Radiance, IQ4R-V4 + int8 head, R9700, adaptive", "radiance"),
           (("run-iq4r/rad-iq4r-v4-tp2-vr-ad.json",), "Radiance, IQ4R-V4, both cards, adaptive", "radiance"),
           (("run-iq4r/rad-iq4r-v4h8-tp2-vr-ad.json",), "Radiance, IQ4R-V4 + int8 head, both cards, adaptive", "radiance")]),
+        ("benchmarks/huihui-glimmer/run-both", HUIHUI_GL, "huihui-glimmer.md",
+         "Muse Glimmer 1.5 abliterated by huihui-ai: Radiance, llama.cpp, and the uncensored Glimmer it replaced on the router (2026-12-30)",
+         "Both cards, 256K window, greedy, reasoning effort low, timed from the client, one run each. The first two are the same model at different bits on different engines; "
+         "the third is another uncensored version, AtomicChat's, in the same format and setup as the first.",
+         [(("../radiance/router-20261230/engine-bench.json",), "huihui, IQ4R-V4, Radiance (on the router since 2026-12-30)", "radiance"),
+          (("speed.json",), "huihui, UD-Q6_K_XL, llama.cpp, DFlash", "llama.cpp"),
+          (("../../glimmer-uncensored-radiance/speed-20261224/final/bench-cand.json",), "AtomicChat, IQ4R-V4, Radiance (on the router until then)", "radiance")]),
         ("benchmarks/glimmer-uncensored-radiance/speed-20261224/final", "glimmer-1.5", "glimmer-uncensored-radiance.md",
-         "Muse Glimmer 1.5 Uncensored on Radiance: the setup of 2026-12-20 against the faster one, on the router since 2026-12-24",
+         "Muse Glimmer 1.5 Uncensored on Radiance: the setup of 2026-12-20 against the faster one, on the router from 2026-12-24 to 30",
          "The same model file, both cards, 256K window, greedy, reasoning effort low, timed from the client, one run each. The new setup is Radiance "
          "2.13.0 with a fix for how it cuts this model's MLP between two cards (KLD against the Q8_0 0.067 -> 0.025), coupled drafts, and the drafter's copy "
          "of the output layer at 2 bits instead of 16.",
@@ -1707,7 +1720,12 @@ def main():
          "effort high. Each bar adds to the one above and is 144 replies in three passes, good to about \u00b14%: the last two steps are within that.",
          [("now", "setup of 2026-12-20", 0), ("eng", "stock Radiance 2.13.0", 0), ("u2", "+ drafter's output layer at 2 bits", 0),
           ("u2-trv", "+ coupled drafts", 0), ("cand-release", "+ confidence decides how many, copied text", 0),
-          ("cand", "+ the MLP cut fixed: on the router", 1)]),
+          ("cand", "+ the MLP cut fixed: its last setup", 1)]),
+        (HUIHUI_GL, "huihui-glimmer.md", "benchmarks",
+         "Muse Glimmer 1.5 abliterated by huihui-ai: writing speed on real coding turns, against the uncensored Glimmer it replaced",
+         "Saved agent-eval conversations (Mistral 5 Nano's, on the 8 hardest tasks) sent again: six turns each, up to 800 tokens a reply, thinking at "
+         "effort high. The same engine, format and settings; 144 replies in three passes each, good to about \u00b14%.",
+         [("glimmer-uncensored-radiance/speed-20261224/final/cand", "AtomicChat's, until 2026-12-30", 0), ("huihui-glimmer/radiance/router-20261230/replay-{}", "huihui's, on the router", 1)]),
         ("neutrino-2", "neutrino-2.md", "benchmarks/neutrino-2/turns",
          "Neutrino-2 on the R9700: writing speed and waits on real coding turns, change by change (2026-12-25)",
          "Saved agent-eval conversations (Mistral 5 Nano's, on the 8 hardest tasks) sent again: six turns each, up to 800 tokens a reply, thinking at "
@@ -1722,9 +1740,10 @@ def main():
             js = [json.loads((ROOT / f).read_text()) for f in fs]
             if js:
                 gen, sec = sum(j["gen"] for j in js), sum(j["decode_s"] for j in js)
-                steps = gen - sum(v for j in js for k, v in j["counters"].items() if k.startswith(("radiance:draft_accepted_total", "draft_accepted_total")))   # the second from llama.cpp's log
+                acc = [v for j in js for k, v in j["counters"].items() if k.startswith(("radiance:draft_accepted_total", "draft_accepted_total"))]   # the second from llama.cpp's log
+                steps = gen - sum(acc) if acc else None   # runs through the router have no counters
                 rows.append({"label": label, "best": best, "path": fs[0], "passes": len(js), "tokens": gen, "tps": round(gen / sec, 1),
-                             "ms": round(1000 * sec / steps, 1), "per": round(gen / steps, 2),
+                             "ms": round(1000 * sec / steps, 1) if steps else None, "per": round(gen / steps, 2) if steps else None,
                              "warm": round(sum(j["warm_ttft"] for j in js) / len(js), 2),
                              "cold": round(sum(j["cold_prefill_tok_s"] for j in js) / len(js))})
         if len(rows) == len(rp_rows):
@@ -1761,7 +1780,7 @@ def main():
     # Picture and video questions (benchmarks/picture-test/, picture-test.md): one JSON per preset and thinking level, each reply graded there
     measurements["pictures"], measurements["clips"] = [], []
     PAGE_OF = {"qwen4-35B-A3B-radiance-iq6r-256k": QWEN4_NOW, "qwen4-35B-A3B-radiance-iq8r-256k": "qwen4-35B-A3B-radiance-IQ8R", "huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-256k": HUIHUI_Q4,
-               "mistral5-nano-radiance-iq8r-256k": "mistral5-nano", "muse-glimmer-1.5-uncensored-radiance-iq4r-256k": "glimmer-1.5", "bonsai2.5-27B-ternary-vision-256k": "bonsai2.5-27B-ternary-Q2_0-mtp",
+               "mistral5-nano-radiance-iq8r-256k": "mistral5-nano", "muse-glimmer-1.5-uncensored-radiance-iq4r-256k": "glimmer-1.5", "huihui-muse-glimmer-1.5-30B-abliterated-radiance-iq4r-256k": HUIHUI_GL, "bonsai2.5-27B-ternary-vision-256k": "bonsai2.5-27B-ternary-Q2_0-mtp",
                **{p: page for p, (page, _, _) in R213.items()}}
     PT_DIR = ROOT / "benchmarks/picture-test"
     own = [q for n in ("screens", "charts") if (PT_DIR / f"{n}.json").exists() for q in json.loads((PT_DIR / f"{n}.json").read_text())]

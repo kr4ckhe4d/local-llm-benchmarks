@@ -133,7 +133,7 @@ Results: [`results/inkling-2-mini-q8/`](benchmarks/agent-eval/results/inkling-2-
 * **It never said "done" when it wasn't**, like Inkling: 34 claims over both rounds, 34 passes.
 * **When it fails, it never starts on the fix.** All 35 failed runs with thinking off, and 11 of the 13 with it on, ended with the source as it was: the model reads and plans until its turns are used up. Inkling's 16 failed
   runs look the same, so this comes with the family and not with the compression. "Off" is not quite off for either: they still wrote a thought in 56% (Inkling 66%) of their turns, which the harness does not send back.
-* **Thinking helps, from 4 to 11 of these 24 runs** (p = 0.06), but it stays far behind the models that pass all 24 ([below](#thinking-on-the-8-hardest-tasks-2026-12-23-and-24-qwen4-mistral-5-nano-and-glimmer-solve-all-24-runs)),
+* **Thinking helps, from 4 to 11 of these 24 runs** (p = 0.06), but it stays far behind the models that pass all 24 ([below](#thinking-on-the-8-hardest-tasks-2026-12-23-to-30-qwen4-mistral-5-nano-and-both-glimmers-solve-all-24-runs)),
   and behind Cascade 3's 20 (p = 0.01). It takes 42 of the 50 turns on average, and four runs filled the whole 131K window.
 * **Two runs ended on a tool call that never closed**, one of them with the bug already fixed (a pass).
 * The wall times are not a comparison of the models: Inkling ran on an older setup at 49 tok/s, Neutrino-2 at about 200.
@@ -191,7 +191,7 @@ experts in RAM ([deepseek-v41-1214.md](deepseek-v41-1214.md)).
 
 Results: [`results/deepseek-v41-1214-rad/`](benchmarks/agent-eval/results/deepseek-v41-1214-rad/summary.txt).
 
-## Thinking on, the 8 hardest tasks, 2026-12-23 and 24: Qwen4, Mistral 5 Nano and Glimmer solve all 24 runs
+## Thinking on, the 8 hardest tasks, 2026-12-23 to 30: Qwen4, Mistral 5 Nano and both Glimmers solve all 24 runs
 
 Everything above is with thinking off. This reruns the 8 tasks that DeepSeek 1214 or Qwen4 had failed at least once, three times
 each, with thinking on at high effort ("high" for Qwen4, Mistral 5 Nano and DeepSeek; `xhigh`, its template's top level, for Glimmer), up to
@@ -207,6 +207,7 @@ setups. The scores cannot be set against the 63-run ones.
 | **Mistral 5 Nano 95B-A7B IQ8R** | **24/24** | not run | 0 | **24/24** | 0 | 20.9 | 1.9 min | 11.5K |
 | **Mistral 5 Nano, the faster setup** | **24/24** | not run | 0 | **24/24** | 0 | 18.9 | **1.0 min** | **11.2K** |
 | **Glimmer 1.5 30B Uncensored IQ4R-V4** | **24/24** | not run | 0 | 19/19 | 5 | 35.6 | 2.6 min | 22.8K |
+| **Glimmer 1.5 30B abliterated (huihui) IQ4R-V4** | **24/24** | not run | 0 | 18/18 | 6 | 38.5 | not comparable | 23.2K |
 | DeepSeek V4.1 1214, 1.83 bpw | 22/24 | 14/24 | 0 | 21/21 | 3 | 31.1 | 11.9 min | 27.2K |
 | Cascade 3 30B-A3B IQ6R | 20/24 | not run | 0 | 2/2 | 21 | 46.8 | 6.2 min | 52.3K |
 
@@ -243,6 +244,9 @@ Runs that pass, with minutes a run in brackets:
   (p < 0.001). It writes more (22.8K tokens a run against 16.0K and 11.2K) and more slowly (197 tok/s over all 24 runs, against 385 and 221). `slow-dedupe` takes it 6.5 min. In 5 runs
   it used every turn, each time with the bug already fixed. This is the setup with Radiance's two-card fault patched; the faulty one was not run here
   ([glimmer-uncensored-radiance.md](glimmer-uncensored-radiance.md#faster-and-more-accurate-on-two-cards-2026-12-24)).
+* **Huihui's Glimmer does as well as the one it replaced** (2026-12-30): 24 of 24, with about as many turns and tokens. Its runs went three at a time and partly next to a picture test, so their time does
+  not compare. A first round with Meta's own chat template also passed 24 of 24, but in one run the model called a tool that does not exist 23 times; with one example in the template changed it no longer
+  does ([huihui-glimmer.md](huihui-glimmer.md#calls-to-a-tool-that-does-not-exist)).
 * **Mistral 5 Nano has to be asked for `high`.** Its router preset gives `low` to a request naming no effort, so the harness got an
   `--effort` option, and a [check before the run](benchmarks/agent-eval/run-mistral5-nano-think/effort-probe.txt) showed it acting: 1,323
   characters of thinking on a sample question, against 283. `low` was not tested on these tasks.

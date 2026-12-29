@@ -1,5 +1,8 @@
 # Muse Glimmer 1.5 Uncensored on Radiance (2026-12-20)
 
+**No longer on the router:** on 2026-12-30 huihui's abliterated Glimmer took this one's place and its names ([huihui-glimmer.md](huihui-glimmer.md)). This build, its two sidecars and its config are on barracuda,
+`llm-models/muse-glimmer/Muse-Glimmer-1.5-30B-Uncensored-radiance-iq4r/`. The page is kept as it was written.
+
 The user asked to download AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF, convert it to Radiance, run it there and
 look for any speed gain over llama.cpp, then move the model to barracuda. The model is Meta's Muse Glimmer 1.5 30B
 ([glimmer-cascade-3.md](glimmer-cascade-3.md)) with a rank-1 refusal-direction edit baked into every GGUF (AtomicChat's
@@ -18,7 +21,7 @@ from the Q8_0 is below the Q4_K_M's: chat KLD **0.025** against 0.036, 94.5% aga
 the correction above). Images still work (vision probe 5/5 in 1.0 s).
 
 **On the router** as `muse-glimmer-1.5-uncensored-radiance-iq4r-256k`, from 2026-12-20 to 24 in this setup (aliases glimmer-uncensored,
-glimmer-1.5-uncensored, muse-glimmer-1.5-uncensored; [radiance/glimmer-uncensored-iq4r.yaml](radiance/glimmer-uncensored-iq4r.yaml)):
+glimmer-1.5-uncensored, muse-glimmer-1.5-uncensored; [its last config](benchmarks/glimmer-uncensored-radiance/preset-20261224.yaml)):
 both cards, vision tower in RAM, adaptive window, 256K, prefix cache 8 GiB, Meta's sampling (temp 1.0, top-p 0.95,
 top-k 64). Through the router: 140.7 tok/s decode (engine-bench, effort low), and 5/5 facts recalled from a
 244,757-token prompt (prefill 2,537 tok/s, then 76 tok/s decode). Recall needs `needle.py --recall-tokens 4096`: with
@@ -36,7 +39,7 @@ the day before. With the same model file it now writes coding turns **1.8 times 
 starts in 0.33 s instead of 0.56. Checking the answers turned up a bug in Radiance that had made this model less accurate on two cards since
 2026-12-20. It is fixed here too: the drift from the Q8_0 falls from 0.067 to **0.025**.
 
-It is **on the router since 2026-12-24** (user: "Yes replace"), under the same names ([radiance/glimmer-uncensored-iq4r.yaml](radiance/glimmer-uncensored-iq4r.yaml), [checks](#on-the-router-since-2026-12-24)).
+It is **on the router since 2026-12-24** (user: "Yes replace"), under the same names ([config](benchmarks/glimmer-uncensored-radiance/preset-20261224.yaml), [checks](#on-the-router-since-2026-12-24)).
 
 | | setup of 2026-12-20 | **new setup** |
 |---|---:|---:|
@@ -139,7 +142,7 @@ Settings and ideas came from other Glimmer 1.5 builds on Hugging Face: [spizzerp
 - **Recall**: 5 of 5 facts at 119K and at 240K tokens, before and after; writing there goes from 65 to 85 tok/s.
 - **Thinking levels**: a request naming no effort thinks as little as `low` (712 characters on a sample question), `xhigh` seven times as much, and earlier thinking stays in the prompt.
 - **Coding**: all 24 runs of agent-eval's 8 hardest tasks pass at effort `xhigh`, the template's top level, 2.6 min a run and 197 tok/s over all of them. Qwen4 and Mistral 5 Nano pass
-  all 24 as well, in 1.3 and 1.0 min: [agent-eval.md](agent-eval.md#thinking-on-the-8-hardest-tasks-2026-12-23-and-24-qwen4-mistral-5-nano-and-glimmer-solve-all-24-runs). The setup of 2026-12-20
+  all 24 as well, in 1.3 and 1.0 min: [agent-eval.md](agent-eval.md#thinking-on-the-8-hardest-tasks-2026-12-23-to-30-qwen4-mistral-5-nano-and-both-glimmers-solve-all-24-runs). The setup of 2026-12-20
   was not run on them, so what the bug cost there is unknown.
 
 ### On the router since 2026-12-24

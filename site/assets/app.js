@@ -555,16 +555,18 @@
       const grp = (title, pick) => e.arms.map((a, i) => { const p = pick(a); return { label: i === 0 ? title : '', value: p?.v ?? null, cls: COLCLS[i], href: fileHref(a.path),
         tip: tipRows(`${a.label} · ${title}`, [['tok/s', p ? fmt(p.v, p.v >= 1000 ? 0 : 1) : '—'], ['tokens', p?.n != null ? fmtInt(p.n) : null], ['engine', a.engine]]) }; });
       const tg = e.arms[0].decode != null ? [grp('decode, short prompt', a => ({ v: a.decode }))] : [];
-      e.arms[0].depth.forEach((d, k) => tg.push(grp(`decode at ${kib(d.tokens)}`, a => a.depth[k] && { v: a.depth[k].tps, n: a.depth[k].tokens })));
+      // the runs may have different lengths: pair the points by prompt length, not by position
+      const near = (pts, n) => { const p = pts.filter(q => Math.abs(q.tokens / n - 1) < 0.25).sort((x, y) => Math.abs(x.tokens - n) - Math.abs(y.tokens - n))[0]; return p && { v: p.tps, n: p.tokens }; };
+      e.arms[0].depth.forEach(d => tg.push(grp(`decode at ${kib(d.tokens)}`, a => near(a.depth, d.tokens))));
       e.arms[0].conc.forEach((c, k) => tg.push(grp(`${c.streams} stream${c.streams > 1 ? 's' : ''}, total`, a => a.conc[k] && { v: a.conc[k].tps })));
       hbar($(`#c-eng-tg-${j}`), tg.flat(), { title: 'generation tok/s', dec: 1, rowH: 18, labW: 170 });
-      const pp = e.arms[0].prefill.map((d, k) => grp(`prefill ${kib(d.tokens)}`, a => a.prefill[k] && { v: a.prefill[k].tps, n: a.prefill[k].tokens }));
+      const pp = e.arms[0].prefill.map(d => grp(`prefill ${kib(d.tokens)}`, a => near(a.prefill, d.tokens)));
       if (pp.length) hbar($(`#c-eng-pp-${j}`), pp.flat(), { title: 'prefill tok/s', dec: 0, rowH: 18, labW: 170 });
     });
     if (small) hbar($('#c-small'), small.rows.map(x => ({ label: x.label, value: x.writes, cls: x.card_mib ? '' : 'alt', href: fileHref(small.path),
       tip: `<b>${esc(x.label)}</b><br>writes ${fmt(x.writes, 1)} tok/s (${fmt(Math.min(...Object.values(x.kinds)), 0)} to ${fmt(Math.max(...Object.values(x.kinds)), 0)} by kind of text)<br>reads ${fmtInt(x.reads)} tok/s<br>${x.card_mib ? fmt(x.card_mib / 1024, 1) + ' GB of the card' + (x.outside ? `, ${x.outside} of 24 layers' experts in RAM` : ', the whole model') : fmt(x.ram_mib / 1024, 1) + ' GB of RAM'}<br>conversation up to ${fmtInt(x.window)} tokens` })), { labW: 250, title: 'Writing speed by kind of computer' });
     rp.forEach((r, j) => hbar($(`#c-rp-${j}`), r.rows.map(x => ({ label: x.label, value: x.tps, dim: !x.best, href: fileHref(x.path),
-      tip: tipRows(x.label, [['writing', fmt(x.tps, 1) + ' tok/s'], ['one step', fmt(x.ms, 1) + ' ms'], ['tokens a step', fmt(x.per, 2)], ['first token, follow-up turn', fmt(x.warm, 2) + ' s'],
+      tip: tipRows(x.label, [['writing', fmt(x.tps, 1) + ' tok/s'], ['one step', x.ms != null ? fmt(x.ms, 1) + ' ms' : null], ['tokens a step', x.per != null ? fmt(x.per, 2) : null], ['first token, follow-up turn', fmt(x.warm, 2) + ' s'],
         ['reading an uncached conversation', fmtInt(x.cold) + ' tok/s'], ['passes / tokens', `${x.passes} / ${fmtInt(x.tokens)}`]]) })), { title: 'tok/s', dec: 0, rowH: 24, labW: 290 }));
     rp.forEach((r, j) => hbar($(`#c-rpw-${j}`), r.rows.map(x => ({ label: x.label, value: x.warm, text: fmt(x.warm, 2) + ' s', dim: !x.best, href: fileHref(x.path),
       tip: tipRows(x.label, [['first token, follow-up turn', fmt(x.warm, 2) + ' s'], ['reading an uncached conversation', fmtInt(x.cold) + ' tok/s']]) })),
@@ -686,7 +688,7 @@
       const rs = rows.filter(r => ref ? r.ref === ref : r.ref !== 'chat').sort((a, b) => a.kld - b.kld);
       $('#kcount').textContent = `${rs.length} measurements`;
       const lab = r => (r.folder === 'raw' ? r.model.replace('/raw/', '') : r.model).replace('-abliterated-', ' ').replace('qwen3.8-27B-', 'Q3.8-27B ').replace('qwen3.6-35B-A3B-', 'Q3.6-35B ').replace('qwen4-35B-A3B-radiance-', 'Qwen4 ')
-        .replace('glimmer-1.5-uncensored-', 'glimmer ').replace('IQ4R-V4-i8head-both-cards-as-released', 'both cards, bug').replace('IQ4R-V4-i8head-both-cards-fixed', 'both cards, fixed').replace(/^(glimmer|huihui-.*) radiance-/, '$1 ');
+        .replace('glimmer-1.5-uncensored-', 'glimmer ').replace('huihui-glimmer-1.5 radiance-IQ4R-V4', 'huihui-glimmer IQ4R-V4').replace('IQ4R-V4-attention-uncalibrated', 'first build').replace('IQ4R-V4-i8head-both-cards-as-released', 'both cards, bug').replace('IQ4R-V4-i8head-both-cards-fixed', 'both cards, fixed').replace(/^(glimmer|huihui-.*) radiance-/, '$1 ');
       redraws.length = 0;
       for (const id of ['#c-k1', '#c-k2']) { const c = $(id); c.replaceWith(c.cloneNode()); }
       const tipOf = r => tipRows(r.model, [['reference', r.ref === 'chat' ? 'chat-format vs ' + r.base : r.ref], ['mean KLD', r.kld.toFixed(6)], ['median KLD', r.median], ['99th pct KLD', r.kld99], ['same top token', r.same_top + '%'], ['PPL(Q)/PPL(base)', r.ppl_ratio ?? '—'], ['RMS Δp', r.rms_dp != null ? r.rms_dp + '%' : '—'], ['date', r.date ? r.date.slice(0, 10) : '—']]);
@@ -1179,9 +1181,10 @@
       ['mistral5-nano-iq8r-g128-think', null, 'Mistral 5 Nano, faster setup'],
       ['deepseek-v41-1214-rad-think', 'deepseek-v41-1214-rad', 'DeepSeek 1214'],
       ['cascade3-30B-A3B-iq6r-think', null, 'Cascade 3'],
+      ['huihui-glimmer-1.5-iq4r-think', null, 'Glimmer 1.5 abliterated', 'three runs at a time'],   // its time a run does not compare
       ['glimmer-1.5-uncensored-iq4r-think', null, 'Glimmer 1.5 Uncensored'],
       ['neutrino-2-think', 'neutrino-2', 'Neutrino-2 (4.8 GB)']]
-      .map(([on, off, name]) => ({ name, on: ALL.find(a => a.label === on), off: ALL.find(a => a.label === off) })).filter(m => m.on);
+      .map(([on, off, name, untimed]) => ({ name, untimed, on: ALL.find(a => a.label === on), off: ALL.find(a => a.label === off) })).filter(m => m.on);
     const TT = THINK.length ? Object.keys(THINK[0].on.tasks).sort() : [];
     const sub8 = a => TT.reduce((n, t) => [n[0] + (a.tasks[t]?.pass ?? 0), n[1] + (a.tasks[t]?.n ?? 0)], [0, 0]);
     const A = ALL.filter(a => !isConc(a) && !isConcQ4(a) && !isThink(a));
@@ -1222,8 +1225,8 @@
       ${THINK.length ? `<div class="section-h"><h2>Thinking on: the eight hardest tasks</h2></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">The scores above are with thinking off. These are the 8 tasks that DeepSeek or Qwen4 failed at least once that way, run three times each with thinking on at high effort. They cannot be compared with the 63-run scores.</p>
       <div class="grid2">
-        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off (Mistral 5 Nano, Cascade 3, Glimmer and the abliterated Qwen4 were not run that way).</p><div id="g-think"></div></div>
-        <div class="card"><h3>Time per run, thinking on</h3><p class="sub">Average minutes from the bug report to the last turn, tool calls included.</p><div id="g-thinkt"></div></div>
+        <div class="card"><h3>Runs that pass</h3><p class="sub">Out of 24. Faded: the same model on the same tasks with thinking off (Mistral 5 Nano, Cascade 3, both Glimmers and the abliterated Qwen4 were not run that way).</p><div id="g-think"></div></div>
+        <div class="card"><h3>Time per run, thinking on</h3><p class="sub">Average minutes from the bug report to the last turn, tool calls included.${THINK.filter(m => m.untimed).map(m => ` Not shown: ${esc(m.name)}, which was tested ${esc(m.untimed)}.`).join('')}</p><div id="g-thinkt"></div></div>
       </div>
       <div class="tbl heat"><table><thead><tr><th>task</th>${THINK.map(m => `<th class="n">${esc(m.name)}, on</th>${m.off ? `<th class="n">off</th>` : ''}`).join('')}</tr></thead><tbody>
         ${TT.map(t => `<tr><td class="mono" style="white-space:nowrap">${esc(t)}</td>${THINK.map(m => heat(m.on.tasks[t]?.pass ?? 0, m.on.tasks[t]?.n ?? 0) + (m.off ? heat(m.off.tasks[t]?.pass ?? 0, m.off.tasks[t]?.n ?? 0) : '')).join('')}</tr>`).join('')}
@@ -1258,7 +1261,7 @@
         tip: tipRows(`${m.name}, thinking ${on ? 'on' : 'off'}`, [['runs pass, these 8 tasks', `${k} / ${n}`], ...(on ? [['false claims', String(a.fc)], ['turn limit', String(a.limit)], ['turns / run', fmt(a.turns, 1)],
           ['wall / run', a.wall + ' s'], ['completion tokens / run', fmtInt(a.tokens)]] : []), ['preset', a.preset], ['file', a.path]]) }; };
       hbar($('#g-think'), THINK.flatMap(m => [row(m, m.on, true), ...(m.off ? [row(m, m.off, false)] : [])]), { labW: 240, rowH: 26, max: 100, dec: 0 });
-      hbar($('#g-thinkt'), THINK.map(m => ({ label: m.name, value: m.on.wall_min, cls: 'alt', text: fmt(m.on.wall_min, 1) + ' min', href: fileHref(m.on.summary), tip: tipFor(m.on) })), { labW: 240, rowH: 26, dec: 1 });
+      hbar($('#g-thinkt'), THINK.filter(m => !m.untimed).map(m => ({ label: m.name, value: m.on.wall_min, cls: 'alt', text: fmt(m.on.wall_min, 1) + ' min', href: fileHref(m.on.summary), tip: tipFor(m.on) })), { labW: 240, rowH: 26, dec: 1 });
     }
     if (CONC.length > 1) {
       const rph = a => 60 * a.runs / a.elapsed, spt = a => 60 * a.elapsed * a.workers / a.turns_sum;
