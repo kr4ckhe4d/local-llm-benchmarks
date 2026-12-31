@@ -10,6 +10,8 @@ GGUF's (KLD 0.028 vs 0.027, same top token 95.8% vs 96.4%; [Quality](#quality)).
 **A quicker setup (2026-12-24):** [below](#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24). The same model file at the same accuracy, but a follow-up turn starts in
 0.16 s instead of 0.45, coding turns are written about 5% faster, and the model loads in 8 s instead of 61. On the router since 2026-12-24.
 
+**512K window (2026-12-31):** the three Qwen4 presets, `-512k` instead of `-256k`, with an 8-bit KV cache: [radiance-256k.md](radiance-256k.md#qwen4-back-to-512k-2026-12-31).
+
 ## Quicker starts and follow-ups, and 5% faster writing (2026-12-24)
 
 The user asked whether Qwen4 could be made faster as well, after [Mistral 5 Nano](mistral5-nano-radiance.md#faster-234-toks-on-coding-turns-up-from-121-2026-12-23) (1.9 times) and

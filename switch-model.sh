@@ -135,7 +135,7 @@ Usage: $(basename "$0") router [nothink]  serve ALL presets, switchable from the
 Models:
   None pinned since 2026-12-11: every model is router-only.
 
-  Router ('$(basename "$0") router'): Qwen4-35B-A3B, Inkling, Gemma 4-12B and Mistral 5 Nano on Radiance;
+  Router ('$(basename "$0") router'): Qwen4-35B-A3B, Inkling, Muse Glimmer 1.5, Cascade 3 and Mistral 5 Nano on Radiance;
   Ternary-Bonsai-2.5-27B on llama.cpp. See models-preset.ini.
 
 Context: 32k 64k 128k 256k  (only sizes within each model's native trained
@@ -150,8 +150,7 @@ Notes:
     client instead of the shell. Both run the same ROCm build and the same
     flags (this script's table mirrors the presets), so pinning a model
     gains no speed; it only keeps one model resident without the router.
-  * Inkling and Gemma 4-12B (router) run on the R9700 alone; every other
-    model splits across both cards.
+  * Every router model splits across both cards.
   * Close DaVinci Resolve first — it holds ~10.4GB VRAM and will cause
     allocation failures on the tighter configs.
   * Gaming: you do not need 'stop'. After ${SLEEP_IDLE}s idle the server

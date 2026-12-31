@@ -1,5 +1,7 @@
 # One 256K preset per model (2026-12-19)
 
+**Since 2026-12-31 the three Qwen4 presets have a 512K window again** ([below](#qwen4-back-to-512k-2026-12-31)); the others stay at 256K.
+
 The user asked for every router preset to keep only a 256K window ("for all presets only keep 256 context"), one preset
 per model. Before this, most presets were 128K, with 512K and 1M variants of Qwen4 IQ6R and 512K variants of the huihui
 Qwen4 and Inkling. Each model now has one `-256k` preset with a 262,144-token window. The 128K, 512K and 1M preset
@@ -13,7 +15,7 @@ names (and their aliases) are aliases of it in `models-preset.ini` and in each R
 | `inkling-2-mini-radiance-u6e-256k` | `-128k` | host pool 0 -> 4 GiB |
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-256k` | `-128k`, `-512k` | host pool 0 -> 4 GiB |
 | `mistral5-nano-radiance-iq8r-256k` | `-128k` | window only (its 48 GiB pool already covered it) |
-| `gemma4-12B-radiance-i8g-256k` | (already 256K) | none |
+| `gemma4-12B-radiance-i8g-256k` (removed 2026-12-31) | (already 256K) | none |
 | `bonsai2.5-27B-ternary-vision-256k` (llama.cpp) | `-128k` | `ctx-size 262144` |
 
 Every preset keeps bf16 KV. The 512K/1M presets used i8 KV, and i8 cost the huihui Inkling recall at 505K
@@ -68,3 +70,31 @@ configs and a different test.
 The 512K and 1M windows. For prompts past 256K the old measurements stay as the record:
 [radiance-qwen4-long.md](radiance-qwen4-long.md) (IQ6R 5/5 to 989K) and [radiance-128gb-ram.md](radiance-128gb-ram.md)
 (huihui presets at 512K). Their configs are in git history.
+
+## Qwen4 back to 512K (2026-12-31)
+
+The user asked whether every preset could go to 512K, and chose the three Qwen4s. They are `-512k` now (`qwen4-35B-A3B-radiance-iq6r-512k`, the default, `qwen4-35B-A3B-radiance-iq8r-512k` and
+`huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-512k`); the `-256k` names and all older ones are aliases. Two settings changed: `max-model-len: 524288`, and `kv-cache-dtype: i8` in the place of bf16 to make the
+room. The host pools stay as they were, and so does the locked RAM (36, 43 and 37 GiB). The cache holds 1.1 full-length conversations, against 1.4 at 256K on the default, so two long ones at once push each other out.
+
+| | Qwen4 IQ6R | Qwen4 IQ8R | huihui Qwen4 IQ6R |
+|---|---:|---:|---:|
+| Facts found in 246K / 493K tokens | 5/5, 5/5 | 5/5, 5/5 | 5/5, 5/5 |
+| Reading a new prompt of 246K / 493K tokens | 25 / 55 s | 45 / 96 s | 28 / 62 s |
+| Writing at 246K / 493K tokens | 321 / 255 tok/s | 266 / 183 tok/s | 362 / 243 tok/s |
+| KLD against BF16, 512K (256K before) | 0.0283 (0.0284) | 0.0264 (0.0263) | 0.0309 (0.0304) |
+| Writing, saved coding turns, 512K (256K) | 405 tok/s (407) | 360 (353) | 386 (401) |
+| ... difference, 95% interval | -5 to +4% | -3 to +7% | -9 to +1% |
+| First token of a follow-up, 512K (256K) | 0.15 s (0.15) | 0.31 s (0.29) | 0.16 s (0.16) |
+| First token of a new conversation, average, 512K (256K) | 2.2 s (2.1) | **4.6 s (3.4)** | 2.6 s (2.3) |
+
+What it costs: the IQ8R reads a new coding conversation about 30% slower (5.8K tok/s against 8.4K at ~20K tokens), the huihui one about 13% slower. On the default no cost was measured beyond the spread between runs.
+
+**How it was measured:** [benchmarks/qwen4-512k/](benchmarks/qwen4-512k/) (run.sh, chain.sh), each preset started the way the router starts it, the 256K ones on the same day (the IQ8R's that morning). 192 replies a setup for the
+coding turns. The needle runs are one each.
+
+**Checks:** image, parallel tool calls and every thinking level work on all three. The odds while writing with drafts against reading the same text back: KLD 0.027 +/- 0.002 on the default, where the 256K preset gives
+0.025 +/- 0.002 in the same test; 0.023 on both others, as at 256K. Mixed traffic, 10 minutes on the default and 5 on each other: 977 requests, no error, no freeze.
+
+**Not tested:** coding tasks at these lengths, and more than one conversation past 256K at once. Bonsai 2.5 is trained to 256K, so it stays there (so was Gemma 4, removed the same day). Inkling, Cascade, Mistral and Glimmer are built for 1M and could be
+moved; Inkling writes only ~34 tok/s at 496K and needs the bf16 cache there ([radiance-128gb-ram.md](radiance-128gb-ram.md)).

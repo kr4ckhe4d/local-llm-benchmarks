@@ -13,7 +13,8 @@ Both carry the vision and audio embedders and the assistant drafter. Against the
 `gemma4-12B-bf16-vision-256k` (ggml-org BF16 + BF16 MTP head). Scripts and output:
 [benchmarks/gemma4-12b-radiance](benchmarks/gemma4-12b-radiance/) (`convert.sh`, `compare.sh`, `all.sh`).
 
-**Since 2026-12-25** the router serves the int8 file with Radiance 2.13.0 and coupled drafts, on both cards: 194 tok/s on coding turns instead of 159, and a follow-up starts in 0.22 s instead of 0.39
+**Off the router since 2026-12-31**, at the user's request; the int8 file is on barracuda (`llm-models/radiance/gemma4-12b-i8g/`), its last config is [gem-preset-20261231.yaml](benchmarks/radiance-213/gem-preset-20261231.yaml). From 2026-12-25 until then the router
+served the int8 file with Radiance 2.13.0 and coupled drafts, on both cards: 194 tok/s on coding turns instead of 159, and a follow-up starts in 0.22 s instead of 0.39
 ([below](#faster-194-toks-on-coding-turns-up-from-159-2026-12-25)).
 
 ## Speed
@@ -81,7 +82,7 @@ Radiance 2.13.0 made [Mistral 5 Nano](mistral5-nano-radiance.md), [Muse Glimmer]
 quicker, so the user asked to try it on the models still served by 2.9.0: [Inkling 2 Mini](radiance-inkling.md#faster-205-toks-on-coding-turns-up-from-161-2026-12-25) and this one. The model file stays as
 it is. What changes is the engine, how it drafts, and where the file is read from.
 
-**On the router since 2026-12-25** under the same name ([gemma4-12b-i8g.yaml](radiance/gemma4-12b-i8g.yaml)). The setup before it is kept as [gem-now.yaml](benchmarks/radiance-213/gem-now.yaml).
+**On the router from 2026-12-25 to 31** under the same name ([gem-preset-20261231.yaml](benchmarks/radiance-213/gem-preset-20261231.yaml)). The setup before it is kept as [gem-now.yaml](benchmarks/radiance-213/gem-now.yaml).
 
 | | setup of 2026-12-12 | **new setup** |
 |---|---:|---:|
@@ -174,7 +175,7 @@ Each against the served file, both cards, as the router would run it ([accuracy.
 ## Trade-offs
 
 - int8 on Radiance is the fastest way to run this model here by a wide margin, at a drift that is still small.
-- **In the router since 2026-12-11** as `gemma4-12B-radiance-i8g-256k` ([radiance/gemma4-12b-i8g.yaml](radiance/gemma4-12b-i8g.yaml),
+- **In the router from 2026-12-11 to 31** as `gemma4-12B-radiance-i8g-256k` ([its last config](benchmarks/radiance-213/gem-preset-20261231.yaml),
   started by radiance-child.py like the Qwen4 IQ6R; loaded in ~30 s, in 5 s since 2026-12-25; switches with the Qwen4 preset both ways). The
   llama.cpp BF16 preset and its files were deleted; its name routes to the Radiance preset. Checked through the router:
   thinking is on by default (`reasoning_effort: none` or `enable_thinking: false` turns it off) and an image is

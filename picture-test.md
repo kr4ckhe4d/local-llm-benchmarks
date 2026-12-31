@@ -1,7 +1,7 @@
 # Which of the router's models reads pictures best? (2026-12-25)
 
 **Newer (2026-12-30):** huihui's abliterated Glimmer has taken the place of the Uncensored one on the router and reads pictures and video as well: 298 of 312, five questions right that the other got wrong
-and five the other way round. Where this page says Glimmer, it holds for both.
+and five the other way round. Where this page says Glimmer, it holds for both. Gemma 4 12B, the worst reader here, is off the router since 2026-12-31.
 
 Nine of the ten presets take pictures. Until now each had only been checked with one simple picture, which shows that pictures
 arrive, not how well they are read. This is a proper test: 312 questions about screenshots, charts, scanned documents and photos,

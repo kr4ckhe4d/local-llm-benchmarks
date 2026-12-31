@@ -16,7 +16,7 @@ model's page linking to its raw logs: [models](https://covfefe.au/models),
 R9700 (48.9 GB VRAM, both PCIe 5.0 x8), CachyOS, ROCm 10.2 (since 2026-12-12; 7.2.4 before). The llama-server
 router serves both engines: llama.cpp presets as llama-server child processes, Radiance presets in a Docker container started by
 [radiance/radiance-child.py](radiance/radiance-child.py). **Default model: Qwen4-35B-A3B on Radiance**
-(`qwen4-35B-A3B-radiance-iq6r-256k`, since 2026-12-10), used by `pi-local.sh`, `claude-local.sh`,
+(`qwen4-35B-A3B-radiance-iq6r-512k`, since 2026-12-10), used by `pi-local.sh`, `claude-local.sh`,
 `aider-local.sh` and the Qwen Code and DeepSeek Harness templates.
 
 ## Models in the router (2026-12-24)
@@ -24,7 +24,7 @@ router serves both engines: llama.cpp presets as llama-server child processes, R
 Speeds are decode, greedy, from the write-ups; presets and their measurements are in
 [`models-preset.ini`](models-preset.ini) and [radiance/](radiance/).
 
-**Radiance** (Docker image `stilldeadcode/radiance`): 2.13.0 with small changes of ours for the default Qwen4 and Glimmer (since 2026-12-24), for the Qwen4 IQ8R (since 2026-12-31) and for huihui's Qwen4, both Inklings and Gemma
+**Radiance** (Docker image `stilldeadcode/radiance`): 2.13.0 with small changes of ours for the default Qwen4 and Glimmer (since 2026-12-24), for the Qwen4 IQ8R (since 2026-12-31) and for huihui's Qwen4 and both Inklings
 (since 2026-12-25), 2.13.0 as released for Mistral 5 Nano, a 2.11.0 build for Cascade 3, each named by `router-image:` in its yaml. No preset runs on 2.9.0 any more
 
 Radiance 2.10.1 (2026-12-16) was tried on 2026-12-18 and rolled back: it refuses the Qwen4 IQ6R containers (no
@@ -36,17 +36,16 @@ on it. `latest` on this PC is retagged to 2.9.0; 2.10.1 stays pulled. Results:
 ([radiance-qwen4.md](radiance-qwen4.md#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24)). The IQ8R
 followed on 2026-12-31, as accurate as on 2.9.0 ([radiance-qwen4.md](radiance-qwen4.md#8-bit-faster-344-toks-on-coding-turns-up-from-229-2026-12-31)).
 
-Every preset has a 256K window since 2026-12-19, one preset per model (the 128K, 512K and 1M presets' names are
-aliases of it); each recalled 5/5 facts from a ~246K-token prompt ([radiance-256k.md](radiance-256k.md)). Decode below
+One preset per model since 2026-12-19, all with a 256K window except the three Qwen4s, which have 512K since 2026-12-31 (older names are
+aliases); each recalled 5/5 facts from a ~246K-token prompt, the Qwen4s from ~493K as well ([radiance-256k.md](radiance-256k.md)). Decode below
 is at a short prompt.
 
 | Preset | Model | Cards | Decode |
 |---|---|---|---:|
-| `qwen4-35B-A3B-radiance-iq6r-256k` (default) | Qwen4 35B-A3B, IQ6R, MTP drafter (up to 15 drafts a step), E4M3 hyper-connection weights, vision; Radiance 2.13.0 with two small changes made here (since 2026-12-24, [radiance-qwen4.md](radiance-qwen4.md#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24)). 404 tok/s on coding turns (385 before), a follow-up starts in 0.16 s (0.45 before). Coding with thinking on: 24/24 on the 8 hardest agent-eval tasks at 1.0 min a run | both | ~366 tok/s |
-| `qwen4-35B-A3B-radiance-iq8r-256k` | Qwen4 35B-A3B, IQ8R, MTP drafter, vision; Radiance 2.13.0 with the same two changes (since 2026-12-31, [radiance-qwen4.md](radiance-qwen4.md#8-bit-faster-344-toks-on-coding-turns-up-from-229-2026-12-31)). 344 tok/s on coding turns (229 before), a follow-up starts in 0.29 s (0.78 before). As accurate as the IQ6R and slower | both | ~341 tok/s |
+| `qwen4-35B-A3B-radiance-iq6r-512k` (default) | Qwen4 35B-A3B, IQ6R, MTP drafter (up to 15 drafts a step), E4M3 hyper-connection weights, vision; Radiance 2.13.0 with two small changes made here (since 2026-12-24, [radiance-qwen4.md](radiance-qwen4.md#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24)). 404 tok/s on coding turns (385 before), a follow-up starts in 0.16 s (0.45 before). Coding with thinking on: 24/24 on the 8 hardest agent-eval tasks at 1.0 min a run | both | ~366 tok/s |
+| `qwen4-35B-A3B-radiance-iq8r-512k` | Qwen4 35B-A3B, IQ8R, MTP drafter, vision; Radiance 2.13.0 with the same two changes (since 2026-12-31, [radiance-qwen4.md](radiance-qwen4.md#8-bit-faster-344-toks-on-coding-turns-up-from-229-2026-12-31)). 344 tok/s on coding turns (229 before), a follow-up starts in 0.29 s (0.78 before). As accurate as the IQ6R and slower | both | ~341 tok/s |
 | `inkling-2-mini-radiance-u6e-256k` | Inkling 2 Mini: int8 attention, 6-bit experts, DFlash2 drafter, vision; Radiance 2.13.0 with coupled drafts, a change made here (since 2026-12-25, [radiance-inkling.md](radiance-inkling.md#faster-205-toks-on-coding-turns-up-from-161-2026-12-25)). 205 tok/s on coding turns (161 before), a follow-up starts in 0.26 s (0.50 before) | both | ~239 tok/s |
-| `gemma4-12B-radiance-i8g-256k` | Gemma 4 12B, int8, drafter, vision and audio; Radiance 2.13.0 with the same change (since 2026-12-25, [radiance-gemma4-12b.md](radiance-gemma4-12b.md#faster-194-toks-on-coding-turns-up-from-159-2026-12-25)). 194 tok/s on coding turns (159 before), a follow-up starts in 0.22 s (0.39 before), loads in 5 s | both | ~225 tok/s |
-| `huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-256k` | Huihui Qwen4 35B-A3B abliterated: the default Qwen4's 6-bit file with the matrices the ablation changed put in at 8 bits, MTP drafter, vision; Radiance 2.13.0 with the same two changes (since 2026-12-25, [huihui-qwen4-inkling.md](huihui-qwen4-inkling.md#faster-402-toks-on-coding-turns-up-from-236-2026-12-24)). 402 tok/s on coding turns (236 before), a follow-up starts in 0.16 s (0.71 before) | both | ~369 tok/s |
+| `huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-512k` | Huihui Qwen4 35B-A3B abliterated: the default Qwen4's 6-bit file with the matrices the ablation changed put in at 8 bits, MTP drafter, vision; Radiance 2.13.0 with the same two changes (since 2026-12-25, [huihui-qwen4-inkling.md](huihui-qwen4-inkling.md#faster-402-toks-on-coding-turns-up-from-236-2026-12-24)). 402 tok/s on coding turns (236 before), a follow-up starts in 0.16 s (0.71 before) | both | ~369 tok/s |
 | `huihui-inkling-2-mini-abliterated-radiance-u6e-256k` | Huihui Inkling 2 Mini abliterated, the stock preset's recipe (converted here), DFlash2, vision; Radiance 2.13.0 with the same change (since 2026-12-25, [huihui-radiance.md](huihui-radiance.md#inkling-faster-203-toks-on-coding-turns-up-from-160-2026-12-25)). 203 tok/s on coding turns (160 before), a follow-up starts in 0.26 s (0.50 before) | both | ~244 tok/s |
 | `mistral5-nano-radiance-iq8r-256k` | Mistral 5 Nano (95B, 6.7B active, preview), 8-bit trunk + MXFP4 experts, MTP, vision; stock Radiance 2.13.0 with an uneven expert split and coupled drafting (since 2026-12-24, ~124 tok/s on a fork build before, [mistral5-nano-radiance.md](mistral5-nano-radiance.md)). 234 tok/s on coding turns. Coding at effort `high`: 24/24 on the 8 hardest agent-eval tasks at 1.0 min a run, level with Qwen4 on both; ask for `high`, the preset defaults to `low` | both | ~201 tok/s |
 | `huihui-muse-glimmer-1.5-30B-abliterated-radiance-iq4r-256k` | Muse Glimmer 1.5 30B abliterated by huihui-ai, IQ4R-V4 converted here (GPTQ, MLP and attention calibrated) + lighter output layers, DFlash2 drafter, vision tower in RAM; Radiance 2.13.0 with its two-card split fixed here (since 2026-12-30, in the place of AtomicChat's uncensored one, whose names still work, [huihui-glimmer.md](huihui-glimmer.md)). 223 tok/s on coding turns. Coding at effort `xhigh`: 24/24 on the 8 hardest agent-eval tasks; the preset defaults to `low` | both | ~174 tok/s |
@@ -58,11 +57,12 @@ is at a short prompt.
 |---|---|---:|
 | `bonsai2.5-27B-ternary-vision-256k` | Ternary Bonsai 2.5 27B, Q2_0 + MTP, vision | ~92 tok/s |
 
-Older preset names (`qwen4-128k`, `inkling-2-mini-q8-128k`, `gemma4-12B-bf16-vision-256k` and others) are aliases of the
+Older preset names (`qwen4-128k`, `inkling-2-mini-q8-128k` and others) are aliases of the
 Radiance presets. The llama.cpp Mistral 5 Nano preset (`mistral5-nano-q8-128k`) was removed on 2026-12-19 for the Radiance one, and the
 llama.cpp Cascade 3 preset (`nemotron-cascade-3-30B-A3B-q8-256k`) on 2026-12-20, as was the stock Muse Glimmer 1.5
 (`muse-glimmer-1.5-30B-int4-256k`, deleted with its files). AtomicChat's uncensored Glimmer (`muse-glimmer-1.5-uncensored-radiance-iq4r-256k`) made way for
-huihui's on 2026-12-30 and is on barracuda.
+huihui's on 2026-12-30 and is on barracuda. Gemma 4 12B (`gemma4-12B-radiance-i8g-256k` and its older names) was removed on 2026-12-31,
+with no alias; its file is on barracuda (`llm-models/radiance/gemma4-12b-i8g/`) and its last config is [gem-preset-20261231.yaml](benchmarks/radiance-213/gem-preset-20261231.yaml).
 Qwen3.8-27B is off the router since 2026-12-19: the stock IQ8R was deleted, and the two huihui
 abliterated builds (Radiance IQ8R and llama.cpp UD-Q6_K_XL) moved to barracuda (`llm-models/huihui/`). Write-ups:
 [radiance-256k.md](radiance-256k.md), [glimmer-cascade-3.md](glimmer-cascade-3.md), [glimmer-uncensored-radiance.md](glimmer-uncensored-radiance.md), [huihui-glimmer.md](huihui-glimmer.md), [video-input.md](video-input.md), [picture-test.md](picture-test.md), [video-gen.md](video-gen.md), [neutrino-2.md](neutrino-2.md), [radiance-qwen4.md](radiance-qwen4.md), [radiance-qwen4-profile.md](radiance-qwen4-profile.md), [radiance-qwen4-long.md](radiance-qwen4-long.md), [hyperloom-radiance.md](hyperloom-radiance.md), [radiance-128gb-ram.md](radiance-128gb-ram.md),
@@ -3104,7 +3104,7 @@ What is on disk now (2026-12-31) first; every row marked deleted or moved is kep
 | Huihui-Muse-Glimmer-1.5-30B-abliterated | 30B | 30B | Dense, vision, DFlash2 drafter | Radiance IQ4R-V4, attention calibrated too, + output-layer sidecar (converted here) | 26.2 + 1.7GB | yes, served since 2026-12-30 |
 | Huihui-Muse-Glimmer-1.5-30B-abliterated | 30B | 30B | same model, unsloth's DFlash drafter + projector, for llama.cpp | UD-Q6_K_XL | 26.2 + 1.9 + 3.9GB | moved to barracuda 2026-12-30 |
 | Nemotron Cascade 3 30B-A3B | 30B | ~3B | MoE Mamba-2 hybrid, text only | Radiance IQ6R (converted here) | 26.2GB | yes |
-| Gemma 4-12B | 12B | 12B | Dense, vision and audio, drafter | Radiance int8 | 14.8GB | yes, twice: the NVMe copy is served since 2026-12-25, the first one is still on `/` |
+| Gemma 4-12B | 12B | 12B | Dense, vision and audio, drafter | Radiance int8 | 14.8GB | moved to barracuda 2026-12-31 |
 | Ternary-Bonsai-2.5-27B | 27B | 27B | Dense hybrid attention, ternary weights, vision; MTP + projector | Q2_0 | 7.7-7.9 + 0.6GB | yes |
 | Qwen4-35B-A3B | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | UD-Q6_K_XL, model shard (MTP head inside) | 30.5GB | deleted 2026-12-11 |
 | Qwen4-35B-A3B Engram table | 20B n-gram embeddings | — | shard -00002, read lazily from SSD | Q8_0 | 21.8GB | deleted 2026-12-11 |

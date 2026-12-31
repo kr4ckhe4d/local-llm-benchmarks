@@ -10,7 +10,7 @@ The BF16 sources are kept on barracuda, not on this PC.
 
 | Preset | Engine | File | Cards | Decode |
 |---|---|---|---|---:|
-| `huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-256k` (since 2026-12-25, [below](#faster-402-toks-on-coding-turns-up-from-236-2026-12-24)) | Radiance 2.13.0, changed | IQ6R with the ablated matrices at 8 bits + Qwen4's own MTP drafter, 53.5 GB | both (tp 2) | 369 tok/s |
+| `huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-512k` (512K [since 2026-12-31](radiance-256k.md#qwen4-back-to-512k-2026-12-31), 256K before; since 2026-12-25, [below](#faster-402-toks-on-coding-turns-up-from-236-2026-12-24)) | Radiance 2.13.0, changed | IQ6R with the ablated matrices at 8 bits + Qwen4's own MTP drafter, 53.5 GB | both (tp 2) | 369 tok/s |
 | `huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-128k` (alias `huihui-qwen4-128k`; replaced 2026-12-25 by the row above, which answers to both names) | Radiance 2.9.0 | IQ8R + DFlash2, 54.19 GiB | both (tp 2) | 293.5 tok/s |
 | `huihui-inkling-2-mini-abliterated-q8-128k` (removed 2026-12-12 for the Radiance build, [huihui-radiance.md](huihui-radiance.md); alias `huihui-inkling-128k`) | llama.cpp (fork `router`) | Q8_0 + BF16 mmproj, 27.8 GB | both (1:6) | 52.0 tok/s |
 

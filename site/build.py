@@ -1228,12 +1228,14 @@ def main():
     HUIHUI_Q4 = "huihui-qwen4-35B-A3B-abliterated-radiance-IQ6R"   # the uncensored Qwen4's quicker setup (huihui-qwen4-speed); the IQ8R before it has its own page
     QWEN4_8BIT = "qwen4-35B-A3B-radiance-IQ8R-2.13"   # the regular Qwen4 at 8 bits since 2026-12-31 (qwen4-iq8r-speed): own drafter, Radiance 2.13.0; the setup before it has the page without -2.13
     HUIHUI_GL = "huihui-glimmer-1.5-abliterated-radiance-IQ4R-V4"   # took the place of AtomicChat's Glimmer (glimmer-1.5's page) on 2026-12-30
+    # the three Qwen4 presets with their 512K window (qwen4-512k): page, label, file
+    Q512 = {"qwen4-35B-A3B-radiance-iq6r-512k": (QWEN4_NOW, "qwen4-35B-A3B-iq6r", "qwen4-35b-a3b-iq6r-mtp-ple8.rad"),
+            "qwen4-35B-A3B-radiance-iq8r-512k": (QWEN4_8BIT, "qwen4-35B-A3B-iq8r", "qwen4-35b-a3b-iq8r-mtp.rad"),
+            "huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-512k": (HUIHUI_Q4, "huihui-qwen4-35B-A3B-iq6r", "huihui-qwen4-35b-a3b-iq6r-mtp.rad")}
     served = {"mistral5-nano": "benchmarks/mistral5-nano/radiance/router-20261224/throughput.txt",
               "glimmer-1.5": "benchmarks/glimmer-uncensored-radiance/router-20261224/throughput.txt",
               HUIHUI_GL: "benchmarks/huihui-glimmer/radiance/router-20261230/throughput.txt",
-              QWEN4_NOW: "benchmarks/qwen4-speed/router-20261224/throughput.txt",
-              HUIHUI_Q4: "benchmarks/huihui-qwen4-speed/router-20261225/throughput.txt",
-              QWEN4_8BIT: "benchmarks/qwen4-iq8r-speed/router-20261231/throughput.txt"}
+              **{page: f"benchmarks/qwen4-512k/router-20261231/{p}/throughput.txt" for p, (page, _, _) in Q512.items()}}   # 512K since 2026-12-31
     # the presets that radiance-213 made quicker: page, label, file; their router checks are in router-20261225/PRESET
     R213 = {"inkling-2-mini-radiance-u6e-256k": ("inkling-2-mini-radiance-i8-u6e-2.13", "inkling-2-mini-u6e", "inkling2-mini-i8-u6e-dflash2-vl.rad"),
             "huihui-inkling-2-mini-abliterated-radiance-u6e-256k": ("huihui-inkling-2-mini-abliterated-radiance-i8-u6e-2.13", "huihui-inkling-2-mini-u6e", "huihui-inkling2-mini-u6e-dflash2-vl.rad"),
@@ -1257,6 +1259,9 @@ def main():
         m = re.match(r"benchmarks/radiance-213/router-20261225/([^/]+)/", r["path"])
         if m and m[1] in R213:
             r.update(zip(("model", "label", "gguf"), R213[m[1]]), engine="radiance")
+        m = re.match(r"benchmarks/qwen4-512k/router-20261231/([^/]+)/", r["path"])
+        if m and m[1] in Q512:
+            r.update(zip(("model", "label", "gguf"), Q512[m[1]]), engine="radiance")
         if r["path"] == served.get(r["model"]):
             r.update(served=True, engine="radiance")
         # the router's other Radiance presets, same probe (radiance-256k.md); that folder's runs of the REPLACED ones are of their old setups
@@ -1441,12 +1446,12 @@ def main():
            f"The same model file, both cards, 256K window, greedy, {quiet}, timed from the client, one run each, so 5-10% is noise. The quicker one is Radiance 2.13.0 with drafts that "
            "are drawn together with the model's own words (a change made here). This test does not show the wait before a follow-up turn (see the write-up).",
            [((f"run-now/{m}-now/bench-{m}-now.json",), "setup of 2026-12-12 (Radiance 2.9.0)", "radiance"),
-            ((f"run-best/{m}-{best}/bench-{m}-{best}.json",), "on the router since 2026-12-25 (Radiance 2.13.0, changed)", "radiance")])
+            ((f"run-best/{m}-{best}/bench-{m}-{best}.json",), f"on the router {'from 2026-12-25 to 31' if m == 'gem' else 'since 2026-12-25'} (Radiance 2.13.0, changed)", "radiance")])
           for m, best, page, doc, name, quiet in RAD213),
         ("benchmarks/radiance-213/run-price", "gemma-4-12B-it-radiance-i8g-2.13", "radiance-gemma4-12b.md", "Gemma 4 12B on Radiance: writing speed by length of the conversation (2026-12-25)",
          "Six sampled replies of up to 500 tokens at each length, all about the same wiki text, thinking off, both cards. Good to about \u00b15%, the shortest to about \u00b112%: "
          "on prose the quicker setup's gain is gone from ~120K tokens on.",
-         [(("lengths-gem-now.json",), "setup of 2026-12-12 (Radiance 2.9.0)", "radiance"), (("lengths-gem-t30.json",), "on the router since 2026-12-25 (Radiance 2.13.0, changed)", "radiance")]),
+         [(("lengths-gem-now.json",), "setup of 2026-12-12 (Radiance 2.9.0)", "radiance"), (("lengths-gem-t30.json",), "on the router from 2026-12-25 to 31 (Radiance 2.13.0, changed)", "radiance")]),
         ("benchmarks/radiance-213/run-price", "inkling-2-mini-radiance-i8-u6e-2.13", "radiance-inkling.md", "Inkling 2 Mini on Radiance: writing speed near the end of the 256K window (2026-12-25)",
          "Six sampled replies of up to 500 tokens about the same ~250K tokens of wiki text, least thinking, both cards. The replies differ a lot from each other: the gain is +11% "
          "with a 95% interval of -8 to +36%.",
@@ -1555,6 +1560,11 @@ def main():
          [(("run-20261219-1817/qwen4-35B-A3B-radiance-iq6r-256k.json",), "IQ6R, 256K (default)", "radiance"),
           (("run-20261219-1817/qwen4-35B-A3B-radiance-iq8r-256k.json",), "IQ8R, 256K", "radiance"),
           (("run-20261219-1817/huihui-qwen4-35B-A3B-abliterated-radiance-iq8r-256k.json",), "huihui IQ8R, 256K", "radiance")]),
+        *(("benchmarks/qwen4-512k/run-checks", page, "radiance-256k.md", f"{name} with a 512K window (2026-12-31)",
+           "On the router since 2026-12-31 with an 8-bit KV cache in the place of BF16, both cards. One text prompt of ~246K and one of ~493K tokens, each with five facts planted at 5-95% depth: "
+           "prefill = time to the first token, decode = a 400-token summary. All five facts found at both lengths; one run each.",
+           [((f"{arm}/needle-{arm}.json",), "512K window, 8-bit KV", "radiance")])
+          for page, name, arm in ((QWEN4_NOW, "Qwen4-35B-A3B IQ6R", "iq6r-512k"), (QWEN4_8BIT, "Qwen4-35B-A3B IQ8R", "iq8r-512k"), (HUIHUI_Q4, "Huihui Qwen4 abliterated IQ6R", "huihui-512k"))),
         ("benchmarks/qwen38-27b-radiance", "qwen3.8-27B-Q8_0", "radiance-qwen38-27b.md",
          "Radiance (IQ8R) against llama.cpp (Q8_0)",
          "128K context, greedy, thinking off, timed from the client. Radiance 2.8 serving StillDeadcode's published IQ8R "
@@ -1731,7 +1741,7 @@ def main():
          "Each bar adds to the one above: 144 replies in three passes for the first and the last, 48 in one for the others; a single pass is good to about \u00b15%.",
          [("run-now/gem-now/replay-gem-now-nemo-{}", "setup of 2026-12-12 (Radiance 2.9.0)", 0), ("run-look/gem-eng/replay-gem-eng-nemo-{}", "stock Radiance 2.13.0", 0),
           ("run-look/gem-cpl3/replay-gem-cpl3-nemo-{}", "+ coupled drafts", 0), ("run-look/gem-cpl5/replay-gem-cpl5-nemo-{}", "+ 5 drafts instead of 3", 0),
-          ("run-look/gem-q20/replay-gem-q20-nemo-{}", "+ the drafter's odds softened", 0), ("run-best/gem-t30/replay-gem-t30-nemo-{}", "+ copied text, priced stop: on router", 1)]),
+          ("run-look/gem-q20/replay-gem-q20-nemo-{}", "+ the drafter's odds softened", 0), ("run-best/gem-t30/replay-gem-t30-nemo-{}", "+ copied text, priced stop: as served to 2026-12-31", 1)]),
         ("mistral5-nano", "mistral5-nano-radiance.md", "benchmarks/mistral5-nano/radiance/run-20261223-speed",
          "Mistral 5 Nano: writing speed on real coding turns, change by change (2026-12-23)",
          "Saved agent-eval conversations sent again: the 8 hardest tasks, three turns each, up to 400 tokens a reply, thinking on. Each bar adds "
