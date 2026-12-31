@@ -318,6 +318,7 @@
         <div class="card"><h3>Sampling is noise: Qwen3.8-27B Q8_0</h3><p class="sub">Code-quality score per run at each sampler setting (dots), mean (tick). Temp 0 repeats exactly.</p><div id="c-sweep"></div><div class="foot"><a href="/code">Every run, every task →</a></div></div>
         ${picRows().length ? `<div class="card"><h3>Questions about pictures</h3><p class="sub">Share of ${picRows()[0].n} questions answered right with thinking off: screenshots, charts, scanned documents and photos. Hover for each kind.</p><div id="c-pic"></div><div class="foot">Glimmer, Inkling and Mistral can't switch thinking off and think briefly. <a href="/doc/picture-test">How it was tested, kind by kind →</a></div></div>
         <div class="card"><h3>Smallest letters read on a 4K screenshot</h3><p class="sub">Codes of eight letters and digits, three at each of eight sizes from 32 to 8 pixels: the smallest font size at which a model still gets two of three right. Shorter is better.</p><div id="c-let"></div><div class="foot">Models shrink a 4K picture before they read it. On a full HD one ${(b => b.length ? `all but ${b.map(r => `${r.label} (${px(r.min.hd)})`).join(' and ')}` : 'all of them')(picRows().filter(r => r.min.hd > 8))} read 8-pixel letters.</div></div>` : ''}
+        ${(D.m.videogen || []).length ? `<div class="card"><h3>Making a video clip</h3><p class="sub">Minutes to make one clip with sound: MiniMax H3 at 8 bits in ComfyUI, on the R9700 alone. Mean over the scenes; shorter is better.</p><div id="c-vid"></div><div class="foot">8 steps uses a speed-up add-on, 20 is the model as released. <a href="/doc/video-gen">How it was run, and how good the clips are →</a></div></div>` : ''}
       </div>
 
       <div class="section-h"><h2>Findings in the main write-up</h2><a href="/doc/readme">Open README →</a></div>
@@ -351,6 +352,12 @@
       label: g, values: rs.map(r => ({ v: r.pass, href: fileHref(r.path), tip: tipRows(r.label, [['score', `${r.pass}/50`], ['clean tasks', `${r.clean}/7`], ...r.tasks.map(t => [t.task, `${t.pass}/${t.total}`])]) })),
     })), { min: 25, max: 50, step: 5, title: 'sampling sweep' });
 
+    if ((D.m.videogen || []).length) {
+      const G = {};
+      for (const r of D.m.videogen) (G[[r.size, Math.round(r.clip_s), r.steps]] ??= []).push(r);
+      const rows = Object.values(G).map(g => ({ r: g[0], n: g.length, mean: g.reduce((a, r) => a + r.total_s, 0) / g.length, lo: Math.min(...g.map(r => r.total_s)), hi: Math.max(...g.map(r => r.total_s)) })).sort((a, b) => a.mean - b.mean);
+      hbar($('#c-vid'), rows.map(({ r, n, mean, lo, hi }) => { const label = `${Math.round(r.clip_s)} s, ${r.size.split('x')[1]}p, ${r.steps} steps`; return { label, value: mean / 60, text: fmt(mean / 60, 1) + ' min', href: '/doc/video-gen', tip: tipRows(label, [['time', n > 1 ? `${Math.round(lo)} to ${Math.round(hi)} s` : `${Math.round(mean)} s`], ['clips', n], ['size', r.size], ['one step', fmt(r.step_s, 1) + ' s']]) }; }), { title: 'minutes to make one clip', max: 10, step: 2, labW: 170 });
+    }
     if (picRows().length) {
       const P = picRows();
       hbar($('#c-pic'), [...P].sort((a, b) => b.ok / b.n - a.ok / a.n).map(r => ({ label: r.label, value: r.ok / r.n * 100, text: Math.round(r.ok / r.n * 100) + '%', href: r.model ? '/model/' + r.model : fileHref(r.path), tip: picTip(r) })), { title: 'questions about pictures, % right', max: 100, step: 25, tickFmt: v => v + '%', labW: 260 });

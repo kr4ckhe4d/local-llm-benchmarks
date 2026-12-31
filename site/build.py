@@ -238,6 +238,8 @@ def render_doc(proj, rel, doc_slugs, fileset, dirset, tracked):
             return f"/doc/{doc_slugs[sp]}" + (f"/{anchor}" if anchor else ""), False
         if proj["id"] == "bench" and norm.startswith("benchmarks/"):
             links.add(norm.split("/")[1])
+        if sp in fileset and sp.endswith(".mp4"):
+            return f"/media/{sp}", False
         if sp in fileset:
             return f"/files/{sp}", False
         if sp in dirset:
@@ -293,6 +295,9 @@ def render_doc(proj, rel, doc_slugs, fileset, dirset, tracked):
     html = md.renderer.render(tokens, md.options, {})
     # wrap tables so they scroll on narrow screens
     html = html.replace("<table>", '<div class="tbl"><table>').replace("</table>", "</table></div>")
+    # a picture that links to an .mp4 (what GitHub shows) becomes a player here
+    html = re.sub(r'<a href="(/media/[^"]+[.]mp4)"><img src="([^"]+)" alt="([^"]*)"[^>]*></a>',
+                  r'<video src="\1" poster="\2" aria-label="\3" controls playsinline preload="none"></video>', html)
     words = len(re.findall(r"\w+", src))
     secs = []
     for s in sections:
@@ -1140,6 +1145,9 @@ def main():
         src = proj["root"] / rel
         ext = src.suffix.lower()
         size = src.stat().st_size
+        if ext == ".mp4":   # clips shown on a write-up's page: under /media/, where nginx sends them as video
+            (DIST / "media" / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, DIST / "media" / f)
         if ext not in TEXT_EXT and ext not in IMG_EXT:
             continue
         if ext in TEXT_EXT and size > MAX_TEXT:
@@ -1159,7 +1167,7 @@ def main():
     # large media kept out of git (site/media/ is ignored): copied as-is to /media/
     media = ROOT / "site/media"
     if media.is_dir():
-        shutil.copytree(media, DIST / "media")
+        shutil.copytree(media, DIST / "media", dirs_exist_ok=True)
 
     # probes, keyed by folder
     measurements = {"code": [], "throughput": [], "kld": [], "cdn": [], "tools": [], "fit": []}
@@ -1825,6 +1833,11 @@ def main():
                 x = row["sets"].setdefault(k, [0, 0]); x[0] += a.get("ok", 0); x[1] += 1
         row["first"] = j.get("alone", {}); measurements["pictures"].append(row)
 
+    # Video clips made with MiniMax H3 (benchmarks/video-gen/, video-gen.md): one JSON line per clip
+    VG = "benchmarks/video-gen/results/h3-r9700.jsonl"
+    measurements["videogen"] = [{"path": VG, **{k: j[k] for k in ("prompt", "size", "clip_s", "steps", "total_s", "step_s")}}
+                                for j in map(json.loads, (ROOT / VG).read_text().splitlines()) if not j["error"]] if VG in fileset else []
+
     # MoE expert count k and Eq. 4 (benchmarks/moe-eq4, moe-eq4.md): math battery rows per arm and seed,
     # KLD/PPL vs stock k=8 (llama-perplexity), decode tok/s per batch (llama-batched-bench, warm files)
     measurements["moek"] = []
@@ -1983,7 +1996,7 @@ def main():
           f"arc={len(measurements['arc'])} rpc={len(measurements['rpc'])} depth={len(measurements['depthsweep'])} "
           f"agent={sum(x['runs'] for x in measurements['agent'])} "
           f"photon={sum(len(x['tables']) for x in measurements.get('photon', {}).get('sections', []))}tables "
-          f"pictures={len(measurements['pictures'])} clips={len(measurements['clips'])} "
+          f"videogen={len(measurements['videogen'])} pictures={len(measurements['pictures'])} clips={len(measurements['clips'])} "
           f"demos={','.join(f"{d['id']}:{d['files']}f/{d['bytes']/1e6:.1f}MB" for d in measurements['demos'])} "
           f"routes={n_routes} size={total/1e6:.1f}MB", file=sys.stderr)
 
