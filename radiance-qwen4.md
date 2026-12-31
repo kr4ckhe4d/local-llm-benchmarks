@@ -172,7 +172,7 @@ about 5 GB while it served. The same IQ6R with a BF16 n-gram table (38 GiB) cann
 cache for agent sessions has no room.
 
 An 8-bit build (IQ8R, 54 GiB) puts about 35 GiB on the GPU, more than the R9700's 32 GB. Across both cards it runs, at
-the IQ6R's speed and quality ([8-bit](#8-bit-iq8r-runs-on-both-cards-no-better-than-the-iq6r-here)).
+the IQ6R's speed of then and its quality ([8-bit](#8-bit-iq8r-runs-on-both-cards-no-better-than-the-iq6r-here); [faster since 2026-12-31](#8-bit-faster-344-toks-on-coding-turns-up-from-229-2026-12-31)).
 
 ## In the router
 
@@ -368,7 +368,7 @@ window:
 IQ8R's KLD of 0.0265 sits with llama.cpp's Q8_0 (0.0238), UD-Q6_K_XL (0.0267) and the IQ6R (0.0280). The four are
 within about two standard errors of one another; the top-20 approximation and the CUDA reference set a floor that 8 bits
 does not get under. It is slower to prefill and costs 4.5 GiB more locked RAM, so the IQ6R stays the default (and gets the old Qwen4 names).
-Since 2026-12-11 the IQ8R is also in the router as its own preset, `qwen4-35B-A3B-radiance-iq8r-128k`
+Since 2026-12-11 the IQ8R is also in the router as its own preset, `qwen4-35B-A3B-radiance-iq8r-128k` (now `-256k`, and since 2026-12-31 with a [quicker setup](#8-bit-faster-344-toks-on-coding-turns-up-from-229-2026-12-31))
 ([radiance/qwen4-35B-A3B-iq8r.yaml](radiance/qwen4-35B-A3B-iq8r.yaml): loads in ~70 s, locks 13.9 GiB, switches with the
 IQ6R both ways; its table name stays valid only while the `.rad` is not moved or touched).
 
@@ -383,6 +383,53 @@ It failed the same on one card, with the drafter off, cold and on Radiance 2.5.0
 - `sha256sum` did not match Hugging Face's (`34b96ad4...` against `0d1e5635...`). Exactly one 4 MiB block at offset
   9,168 MiB differed; two downloads had been started into the same folder. A fresh download matched.
 - On the verified file the failing positions match BF16 and greedy answers hold one "!" in 4,429 tokens (the reference: 2).
+
+### 8-bit, faster: 344 tok/s on coding turns, up from 229 (2026-12-31)
+
+The user asked whether the IQ8R could move to the quicker Radiance as well. It could: the same 8-bit weights now draft with Qwen4's own MTP block on Radiance 2.13.0, as the default Qwen4 does. It writes
+half as fast again and answers just as accurately. The 6-bit IQ6R is still faster (392 tok/s on the same coding turns, a follow-up starts in 0.14 s) and as accurate, so it stays the default.
+
+**On the router since 2026-12-31** as `qwen4-35B-A3B-radiance-iq8r-256k`, under the same names as before ([radiance/qwen4-35B-A3B-iq8r.yaml](radiance/qwen4-35B-A3B-iq8r.yaml)). The settings before it are kept
+([preset-20261231.yaml](benchmarks/qwen4-iq8r-speed/preset-20261231.yaml)); their model file was deleted the same day. Going back means downloading it again from [StillDeadcode/qwen4-35b-a3b-iq8r-rtn](https://huggingface.co/StillDeadcode/qwen4-35b-a3b-iq8r-rtn).
+
+| | setup of 2026-12-11 | **new setup** |
+|---|---:|---:|
+| Writing, coding turns | 229 tok/s | **344 tok/s** |
+| ... with Qwen4's own and the long sessions added | 237 tok/s | **353 tok/s** (+49%, 95% interval 43 to 56) |
+| Tokens a step (accepted drafts included) | 2.03 | 3.60 |
+| One step | 8.6 ms | 10.2 ms |
+| First token of a follow-up turn, average (median) | 0.85 s (0.62) | **0.29 s** (0.27) |
+| A whole follow-up reply | 1.93 s | **0.98 s** |
+| Follow-ups that waited over a second | 34 of 152 | **0 of 152** |
+| First token of a new conversation (~19K tokens) | 2.78 s | **2.18 s** |
+| ... of a long one (~68K tokens) | 11.1 s | **8.6 s** |
+| KLD against BF16 (lower is closer) | 0.0265 | 0.0263 |
+| Same top token as BF16 | 96.3% | 96.3% |
+| Standard test, greedy, short prompts | 293 tok/s | **340 tok/s** |
+| ... at 30K / 110K tokens | 257 / 209 | 290 / 207 |
+| Reading a 30K / 110K-token prompt | 8.3K / 7.9K tok/s | 8.7K / 6.8K tok/s |
+| Four requests at once, total | 518 tok/s | 518 tok/s |
+| Loading | 73 s | **10 s** |
+| Locked RAM | 34.9 GiB | 42.6 GiB |
+
+How it was measured: as for the [quicker IQ6R](#quicker-starts-and-follow-ups-and-5-faster-writing-2026-12-24), 192 replies a setup (the first row is 144 of them, the set of the IQ6R's change-by-change table; the steps and follow-ups are over all 192), both on the same day, both cards, 256K window, without the router; the standard test is one run
+each, so differences of 5 to 10% in it are mostly noise ([run.sh](benchmarks/qwen4-iq8r-speed/run.sh), [run.log](benchmarks/qwen4-iq8r-speed/run.log)). What it does not gain: the greedy test shows no difference in writing at 110K
+tokens, nor with four requests at once, and one ~110K-token prompt was read 14% slower.
+
+- **The file:** [build.sh](benchmarks/qwen4-iq8r-speed/build.sh) leaves the DFlash2 drafter out of StillDeadcode's IQ8R and puts in the MTP block of the router's 6-bit file. Every other weight is copied as it was stored and read back to
+  compare. 58.6 GB, on the NVMe, made in four minutes.
+- **The engine:** the default Qwen4's image and drafting settings (up to 15 drafts a step, for as long as the drafter is sure). The uncensored Qwen4's 8-bit build showed on 2026-12-24 that the drafter brings most of the speed and the engine
+  most of the shorter waits ([huihui-qwen4-inkling.md](huihui-qwen4-inkling.md#where-it-comes-from)). Radiance 2.10.1 had served the IQ8R as garbage; 2.13.0 does not.
+
+**Checks**, on the preset as the router starts it:
+
+- **Accuracy:** new minus old, position by position, KLD -0.0002 ± 0.0003. The probabilities written with drafts differ from those of reading the same text by 0.021 (the IQ6R: 0.024), the model's own rounding noise.
+- **Recall:** 5 of 5 facts at 241K tokens; it then writes 210 to 220 tok/s (the setup before: 185 at 246K on 2026-12-19).
+- **Image, two tool calls at once, thinking levels:** right, the same as the default Qwen4.
+- **Freezes:** none in 12 minutes of mixed traffic, one to four sessions at once (434 requests, 82,705 tokens written, no errors; longest silence within a reply 0.76 s).
+- **Through the router** ([router-20261231/](benchmarks/qwen4-iq8r-speed/router-20261231/)): asked for by an old name it loads and answers in 10 s; 342 tok/s on coding turns with 0.29 s to a follow-up's first token; the short probe went
+  from 405 (2026-12-19) to 439 tok/s. Changing between it and the IQ6R takes 12 to 13 s, loading included.
+- **Not run:** the agent-eval coding tasks.
 
 ## Trade-offs
 

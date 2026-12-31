@@ -1,33 +1,27 @@
 # Radiance config for the router preset qwen4-35B-A3B-radiance-iq8r-256k (started by radiance-child.py).
-# StillDeadcode's IQ8R: every linear and expert as rotated int8 (RTN, data-free) with the RadixArk DFlash2 drafter,
-# 54.2 GiB, sha256 0d1e5635... as published (an earlier copy with one corrupt 4 MiB block gave flat logits; see
-# radiance-qwen4.md, "8-bit (IQ8R)"). The same router config as the IQ6R (qwen4-35B-A3B-iq6r.yaml: tp 2, 128K, bf16 KV,
-# vision in RAM, n-gram table read from the NVMe, GDN snapshots on disk, no default thinking kwargs), except:
-# - host-pool-mib 12288: tp 2 sizes both ranks to the 16 GB RX 9070 XT, and 8 and 10 GiB are refused at startup.
-#   11264 loaded until 2026-12-18, when a Plasma session on the 9070 XT held 1.18 GiB (earlier loads saw 0.66-1.06)
-#   and the experts came up 50 MiB short: out of memory. 12 GiB leaves 256 MiB a rank for the desktop to grow.
-#   Locks ~14.9 GiB of RAM (IQ6R 9.4), leaving ~9 GiB available.
-# - the drafter is DFlash2, up to 7 tokens on an adaptive window (its model card's settings).
-# - the n-gram table: /mnt/fast/radiance-ngram/ngram-024b24a1b3ee2ed2.bin, a HARD LINK to the IQ6R's identical copy (no
-#   extra space). Its name comes from the .rad's path, size and mtime: if the .rad is moved or touched, Radiance
-#   copies the table again (19 GiB); benchmarks/radiance-iq8r/tabid.py prints the expected name.
+# Since 2026-12-31 on Radiance 2.13.0 with Qwen4's own drafter (was 2.9.0 with RadixArk's DFlash2), measured in
+# benchmarks/qwen4-iq8r-speed, write-up radiance-qwen4.md. The setup before: benchmarks/qwen4-iq8r-speed/preset-20261231.yaml
+# (its .rad was deleted the same day; StillDeadcode/qwen4-35b-a3b-iq8r-rtn on Hugging Face has it).
+# - the weights are StillDeadcode's IQ8R as before (every linear and expert as rotated int8, RTN, data-free); the DFlash2
+#   drafter is left out and the MTP block of the router's 6-bit file put in (benchmarks/qwen4-iq8r-speed/build.sh). On
+#   the NVMe. If the .rad is moved or touched, run benchmarks/qwen4-speed/link-table.py: the n-gram table's copy is named
+#   after the .rad's path, size and time.
+# - router-image, drafting, prefix-resume, checkpoint-slots and router-env: as the default Qwen4 (qwen4-35B-A3B-iq6r.yaml
+#   says why). The IQ8R stores its hyper-connection weights as E4M3 already; the drafter's come from the 6-bit file.
+# - host-pool-mib 16384: tp 2 sizes both ranks to the 16 GB RX 9070 XT, so more of the 8-bit experts stay in pinned RAM
+#   than of the 6-bit ones (9728).
+# - card-headroom-mib: naming a card lets the R9700 fill the room above the 9070 XT's with resident expert halves. It
+#   needs placement named as expert_tiered (auto resolves to it, but the check reads the setting as written).
+# - prefix-cache-mib 16384: a finished conversation's KV is copied to a pinned host tier and comes back from there.
 # - reasoning-effort-budgets: caps on thinking a reply, by effort (no effort in the request = high); see the IQ6R yaml.
-# Measured (radiance-qwen4.md): decode 309 tok/s, prefill ~5.5-6K tok/s, 4 streams 534; KLD 0.0265 against BF16
-# (IQ6R 0.0280: no measurable difference).
-# - prefix-cache-mib 16384 (since 2026-12-18, with the 128 GB RAM; was 0 to keep locked RAM small): a finished
-#   conversation's KV is copied to a 16 GiB pinned host tier, so one pushed out of VRAM comes back from RAM instead
-#   of being prefilled again. ~100K-token conversation sent back after three others (benchmarks/radiance-prefix):
-#   Qwen4 IQ6R 8.5 -> 1.5 s to first token, Inkling 15.7 -> 0.6 s, Qwen3.8-27B (60K) 26.3 -> 8.7 s. Locks 16 GiB more.
+router-image: radiance:qwen4-deep-chains
+router-env: {RADIANCE_HC_QUANT_E4M3: "1"}
 server: {host: 127.0.0.1, port: 8060}
-# - card-headroom-mib (since 2026-12-19): naming a card lets the R9700 fill the room above the 9070 XT's with resident
-#   expert halves. It needs placement named as expert_tiered (auto resolves to it but the check reads the setting as
-#   written, so with auto the room goes unused): +6.1 GB on the R9700, decode
-#   309 -> 315 tok/s; the 9070 XT still reads its halves from RAM (benchmarks/radiance-headroom, mistral5-nano-radiance.md).
 memory: {gpu-headroom-mib: 512, card-headroom-mib: {0: 512}}
 models:
   qwen4-iq8r:
     aliases: [qwen4-35B-A3B-radiance-iq8r, qwen4-35B-A3B-radiance-iq8r-128k]
-    model: /home/nipuna/radiance-models/iq8r/qwen4-35b-a3b-iq8r-df2.rad
+    model: /mnt/fast/radiance-models/qwen4-iq8r/qwen4-35b-a3b-iq8r-mtp.rad
     placement: expert_tiered
     tp: 2
     host-pool-mib: 16384
@@ -37,9 +31,14 @@ models:
     max-num-seqs: 4
     max-model-len: 262144
     prefix-cache-mib: 16384
-    checkpoint-dir: /home/nipuna/radiance-models/checkpoints
-    num-speculative-tokens: 7
-    draft-window: adaptive
+    prefix-resume: nearest
+    checkpoint-slots: 128
+    num-speculative-tokens: 15
+    draft-window: fixed
+    draft-depth: adaptive
+    draft-depth-load: "on"
+    draft-coupling: "on"
+    draft-hybrid: "off"
     reasoning-effort-map: {medium: high}
     reasoning-effort-budgets:
       low: {max-tokens: 2048}

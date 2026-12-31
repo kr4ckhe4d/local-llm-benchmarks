@@ -389,6 +389,7 @@ CHAT_KLD_MODELS = {
     "qwen4-UD-IQ4_XS": "qwen4-35B-A3B-UD-IQ4_XS",
     "qwen4-radiance-IQ6R": "qwen4-35B-A3B-radiance-IQ6R",
     "qwen4-radiance-IQ8R": "qwen4-35B-A3B-radiance-IQ8R",
+    "qwen4-radiance-IQ8R-2.13": "qwen4-35B-A3B-radiance-IQ8R-2.13",
     "qwen4-radiance-IQ6R-2.9": "qwen4-35B-A3B-radiance-IQ6R-2.9",
     "qwen4-radiance-IQ6R-2.9-hc-e4m3": "qwen4-35B-A3B-radiance-IQ6R-2.9-hc-e4m3",
     "qwen4-radiance-IQ6R-2.13": "qwen4-35B-A3B-radiance-IQ6R-2.13",
@@ -1217,18 +1218,20 @@ def main():
     QWEN4_NOW = "qwen4-35B-A3B-radiance-IQ6R-2.13"
     ALSO_ON = {"benchmarks/qwen4-speed/run-bench": QWEN4_NOW, "benchmarks/qwen4-speed/run-long": QWEN4_NOW}
     HUIHUI_Q4 = "huihui-qwen4-35B-A3B-abliterated-radiance-IQ6R"   # the uncensored Qwen4's quicker setup (huihui-qwen4-speed); the IQ8R before it has its own page
+    QWEN4_8BIT = "qwen4-35B-A3B-radiance-IQ8R-2.13"   # the regular Qwen4 at 8 bits since 2026-12-31 (qwen4-iq8r-speed): own drafter, Radiance 2.13.0; the setup before it has the page without -2.13
     HUIHUI_GL = "huihui-glimmer-1.5-abliterated-radiance-IQ4R-V4"   # took the place of AtomicChat's Glimmer (glimmer-1.5's page) on 2026-12-30
     served = {"mistral5-nano": "benchmarks/mistral5-nano/radiance/router-20261224/throughput.txt",
               "glimmer-1.5": "benchmarks/glimmer-uncensored-radiance/router-20261224/throughput.txt",
               HUIHUI_GL: "benchmarks/huihui-glimmer/radiance/router-20261230/throughput.txt",
               QWEN4_NOW: "benchmarks/qwen4-speed/router-20261224/throughput.txt",
-              HUIHUI_Q4: "benchmarks/huihui-qwen4-speed/router-20261225/throughput.txt"}
+              HUIHUI_Q4: "benchmarks/huihui-qwen4-speed/router-20261225/throughput.txt",
+              QWEN4_8BIT: "benchmarks/qwen4-iq8r-speed/router-20261231/throughput.txt"}
     # the presets that radiance-213 made quicker: page, label, file; their router checks are in router-20261225/PRESET
     R213 = {"inkling-2-mini-radiance-u6e-256k": ("inkling-2-mini-radiance-i8-u6e-2.13", "inkling-2-mini-u6e", "inkling2-mini-i8-u6e-dflash2-vl.rad"),
             "huihui-inkling-2-mini-abliterated-radiance-u6e-256k": ("huihui-inkling-2-mini-abliterated-radiance-i8-u6e-2.13", "huihui-inkling-2-mini-u6e", "huihui-inkling2-mini-u6e-dflash2-vl.rad"),
             "gemma4-12B-radiance-i8g-256k": ("gemma-4-12B-it-radiance-i8g-2.13", "gemma4-12B-i8g", "gemma4-12b-i8g.rad")}
     served.update({page: f"benchmarks/radiance-213/router-20261225/{p}/throughput.txt" for p, (page, _, _) in R213.items()})
-    REPLACED = {("mistral5-nano", "iq8r"), ("qwen4-35B-A3B", "iq6r"), ("huihui-qwen4-35B-A3B-abliterated", "iq8r"),   # presets of 2026-12-19 that a quicker setup replaced since
+    REPLACED = {("mistral5-nano", "iq8r"), ("qwen4-35B-A3B", "iq6r"), ("qwen4-35B-A3B", "iq8r"), ("huihui-qwen4-35B-A3B-abliterated", "iq8r"),   # presets of 2026-12-19 that a quicker setup replaced since
                 ("inkling-2-mini", "u6e"), ("huihui-inkling-2-mini-abliterated", "u6e")}
     for r in measurements["throughput"]:
         if r["path"].startswith("benchmarks/glimmer-uncensored-radiance/"):   # its charts are on glimmer-1.5's page
@@ -1237,6 +1240,8 @@ def main():
             r.update(model=HUIHUI_GL, engine="radiance", label="huihui-glimmer-1.5-iq4r", gguf="huihui-glimmer-iq4r-v4-attn.rad with Meta's DFlash2 drafter")
         if r["path"].startswith("benchmarks/qwen4-speed/"):
             r.update(model=QWEN4_NOW, engine="radiance", label="qwen4-35B-A3B-iq6r", gguf="qwen4-35b-a3b-iq6r-mtp-ple8.rad")
+        if r["path"].startswith("benchmarks/qwen4-iq8r-speed/"):
+            r.update(model=QWEN4_8BIT, engine="radiance", label="qwen4-35B-A3B-iq8r", gguf="qwen4-35b-a3b-iq8r-mtp.rad")
         if r["path"].startswith("benchmarks/huihui-qwen4-speed/"):
             r.update(model=HUIHUI_Q4, engine="radiance", label="huihui-qwen4-35B-A3B-iq6r", gguf="huihui-qwen4-35b-a3b-iq6r-mtp.rad")
         if r["path"] == "benchmarks/neutrino-2/throughput.txt":   # not on the router
@@ -1412,6 +1417,12 @@ def main():
          "what changed most: the wait before a follow-up turn and the server's start (see the write-up). The new setup is Radiance 2.13.0 with two small changes and up to 15 drafts a step.",
          [(("bench-now.json",), "setup of 2026-12-12 (Radiance 2.9.0)", "radiance"),
           (("bench-dg15.json",), "on the router since 2026-12-24 (Radiance 2.13.0, changed)", "radiance")]),
+        ("benchmarks/qwen4-iq8r-speed", QWEN4_8BIT, "radiance-qwen4.md",
+         "Radiance IQ8R: the setup of 2026-12-11 against the quicker one of 2026-12-31",
+         "The same 8-bit weights, both cards, 256K window, greedy, thinking off, timed from the client, one run each, so 5-10% is noise. The quicker one drafts with Qwen4's own MTP block, "
+         "up to 15 drafts a step, on Radiance 2.13.0 with two small changes. This test does not show the wait before a follow-up turn (see the write-up).",
+         [(("run-speed/preset-20261231/bench-preset-20261231.json",), "IQ8R + DFlash2, Radiance 2.9.0", "radiance"),
+          (("run-speed/preset-new/bench-preset-new.json",), "on the router since 2026-12-31: IQ8R + own drafter, Radiance 2.13.0 (changed)", "radiance")]),
         ("benchmarks/huihui-qwen4-speed", HUIHUI_Q4, "huihui-qwen4-inkling.md",
          "Huihui Qwen4 abliterated on Radiance: the 8-bit setup of 2026-12-12 against the quicker 6-bit one of 2026-12-24",
          "Both cards, 256K window, greedy, thinking off, timed from the client, one run each, so 5-10% is noise. The quicker one is the regular Qwen4's 6-bit file with "
@@ -1680,6 +1691,12 @@ def main():
          "effort high. Each bar adds to the one above and is 144 replies in three passes, good to about \u00b14% for the writing speed; the waits are steady.",
          [("now", "setup of 2026-12-12", 0), ("nohyb", "stock Radiance 2.13.0", 0), ("lg", "+ matrix kernel launched early", 0),
           ("lg7", "+ 7 drafts, resume at snapshot", 0), ("dg15", "+ up to 15 drafts: on the router", 1)]),
+        (QWEN4_8BIT, "radiance-qwen4.md", "benchmarks/qwen4-iq8r-speed/run-speed",
+         "Qwen4-35B-A3B IQ8R on Radiance: writing speed and waits on real coding turns, old setup against new (2026-12-31)",
+         "Saved agent-eval conversations (Mistral 5 Nano's, on the 8 hardest tasks) sent again: six turns each, up to 800 tokens a reply, thinking at "
+         "effort high; 144 replies in three passes each, good to about \u00b14% for the writing speed; the waits are steady.",
+         [("preset-20261231/replay-preset-20261231-nemo-{}", "setup of 2026-12-11: DFlash2, Radiance 2.9.0", 0),
+          ("preset-new/replay-preset-new-nemo-{}", "own drafter, Radiance 2.13.0: on router", 1)]),
         (HUIHUI_Q4, "huihui-qwen4-inkling.md", "benchmarks/huihui-qwen4-speed",
          "Huihui Qwen4-35B-A3B abliterated on Radiance: writing speed and waits on real coding turns, change by change (2026-12-24)",
          "Saved agent-eval conversations (Mistral 5 Nano's, on the 8 hardest tasks) sent again: six turns each, up to 800 tokens a reply, thinking at "
@@ -1779,7 +1796,7 @@ def main():
 
     # Picture and video questions (benchmarks/picture-test/, picture-test.md): one JSON per preset and thinking level, each reply graded there
     measurements["pictures"], measurements["clips"] = [], []
-    PAGE_OF = {"qwen4-35B-A3B-radiance-iq6r-256k": QWEN4_NOW, "qwen4-35B-A3B-radiance-iq8r-256k": "qwen4-35B-A3B-radiance-IQ8R", "huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-256k": HUIHUI_Q4,
+    PAGE_OF = {"qwen4-35B-A3B-radiance-iq6r-256k": QWEN4_NOW, "qwen4-35B-A3B-radiance-iq8r-256k": QWEN4_8BIT, "huihui-qwen4-35B-A3B-abliterated-radiance-iq6r-256k": HUIHUI_Q4,
                "mistral5-nano-radiance-iq8r-256k": "mistral5-nano", "muse-glimmer-1.5-uncensored-radiance-iq4r-256k": "glimmer-1.5", "huihui-muse-glimmer-1.5-30B-abliterated-radiance-iq4r-256k": HUIHUI_GL, "bonsai2.5-27B-ternary-vision-256k": "bonsai2.5-27B-ternary-Q2_0-mtp",
                **{p: page for p, (page, _, _) in R213.items()}}
     PT_DIR = ROOT / "benchmarks/picture-test"
