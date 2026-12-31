@@ -61,6 +61,19 @@ with `--use-ck-attention`. Model files (54 GB) from [Comfy-Org/MiniMax-H3](https
 the sound decoder: the pruned text and first/last-frame model (21 GB), its Qwen3-VL 32B text encoder (27 GB), the video and audio
 decoders and the 8-step turbo LoRA v1.0. The settings are those of ComfyUI's own H3 benchmark workflow.
 
+**Deleted from this PC on 2026-12-31**, after the test (about 70 GB: models, container image, installer files). To set it up again:
+
+```bash
+R=/mnt/fast/comfyui; mkdir -p $R/{models,output,input,user}
+hf download Comfy-Org/MiniMax-H3 --local-dir $R/models \
+  diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors \
+  vae/minimax_h3_video_vae_int8_convrot.safetensors vae/minimax_h3_audio_vae_fp32.safetensors \
+  loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors
+cd benchmarks/video-gen && ./get-wheels.sh && docker build -t comfyui:rocm10.2 --build-context wheels=$R/wheels .
+```
+
+Then, to make a clip:
+
 ```bash
 switch-model.sh stop                       # the router has to be down
 benchmarks/video-gen/comfy.sh up           # http://127.0.0.1:8188
