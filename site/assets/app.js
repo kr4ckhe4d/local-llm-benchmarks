@@ -197,7 +197,7 @@
 
   // ------------------------------------------------------------------ router
   // Keep in sync with the route regex in deploy.sh: nginx serves the app only under these prefixes.
-  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'photon', 'arc', 'pagoda', 'boids', 'coast-road', 'lanka-village', 'airport', 'agent', 'files'];
+  const ROUTE_KINDS = ['doc', 'models', 'model', 'code', 'kld', 'strata', 'projects', 'densemoe', 'strata-oss', 'photon', 'arc', 'pagoda', 'boids', 'coast-road', 'lanka-village', 'airport', 'warrior', 'characters', 'agent', 'files'];
   const ROUTE_RE = new RegExp(`^/(?:$|(?:${ROUTE_KINDS.join('|')})(?:/|$))`);
   function go(p) {
     if (p !== location.pathname + location.search) history.pushState(null, '', p);
@@ -252,6 +252,8 @@
       if (kind === 'coast-road') return coastRoadPage();
       if (kind === 'lanka-village') return villagePage();
       if (kind === 'airport') return airportPage();
+      if (kind === 'warrior') return warriorPage();
+      if (kind === 'characters') return charactersPage(rest[0]);
       if (kind === 'agent') return agentPage();
       if (kind === 'files') return filesPage(rest.join('/'), prevKind === 'files');
       app.innerHTML = `<div class="wrap"><div class="empty">Not found. <a href="/">Back to overview</a></div></div>`;
@@ -299,6 +301,8 @@
         <div class="tile"><div class="v">${fmtInt(D.files.length)}</div><div class="k">Raw evidence files</div><div class="s">logs, answers, scripts</div></div>
       </div>
 
+      ${D.m.characters && (D.m.demos || []).some(d => d.id === 'characters') ? `<a class="feature" href="/characters"><img src="/media/characters/poster.jpg" alt="Four 3D characters: a masked warrior, a viking, a desert traveller and a hunter" loading="lazy"><div><div class="eyebrow">New · 3D</div><h3>One picture in, a 3D character out, with a local Qwen4 deciding</h3><p>A viking, a traveller and a hunter you can turn around, with a cloak that swings in the wind. TRELLIS.2 makes the shape, Qwen4 finds the joints and names the parts, and it all takes about 10 minutes on this PC.</p></div></a>` : ''}
+      ${(D.m.demos || []).some(d => d.id === 'warrior') ? `<a class="feature" href="/warrior"><img src="/media/warrior/poster.jpg" alt="A masked warrior in 3D with a cobra crown, holding a curved sword" loading="lazy"><div><div class="eyebrow">3D</div><h3>From one painting to a 3D warrior you can turn around</h3><p>Spin it and the skirt and hair swing out, press Wind, or zoom in on the mask. A first figure from TRELLIS.2 on the R9700, then a proper body with a skeleton, and the costume rebuilt piece by piece in Blender.</p></div></a>` : ''}
       ${(D.m.videogen || []).length ? `<a class="feature" href="/doc/video-gen"><img src="/raw/benchmarks/video-gen/clips/chase-768p-fast.jpg" alt="Still from an AI-made clip: a man leaps between rooftops at dusk" loading="lazy"><div><div class="eyebrow">New · video generation</div><h3>Making video at home: a 5-second clip with sound in 1 to 3 minutes on one Radeon R9700</h3><p>MiniMax H3 in ComfyUI: a minute for a clip at 480p, just over three at 768p, with speech that says the right words. Watch all 11 AI-made clips, and see how long each took.</p></div></a>` : ''}
       ${(D.m.demos || []).some(d => d.id === 'airport') ? `<a class="feature" href="/airport"><img src="/raw/benchmarks/pi-airport-diorama/shots/apron-sunset.jpg" alt="" loading="lazy"><div><div class="eyebrow">New · demo</div><h3>Qwen4-35B-A3B built a miniature airport on a floating island, unattended, in 7 hours</h3><p>Skyharbour International: two runways, a 16-gate terminal, 24 aircraft landing, taking off and taxiing, 133 ground vehicles, and a cutaway side with a baggage tunnel and an underground station, at sunset with a daylight toggle. The Pi coding agent and Qwen4 built it in Three.js from a written brief: 20 tasks, 11 acceptance checks, no human review. Run it in your browser.</p></div></a>` : ''}
       ${(D.m.demos || []).some(d => d.id === 'lanka-village') ? `<a class="feature" href="/lanka-village"><img src="/raw/benchmarks/pi-lanka-village/shots/temple.jpg" alt="" loading="lazy"><div><div class="eyebrow">Demo</div><h3>Qwen4-35B-A3B built a Sri Lankan village, tank and dagoba, unattended, in 5.3 hours</h3><p>Wewai dagabai, gamai pansalai: the tank, the dagoba, the village and the temple. The Pi coding agent and Qwen4 built the whole dry-zone scene in Three.js from a written brief: 18 tasks, 11 acceptance checks, no human review. Run it in your browser.</p></div></a>` : ''}
@@ -1661,6 +1665,68 @@
     $('#demo-run').addEventListener('click', () => {
       $('#demo-frame').innerHTML = `<iframe src="${esc(demo.url)}" title="Skyharbour airport, live" allow="fullscreen" loading="eager"></iframe>`;
     });
+  }
+
+  // ------------------------------------------------------------------ masked warrior (TRELLIS.2 + MPFB + Blender scripts)
+  function warriorPage() {
+    setTitle('Masked warrior in 3D');
+    const demo = (D.m.demos || []).find(d => d.id === 'warrior');
+    if (!demo) { app.innerHTML = `<div class="wrap"><div class="empty">The figure was not part of this build.</div></div>`; return; }
+    app.innerHTML = `<div class="wrap">
+      <div class="page-h"><div class="eyebrow">3D · TRELLIS.2 · MPFB · Blender</div><h1>From one painting to a 3D warrior you can turn around</h1>
+      <p>Drag to turn it, scroll or pinch to zoom. Turn it fast and the skirt and hair swing out; press Wind for a strong wind. It started as a single painting of a masked warrior, seen from the front only. The figure here has a full skeleton, so it can be posed, and it stands in an 8-second idle loop: it breathes, shifts its weight, looks around and keeps both hands on the sword. The hair and cloth are not part of that loop: they are worked out live in your browser.</p></div>
+      <div class="demo-frame figure"><iframe src="${esc(demo.url)}" title="Masked warrior, 3D figure you can turn" allow="fullscreen"></iframe></div>
+      <p class="sub" style="color:var(--ink-2);margin:10px 0 18px"><a href="${esc(demo.url)}" target="_blank" rel="noopener">Open full screen ↗</a> · 8 MB, or about 4.5 MB on phones and tablets · needs WebGL</p>
+      <div class="tiles">
+        <div class="tile"><div class="v">19</div><div class="k">Separate pieces</div><div class="s">body, mask, hair, armour, belts, jewels, cloth, sword</div></div>
+        <div class="tile"><div class="v">1.55<small>M</small></div><div class="k">Triangles in the full model</div><div class="s">0.58M here, plus 3,400 strands of hair</div></div>
+        <div class="tile"><div class="v">52</div><div class="k">Bones</div><div class="s">plus 224 here in the skirt</div></div>
+        <div class="tile"><div class="v">8<small>MB</small></div><div class="k">Download</div><div class="s">strands and physics included</div></div>
+      </div>
+      <div class="section-h"><h2>How it was made</h2></div>
+      <ol>
+        <li><b>A first figure from the picture.</b> <a href="https://github.com/microsoft/TRELLIS.2" target="_blank" rel="noopener">TRELLIS.2</a> turned the painting into a 3D figure on the Radeon AI PRO R9700, in about a minute and a half. It got the pose and the proportions right, but it was one solid, blurry lump: nothing could move, and the carving on the mask and armour was mush.</li>
+        <li><b>A real body inside it.</b> <a href="https://static.makehumancommunity.org/mpfb.html" target="_blank" rel="noopener">MPFB</a>, a Blender add-on, gives a human body with a skeleton. That body was posed and shaped to fit the first figure. The skirt, the hair and the sword were cut from the first figure and tied to the bones.</li>
+        <li><b>The costume rebuilt.</b> The mask with its crown of five cobras, the breastplate, shoulder guards, bracers, belts, buckle and jewels were made again as clean shapes, measured from the painting. Muscles, tendons and veins were added to the skin.</li>
+        <li><b>The idle loop.</b> Feet and hands are held in place by calculation, so nothing slides: over the whole loop the feet stay within about 1 mm of their place, and the left hand within 0.4 mm of its grip.</li>
+        <li><b>Cloth that hangs.</b> The skirt hangs on 28 chains of points tied into a ring that can fold but not stretch. Air drag and friction inside the cloth stop it from bouncing: an earlier version was held in shape by springs, and it wobbled like jelly. Whatever still ends up inside a leg is pushed back out by the graphics card.</li>
+        <li><b>Hair, strand by strand.</b> The first figure's hair was one solid lump, so it was removed. In its place 3,400 thin strands grow from the scalp (fewer on phones). 140 guide strands are simulated one by one, collide with the shoulders, armour and mask, and each drawn strand follows the guides nearest its root. Hair and cloth together take about 1 ms a frame on this PC.</li>
+      </ol>
+      <p>Every step is a script, written by Claude Code and run in Blender without opening its window. None of the local models on this site took part. No part was sculpted by hand.</p>
+      <div class="note" style="margin-top:18px"><b>What is still rough.</b> The gold is cleaner than the worn metal in the painting. The back of the crown and ears is made up, because the painting only shows the front. The sword and the skirt's gold borders still come from the first figure and look soft up close. There is no face behind the mask. The cloth doesn't feel itself, so folds can pass through each other in a strong wind, and strands of hair pass through each other.</div>
+      <p class="sub" style="color:var(--ink-2);margin:14px 0 0">Shown with <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> r187. Body and skin texture from the MakeHuman project.</p>
+      ${footer()}</div>`;
+  }
+
+  // ------------------------------------------------------------------ 3D characters (character-maker/)
+  function charactersPage(id) {
+    setTitle('3D characters from one picture');
+    const demo = (D.m.demos || []).find(d => d.id === 'characters'), M = D.m.characters;
+    if (!demo || !M) { app.innerHTML = `<div class="wrap"><div class="empty">The characters were not part of this build.</div></div>`; return; }
+    const who = M.characters.find(c => c.id === id) || M.characters[0], url = `${demo.url}?c=${who.id}`, sum = k => M.characters.reduce((n, c) => n + c[k], 0);
+    const mins = Object.values(M.steps).map(s => Object.values(s).reduce((a, b) => a + b, 0) / 60), cm = v => v < 10 ? fmt(v, 1) : Math.round(v);
+    const names = { figure: 'The 3D shape (TRELLIS.2)', look: 'Character and joints (Qwen4)', fit: 'Skeleton inside it', label: 'Naming the parts (Qwen4)', costume: 'Costume pieces (Qwen4)', hair: 'Hair', rig: 'Cloth and idle loop' };
+    app.innerHTML = `<div class="wrap">
+      <div class="page-h"><div class="eyebrow">3D · TRELLIS.2 · Qwen4 · Blender</div><h1>One picture in, a 3D character out</h1>
+      <p>Each of these was made from a single picture by one command on this PC. Drag to turn, scroll or pinch to zoom, and press Wind. TRELLIS.2 makes the shape; a local Qwen4-35B-A3B works out what the character is, where the joints are and what every part is called.</p></div>
+      <nav class="pick" aria-label="Characters">${M.characters.map(c => `<a href="/characters/${c.id}"${c === who ? ' aria-current="true"' : ''}><img src="/media/characters/${c.id}/poster.jpg" alt=""><span>${esc(c.name)}</span></a>`).join('')}</nav>
+      <div class="demo-frame figure"><iframe src="${esc(url)}" title="${esc(who.name)}, 3D figure you can turn" allow="fullscreen"></iframe></div>
+      <p class="sub" style="color:var(--ink-2);margin:10px 0 18px"><a href="${esc(url)}" target="_blank" rel="noopener">Open full screen ↗</a> · 5 to 8 MB each, 2 to 5 MB on phones and tablets · needs WebGL · <a href="/doc/character-maker">How it works, and what goes wrong →</a></p>
+      <div class="tiles">
+        <div class="tile"><div class="v">${Math.round(Math.min(...mins))}–${Math.round(Math.max(...mins))}<small>min</small></div><div class="k">Picture to web page</div><div class="s">over 40% of it on costume pieces</div></div>
+        <div class="tile"><div class="v">${fmt(M.joints_cm.median, 1)}<small>cm</small></div><div class="k">Joints off by</div><div class="s">middle case; worst ${fmt(M.joints_cm.worst, 1)} cm</div></div>
+        <div class="tile"><div class="v">${Math.round(M.labels_pct.same_as_by_hand)}<small>%</small></div><div class="k">Surface named as by hand</div><div class="s">on the warrior</div></div>
+        <div class="tile"><div class="v">${sum('made')} of ${sum('tried')}</div><div class="k">New costume pieces kept</div><div class="s">the rest lost to the original</div></div>
+      </div>
+      <div class="card" style="margin-top:18px"><h3>Where the time goes</h3><p class="sub">Seconds per step, mean of the viking and the hunter.</p><div id="c-char"></div></div>
+      <div class="section-h"><h2>Cloth and costume</h2></div>
+      <div class="tbl"><table><thead><tr><th>Character</th><th>Costume pieces by Qwen4</th><th class="n">Cloth off its shape at rest</th><th class="n">Swings in wind</th></tr></thead><tbody>
+      ${M.characters.map(c => `<tr><td>${esc(c.name)}</td><td>${c.made} of ${c.tried} kept${c.kept.length ? ': ' + esc(c.kept.join(', ')) : ''}</td>${c.cloth ? `<td class="n">${cm(c.cloth.rest_worst_cm)} cm at most</td><td class="n">${cm(c.cloth.wind_cm)} cm</td>` : '<td class="n na">nothing swings</td><td class="n na">–</td>'}</tr>`).join('')}
+      </tbody></table></div>
+      <div class="note" style="margin-top:18px"><b>What is still rough.</b> Eyes come out faint, the traveller’s hem is ragged, and the viking’s cloak shows a dark fold in a storm with a fast spin. No run has gone from start to finish untouched yet: the hunter needed fixes to the scripts on the way.</div>
+      <p class="sub" style="color:var(--ink-2);margin:14px 0 0">The viking, traveller and hunter come from example pictures that ship with <a href="https://github.com/microsoft/TRELLIS.2" target="_blank" rel="noopener">TRELLIS.2</a>. The masked warrior here is the automatic one; <a href="/warrior">the version rebuilt piece by piece</a> looks better. Shown with <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a>.</p>
+      ${footer()}</div>`;
+    const S = Object.values(M.steps); hbar($('#c-char'), Object.entries(names).map(([k, label]) => { const v = S.reduce((a, s) => a + s[k], 0) / S.length; return { label, value: v, text: Math.round(v) + ' s', href: '/doc/character-maker', tip: tipRows(label, Object.entries(M.steps).map(([n, s]) => [n, s[k] + ' s'])) }; }), { title: 'seconds', max: 300, step: 60, labW: 210 });
   }
 
   // ------------------------------------------------------------------ strata

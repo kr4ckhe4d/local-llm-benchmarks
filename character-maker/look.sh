@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# look.sh OUT.png CHAR:VIEW:JSFILE(or -) ... : photographs pages side by side (characters served from $ROOT)
+O=$1; shift; ROOT=${ROOT:-/mnt/fast/trellis2/characters}; here=$(dirname "$(readlink -f "$0")"); PORT=$((8200+RANDOM%700)); (cd "$ROOT" && exec python3 -m http.server $PORT >/dev/null 2>&1) & SV=$!; sleep .5; T="$ROOT/test/shots"; mkdir -p "$T"; P=(); i=0; L=()
+for a in "$@"; do IFS=: read -r c v j <<<"$a"; J=""; [ "$j" != - ] && J="$(cat "$here/$j")"; timeout 80 node "$here/shoot.mjs" $T/$i.png ${W:-620} ${H:-900} "http://127.0.0.1:$PORT/$c/page/?bare&view=$v${Q:-}" 700 "$J" 2>&1 | sed -E "s/^[^ ]+/$c $v/; s/ \| warning THREE.WebGLRenderer: KHR[^|]*//; s/NET Failed[^|]*costume.json//" & P+=($!); L+=($T/$i.png); i=$((i+1)); done; wait "${P[@]}"; kill $SV; magick "${L[@]}" +append "$O"

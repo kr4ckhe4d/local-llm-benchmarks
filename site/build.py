@@ -50,7 +50,7 @@ PROJECTS = [
         "blurb": "Measured local LLMs on RX 9070 XT + Radeon AI PRO R9700 with llama.cpp and ROCm: "
                  "throughput, VRAM fit, KLD vs BF16, MTP, long context, code quality, coding agents.",
         "doc": lambda f: f.endswith(".md") and ("/" not in f or f == "benchmarks/README.md" or re.match(r"loop templates/[^/]+/README\.md$", f)),
-        "raw": lambda f: (f.startswith(("benchmarks/", "aider-driver/", "templates/", "loop templates/"))
+        "raw": lambda f: (f.startswith(("benchmarks/", "character-maker/", "aider-driver/", "templates/", "loop templates/"))
                           or ("/" not in f and Path(f).suffix in TOP_LEVEL_EXT) or f.endswith(".md")),
         "order": _order(["README.md", "r9700+rx9070.md"]),
     },
@@ -149,6 +149,14 @@ DEMOS = [
      "entry": ["index.html", "src/main.js"],
      "imports": {"three": "vendor/three/build/three.module.js", "three/addons/": "vendor/three/examples/jsm/"},
      "stats": "benchmarks/pi-airport-diorama/run-stats.json"},
+    # not an export of another repo: the viewer is site/warrior/, its model site/media/warrior/; only three.js comes from pi-test
+    {"id": "warrior", "root": HOME / "code/pi-test", "commit": "2e001bf", "local": SITE / "warrior",
+     "entry": ["index.html", "main.js", "physics.js", "hair.js", "vendor/three/LICENSE"],
+     "imports": {"three": "vendor/three/build/three.module.js", "three/addons/": "vendor/three/examples/jsm/"}},
+    # the same kind of page for any figure made by character-maker/; index.html?c=NAME, models in site/media/characters/NAME/
+    {"id": "characters", "root": HOME / "code/pi-test", "commit": "2e001bf", "local": ROOT / "character-maker/viewer", "data_at": "/media/characters/",
+     "entry": ["index.html", "main.js", "cloth.js", "hair.js", "vendor/three/LICENSE"],
+     "imports": {"three": "vendor/three/build/three.module.js", "three/addons/": "vendor/three/examples/jsm/"}},
 ]
 IMPORT_RE = re.compile(r"""(?:\bimport|\bexport)\s[^'"]*?\sfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)""")
 
@@ -158,6 +166,9 @@ def export_demo(demo):
     out = DIST / "demo" / demo["id"]
     show = lambda path: subprocess.run(["git", "show", f"{demo['commit']}:{path}"], cwd=demo["root"],
                                        capture_output=True, check=True).stdout
+    git_show = show
+    if demo.get("local"):   # the page's own files from this repo, libraries from the commit
+        show = lambda path: (demo["local"] / path).read_bytes() if (demo["local"] / path).is_file() else git_show(path)
     todo, seen = list(demo["entry"]), set()
     while todo:
         path = todo.pop()
@@ -165,6 +176,9 @@ def export_demo(demo):
             continue
         seen.add(path)
         data = show(path)
+        if path == "index.html" and demo.get("data_at"):   # where this page finds its models
+            assert b"<body>" in data
+            data = data.replace(b"<body>", f'<body data-at="{demo["data_at"]}">'.encode(), 1)
         (out / path).parent.mkdir(parents=True, exist_ok=True)
         (out / path).write_bytes(data)
         if not path.endswith(".js"):
@@ -182,7 +196,7 @@ def export_demo(demo):
                 continue  # bare specifier with no mapping: the browser would fail too
             todo.append(target)
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
-    stats = json.loads((ROOT / demo["stats"]).read_text()) if (ROOT / demo["stats"]).exists() else None
+    stats = json.loads((ROOT / demo["stats"]).read_text()) if demo.get("stats") and (ROOT / demo["stats"]).exists() else None
     return {"id": demo["id"], "url": f"/demo/{demo['id']}/index.html", "commit": demo["commit"], "repo": demo.get("repo"), "files": len(seen),
             "bytes": size, "stats": stats}
 
@@ -891,6 +905,10 @@ PAGES = [
      "tank, dagoba and temple in Three.js, unattended in 5.3 hours. Run it in your browser."),
     ("/airport", "Airport diorama demo", "Qwen4-35B-A3B and the Pi coding agent built a miniature airport on a floating "
      "cutaway island in Three.js, with landings, takeoffs and a sunset/day toggle, unattended in 7 hours. Run it in your browser."),
+    ("/warrior", "Masked warrior in 3D", "A masked warrior from one painting to a 3D figure you can turn in the browser, with a "
+     "skeleton, an idle loop, and hair and cloth that react to turning and wind: TRELLIS.2 on a Radeon R9700, MPFB and Blender scripts."),
+    ("/characters", "3D characters from one picture", "A viking, a desert traveller, a hunter and a masked warrior to turn around in "
+     "the browser, each made from one picture by one command: TRELLIS.2 for the shape, a local Qwen4 for the decisions."),
     ("/projects", "Projects", "The research projects behind this site: local LLM benchmarks, dense-to-MoE "
      "conversion, Strata, strata-oss and PHOTON scout."),
 ]
@@ -1852,6 +1870,10 @@ def main():
     VG = "benchmarks/video-gen/results/h3-r9700.jsonl"
     measurements["videogen"] = [{"path": VG, **{k: j[k] for k in ("prompt", "size", "clip_s", "steps", "total_s", "step_s")}}
                                 for j in map(json.loads, (ROOT / VG).read_text().splitlines()) if not j["error"]] if VG in fileset else []
+
+    # 3D characters made by character-maker/ (character-maker.md)
+    CM = "character-maker/results.json"
+    measurements["characters"] = {"path": CM, **json.loads((ROOT / CM).read_text())} if CM in fileset else None
 
     # MoE expert count k and Eq. 4 (benchmarks/moe-eq4, moe-eq4.md): math battery rows per arm and seed,
     # KLD/PPL vs stock k=8 (llama-perplexity), decode tok/s per batch (llama-batched-bench, warm files)
