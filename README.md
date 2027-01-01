@@ -37,7 +37,7 @@ on it. `latest` on this PC is retagged to 2.9.0; 2.10.1 stays pulled. Results:
 followed on 2026-12-31, as accurate as on 2.9.0 ([radiance-qwen4.md](radiance-qwen4.md#8-bit-faster-344-toks-on-coding-turns-up-from-229-2026-12-31)).
 
 One preset per model since 2026-12-19, all with a 256K window except the three Qwen4s, which have 512K since 2026-12-31 (older names are
-aliases); each recalled 5/5 facts from a ~246K-token prompt, the Qwen4s from ~493K as well ([radiance-256k.md](radiance-256k.md)). Decode below
+aliases); each recalled 5/5 facts from a ~246K-token prompt, the Qwen4s from ~493K as well ([radiance-256k.md](radiance-256k.md); a 1M window was tested on the default on 2027-01-01, 5/5 at 1,000K, not on the router). Decode below
 is at a short prompt.
 
 | Preset | Model | Cards | Decode |

@@ -1565,6 +1565,11 @@ def main():
            "prefill = time to the first token, decode = a 400-token summary. All five facts found at both lengths; one run each.",
            [((f"{arm}/needle-{arm}.json",), "512K window, 8-bit KV", "radiance")])
           for page, name, arm in ((QWEN4_NOW, "Qwen4-35B-A3B IQ6R", "iq6r-512k"), (QWEN4_8BIT, "Qwen4-35B-A3B IQ8R", "iq8r-512k"), (HUIHUI_Q4, "Huihui Qwen4 abliterated IQ6R", "huihui-512k"))),
+        ("benchmarks/qwen4-1m/run-checks", QWEN4_NOW, "radiance-256k.md", "Qwen4-35B-A3B IQ6R with a 1M window, a test (2027-01-01)",
+         "The router's setup with a 1M window and a larger host pool (17 GiB, 44 GiB of RAM locked in all); the router itself stays at 512K. One text prompt at each length with five facts planted at 5-95% depth: "
+         "prefill = time to the first token, decode = a 400-token summary. All five facts found at every length, up to 1,000,377 tokens; one run each. Against the 512K window above: 90 s instead of 55 to read ~493K tokens, "
+         "225 tok/s instead of 255 there, and 1% slower on everyday coding turns.",
+         [(("iq6r-1m/needle-iq6r-1m.json",), "1M window, 8-bit KV", "radiance")]),
         ("benchmarks/qwen38-27b-radiance", "qwen3.8-27B-Q8_0", "radiance-qwen38-27b.md",
          "Radiance (IQ8R) against llama.cpp (Q8_0)",
          "128K context, greedy, thinking off, timed from the client. Radiance 2.8 serving StillDeadcode's published IQ8R "
