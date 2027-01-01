@@ -3,7 +3,7 @@
 `character-maker/make.sh picture.png name` takes a picture of a standing figure and ends with a web page: a 3D character you can turn,
 that breathes and shifts its weight, with cloth and long hair worked out live. TRELLIS.2 makes the shape, and **Qwen4-35B-A3B, running
 on this PC, makes the decisions**: what the character is, where its joints are, what each bit of surface belongs to, and which parts of
-the costume to build again. It takes **9 to 11 minutes**.
+the costume to build again. It takes **9 to 11 minutes**, and about 1.5 more since the face step was added.
 
 **[See all four in 3D](https://covfefe.au/characters)**
 
@@ -95,9 +95,24 @@ The hunter has nothing that swings. Three more rules came out of it:
 2. **His short hair became loose strands**, which left him nearly bald. Qwen4 is now asked what kind of hair it is.
 3. **The floating beads**, above.
 
+## Faces: the picture painted back on
+
+The detail was in the pictures and got lost in TRELLIS.2: the hunter's eyes came out nearly white. A new step, `face`, puts it back:
+
+- **The camera.** The figure is turned until its outline and colours lie on the picture. Outlines agreed by 89 to 96% on the four test figures, and every start ended near the same angle. TRELLIS.2 turns heads a little differently from the picture, so the head gets its own fit (colour match 0.25 to 0.40 on the viking, 0.37 to 0.55 on the hunter).
+- **The paint.** Each spot of the figure takes its colour from the picture, with the last few pixels matched by optical flow and the picture's own light mostly taken out. That covers 6 to 8% of the texture, counted with every hidden and inner surface; it is most of what you see from the front.
+- **The eyes.** An iris is only 5 to 10 pixels wide in the pictures, so painting can't make it sharp. Qwen4 outlines each open eye, sees its own drawing and corrects it twice, then says whether it fits. The page draws the eye inside that outline.
+- **When the picture shows the face from the side** (the traveller: 58% of the 3D face matched, against 86% and 100%), painting smears it. Below 70% the face keeps its own colours and the eyes are found on the front of the 3D face. That limit was set on these figures only.
+
+Qwen4 was right about where the face is every time, but about half its answers came in its own box format, which the first version threw away. The step takes about 90 s.
+
+The masked warrior on the site is the version from before this step.
+
+Left over: a small gap beside the hunter's mouth and a smudge above one eyebrow.
+
 ## Still wrong
 
-- Eyes come out faint. That is in the TRELLIS.2 figure, and nothing here repairs it.
+- TRELLIS.2 blurs eyes and fine surface detail. The face step (below) repairs the side the picture shows; the sides and back stay soft.
 - The traveller's hem is ragged where cloth was cut from what it only touches.
 - The viking's cloak shows a dark fold in a storm with a fast spin.
 - The side the picture doesn't show is made up.

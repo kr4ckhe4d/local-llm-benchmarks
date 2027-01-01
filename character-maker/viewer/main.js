@@ -6,6 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Cloth } from './cloth.js';
 import { Hair } from './hair.js';
+import { Eyes } from './eyes.js';
 
 const $ = id => document.getElementById(id), stage = $('stage');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -16,8 +17,8 @@ try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserv
 catch (e) { fail('This browser can’t show 3D (WebGL is off).'); throw e; }
 const small = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600; // phones and tablets: lighter model
 renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.75 : 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const canvas = renderer.domElement;
@@ -29,17 +30,17 @@ stage.append(canvas);
 const scene = new THREE.Scene();
 const pm = new THREE.PMREMGenerator(renderer);
 scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture;
-scene.environmentIntensity = 0.6;
-const key = new THREE.DirectionalLight(0xffe2bd, 3.1);
+scene.environmentIntensity = 0.85;
+const key = new THREE.DirectionalLight(0xfff0dc, 1.9);
 key.position.set(-2.2, 3.6, 2.8);
 key.castShadow = true;
 key.shadow.mapSize.setScalar(small ? 1024 : 2048);
 Object.assign(key.shadow.camera, { left: -1.3, right: 1.3, top: 1.6, bottom: -1.3, near: 1, far: 9 });
 key.shadow.bias = -0.0004; key.shadow.normalBias = 0.006; key.shadow.radius = 4;
 key.target.position.set(0, 0.9, 0);
-const rim = new THREE.DirectionalLight(0xff9a5c, 2.0); rim.position.set(2.6, 2.4, -2.8);
+const rim = new THREE.DirectionalLight(0xffb27a, 1.5); rim.position.set(2.6, 2.4, -2.8);
 const cool = new THREE.DirectionalLight(0x9dbbe8, 0.7); cool.position.set(3, 1.2, 2.2);
-const lamp = new THREE.DirectionalLight(0xffeedd, 1.15); // travels with the camera, so the back is never in the dark
+const lamp = new THREE.DirectionalLight(0xfff4ea, 0.9); // travels with the camera, so the back is never in the dark
 scene.add(key, key.target, rim, cool, lamp, lamp.target);
 const floor = new THREE.Mesh(new THREE.CircleGeometry(1.6, 64), new THREE.ShadowMaterial({ opacity: 0.5 }));
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
@@ -71,7 +72,7 @@ function resize() {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (current && mixer) go(current, true);
 }
-let mixer = null, action = null, playing = !calm, windy = false, gust = 0, phys = null, seenAz = null, fig0 = null, hair = null;
+let mixer = null, action = null, playing = !calm, windy = false, gust = 0, phys = null, seenAz = null, fig0 = null, hair = null, eyes = null;
 const press = (b, on) => b.setAttribute('aria-pressed', on);
 $('idle').onclick = () => { playing = !playing; press($('idle'), playing); };
 $('wind').onclick = () => { windy = !windy; press($('wind'), windy); };
@@ -89,7 +90,7 @@ canvas.addEventListener('keydown', e => {
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const q = new URLSearchParams(location.search);
 const who = (q.get('c') || document.body.dataset.character || '').replace(/[^\w-]/g, ''), at = (document.body.dataset.at || './') + (who ? who + '/' : ''), get = f => fetch(at + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.json(); });
-const about = get('character.json'), net = get('cloth.json'), strands = fetch(at + 'hair.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null); net.catch(() => {});
+const about = get('character.json'), net = get('cloth.json'), looks = fetch(at + 'eyes.json').then(r => r.ok ? r.json() : []).catch(() => []), strands = fetch(at + 'hair.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null); net.catch(() => {});
 about.then(a => { VIEWS = a.views; document.title = a.name + ', 3D'; canvas.setAttribute('aria-label', a.summary + ' Arrow keys turn it, plus and minus zoom.'); }).catch(e => { console.error(e); fail('This character wasn’t found.'); });
 loader.load(`${at}figure${small || q.has('lite') ? '-lite' : ''}.glb`, async g => {
   await about;
@@ -103,6 +104,7 @@ loader.load(`${at}figure${small || q.has('lite') ? '-lite' : ''}.glb`, async g =
   mixer = new THREE.AnimationMixer(fig); const clip = g.animations.find(a => a.name === 'Idle') || g.animations[0];
   action = mixer.clipAction(clip); action.play();
   const hb = await strands; if (hb && hb.byteLength) try { hair = new Hair(fig, hb, scene, small || q.has('lite')); } catch (e) { console.error(e); }
+  const el = await looks; if (el.length) try { eyes = new Eyes(fig, el, (await about).head); } catch (e) { console.error(e); }
   phys = new Cloth(fig, await net);   // the model's rest pose is the pose the cloth was measured in
   mixer.setTime(+q.get('t') || 0); fig.updateMatrixWorld(true);
   floor.position.set(centre.x, 0.006, centre.z); key.position.add(centre); key.target.position.add(centre);
@@ -111,7 +113,7 @@ loader.load(`${at}figure${small || q.has('lite') ? '-lite' : ''}.glb`, async g =
   press($('idle'), playing);
   try { await renderer.compileAsync(scene, camera); } catch (e) { /* it compiles on the first frame instead */ }
   $('load').hidden = true; $('hint').hidden = q.has('bare'); $('hint').style.bottom = $('bar').offsetHeight + 4 + 'px'; setTimeout(() => $('hint').style.opacity = 0, 6000);
-  window.__ready = { clip: action.getClip().duration, get tri() { return renderer.info.render.triangles; }, get calls() { return renderer.info.render.calls; }, get fps() { return fps; }, camera, controls, mixer, fig, phys, hair, THREE, pause: v => { frozen = v; }, draw: () => renderer.render(scene, camera) };
+  window.__ready = { clip: action.getClip().duration, get tri() { return renderer.info.render.triangles; }, get calls() { return renderer.info.render.calls; }, get fps() { return fps; }, camera, controls, mixer, fig, phys, hair, eyes, THREE, pause: v => { frozen = v; }, draw: () => renderer.render(scene, camera) };
 }, e => { if (e.total) $('pct').style.width = (100 * e.loaded / e.total).toFixed(0) + '%'; }, e => { console.error(e); fail('The model didn’t load. Check the connection and reload the page.'); });
 
 let last = performance.now(), fps = 0, visible = true, frozen = false;
@@ -138,5 +140,5 @@ function simulate(dt) {
   gust += ((windy ? 9 : playing ? 0.5 : 0) - gust) * (1 - Math.exp(-dt * 1.6));
   right.setFromMatrixColumn(camera.matrixWorld, 0); camera.getWorldDirection(ahead); ahead.y = 0; ahead.normalize();
   phys.wind.copy(right).multiplyScalar(0.92).addScaledVector(ahead, 0.38); phys.gust = gust;
-  fig0.updateMatrixWorld(true); phys.step(dt, yaw); if (hair) { hair.pixel(camera, renderer.domElement.height); hair.step(dt, yaw, phys.wind, gust); }
+  fig0.updateMatrixWorld(true); phys.step(dt, yaw); if (eyes) eyes.step(dt, playing); if (hair) { hair.pixel(camera, renderer.domElement.height); hair.step(dt, yaw, phys.wind, gust); }
 }
