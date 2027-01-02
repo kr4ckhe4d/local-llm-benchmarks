@@ -1,9 +1,9 @@
 # llama.cpp on AMD Radeon RDNA4 with ROCm: measured local LLM benchmarks
 
 Real measurements of local LLMs on consumer AMD GPUs: an **RX 9070 XT (16 GB)**
-and a **Radeon AI PRO R9700 (32 GB)**, both RDNA4 / gfx1201, on llama.cpp with
-ROCm 7.2 under Linux. Throughput, VRAM fit, GGUF quantization quality (KL
-divergence against BF16), MTP speculative decoding, long context at real
+and a **Radeon AI PRO R9700 (32 GB)**, both RDNA4 / gfx1201, on Radiance and
+llama.cpp with ROCm 10.2 under Linux (7.2 until 2026-12-12). Throughput, VRAM fit, quantization quality (KL
+divergence against BF16), speculative decoding, long context at real
 depth, and running coding agents (Claude Code, aider, Cline) against the
 local models. Every figure here was measured on this machine; scripts and raw
 logs are in [`benchmarks/`](benchmarks/).
@@ -12,14 +12,14 @@ logs are in [`benchmarks/`](benchmarks/).
 model's page linking to its raw logs: [models](https://covfefe.au/models),
 [code quality](https://covfefe.au/code), [write-ups](https://covfefe.au/doc/readme).
 
-**Hardware now:** Ryzen 7 9800X3D, 128 GB DDR5-5600 (2x64 GB, since 2026-12-18; a 6000 kit that trains only to 5600 at 1:1), RX 9070 XT + Radeon AI PRO
+**Hardware now:** Ryzen 7 9800X3D, 128 GB DDR5 (2x64 GB, since 2026-12-18; a 6000 kit, run at 4800 since 2026-12-23 because a memory test [found wrong bits at 5600](deepseek-v41-1214.md#the-memory-fault)), RX 9070 XT + Radeon AI PRO
 R9700 (48.9 GB VRAM, both PCIe 5.0 x8), CachyOS, ROCm 10.2 (since 2026-12-12; 7.2.4 before). The llama-server
 router serves both engines: llama.cpp presets as llama-server child processes, Radiance presets in a Docker container started by
 [radiance/radiance-child.py](radiance/radiance-child.py). **Default model: Qwen4-35B-A3B on Radiance**
 (`qwen4-35B-A3B-radiance-iq6r-512k`, since 2026-12-10), used by `pi-local.sh`, `claude-local.sh`,
 `aider-local.sh` and the Qwen Code and DeepSeek Harness templates.
 
-## Models in the router (2026-12-24)
+## Models in the router (2027-01-02)
 
 Speeds are decode, greedy, from the write-ups; presets and their measurements are in
 [`models-preset.ini`](models-preset.ini) and [radiance/](radiance/).
@@ -70,11 +70,14 @@ abliterated builds (Radiance IQ8R and llama.cpp UD-Q6_K_XL) moved to barracuda (
 [radiance-qwen38-27b.md](radiance-qwen38-27b.md), [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md),
 [huihui-qwen4-inkling.md](huihui-qwen4-inkling.md), [huihui-radiance.md](huihui-radiance.md).
 
-## Headline results (two cards, 2026-10 to 2026-12)
+## Headline results (two cards, 2026-10 to 2027-01)
 
 | Model | Setup | Result |
 |---|---|---|
-| **Qwen4 35B-A3B** (new, 2026-12-04, the default) | UD-Q6_K_XL + MTP, 128K/256K, vision | **106 tok/s** (MTP, f16 KV); **71 tok/s with 124K filled**, the best kept-at-depth here (67%); 2,241 tok/s prefill at depth. **Best agentic coder here: 50/63 on agent-eval, 0 false claims, 96 s a run; with thinking on it solves all 24 runs of the 8 hardest tasks (11 with it off), 1.3 min a run**; four agents at once do 1.6x the runs an hour. Built the [Coast Road demo](https://covfefe.au/coast-road) unattended in Pi (22 sessions, 4.9 h) |
+| **Qwen4 35B-A3B** (the default) | Radiance IQ6R + MTP, 512K, vision, both cards | **366 tok/s**, 404 on coding turns; a follow-up starts in 0.16 s; still 255 tok/s after a 493K-token prompt, with 5/5 facts recalled. Same quality as llama.cpp's Q6 against BF16. With thinking on it solves all 24 runs of the 8 hardest agent-eval tasks, 1.0 min a run |
+| Inkling 2 Mini | Radiance, int8 + 6-bit experts + DFlash2, 256K, vision, both cards | **239 tok/s**, 205 on coding turns; KLD vs BF16 0.0030 |
+| Mistral 5 Nano (95B, 6.7B active) | Radiance IQ8R + MTP, 256K, vision, both cards | **201 tok/s**, 234 on coding turns; 24/24 on the same 8 tasks at effort `high`, 1.0 min a run |
+| Qwen4 35B-A3B on llama.cpp (2026-12-04, files deleted 2026-12-11) | UD-Q6_K_XL + MTP, 128K/256K, vision | **106 tok/s** (MTP, f16 KV); **71 tok/s with 124K filled**, the best kept-at-depth here (67%); 2,241 tok/s prefill at depth. **Best agentic coder here: 50/63 on agent-eval, 0 false claims, 96 s a run; with thinking on it solves all 24 runs of the 8 hardest tasks (11 with it off), 1.3 min a run**; four agents at once do 1.6x the runs an hour. Built the [Coast Road demo](https://covfefe.au/coast-road) unattended in Pi (22 sessions, 4.9 h) |
 | Gemma 4 26B-A4B | Q4 + MTP, 128K | **143 tok/s** generation; 53 tok/s with 128K of context filled (removed 2026-10-12) |
 | Gemma 4 31B (dense) | Q6_K + MTP, 128K | 52 tok/s (19 without MTP); 279 tok/s prefill at 128K depth (removed 2026-11-05) |
 | Qwen3.6 35B-A3B | UD-Q6_K, 128K | 72 tok/s, only 2% below Q4 for 2.3x lower KLD; **3,170 tok/s prefill** at 128K depth (removed 2026-11-05) |
@@ -82,7 +85,7 @@ abliterated builds (Radiance IQ8R and llama.cpp UD-Q6_K_XL) moved to barracuda (
 | Qwen3.8 27B | **UD-Q6_K** + MTP | 57 tok/s; KLD vs BF16 0.0020 (IQ4_XS: 0.0179); as good as Q8_0 in Claude Code, 12% faster (file removed 2026-12-05; Qwen3.8 is off the router since 2026-12-19) |
 | GLM-4.7-Flash 30B-A3B | Q4/Q8, 128K | 75 tok/s in an empty context, but **154 tok/s prefill** at 128K depth (attention-bound; removed) |
 | Nemotron 3.5 Lightning 30B-A3B | Q8_0 + MTP, 128K | **167 tok/s**, 83% draft acceptance (1.70x); 128K costs only 2.7 GB more than 32K — but 28K thinking tokens per coding task (removed 2026-11-06) |
-| Inkling-2-Mini | UD-Q8_K_XL, 128K, R9700 | 31 -> **62 tok/s** in llama.cpp over two rounds of kernel fusion (KLD 0); 63 since the 2026-11-27 rebase onto upstream; reads a 33K prompt at **711 tok/s**, 11% faster than Strata 0.2.22 (642); Strata still generates 10% faster empty (68 against 61.7 served) |
+| Inkling-2-Mini on llama.cpp (file deleted 2026-12-12) | UD-Q8_K_XL, 128K, R9700 | 31 -> **62 tok/s** in llama.cpp over two rounds of kernel fusion (KLD 0); 63 since the 2026-11-27 rebase onto upstream; reads a 33K prompt at **711 tok/s**, 11% faster than Strata 0.2.22 (642); Strata still generates 10% faster empty (68 against 61.7 served) |
 | MoE models generally | second card | CPU expert offload gone: **+38% to +183%** generation |
 
 Generation is the 700-token probe in an empty context unless it says "depth";
@@ -100,6 +103,9 @@ in the linked files.
 | [`loop templates/claude-code-goal-loop/`](<loop templates/claude-code-goal-loop/>) | The same loop for **Claude Code**: `run-loop.sh` runs one headless `claude -p` session per task, hooks block tool calls after `task-complete`, nudge early stops and warn at 70% context. Works with `claude-local.sh` for local models |
 | [`loop templates/pi-goal-loop/`](<loop templates/pi-goal-loop/>) | The **Pi goal-loop template**: brief, task list, handoff and a Pi extension that starts a fresh session after every finished task, so a local model works unattended until the acceptance checks pass. `init.sh` scaffolds a project |
 | [Coast Road demo](https://covfefe.au/coast-road) | **Pi + Qwen4-35B-A3B, unattended for 4.9 h**: a Three.js drive along 3.5 km of road through procedural hills to a lighthouse on the coast (5,825 trees), 16 tasks, 22 sessions, the model judging its own screenshots. Source: [kr4ckhe4d/qwen4-35B-A3B-q6-coast-road](https://github.com/kr4ckhe4d/qwen4-35B-A3B-q6-coast-road); run stats and loop files in [`benchmarks/pi-coast-road/`](benchmarks/pi-coast-road/) |
+| [Lanka Village demo](https://covfefe.au/lanka-village) | **Pi + Qwen4-35B-A3B, unattended for 5.3 h**: a Sri Lankan dry-zone village with a tank, a dagoba and a temple in Three.js, 18 tasks, 29 sessions. Source: [kr4ckhe4d/qwen4-35B-A3B-q6-lanka-village](https://github.com/kr4ckhe4d/qwen4-35B-A3B-q6-lanka-village); run stats and loop files in [`benchmarks/pi-lanka-village/`](benchmarks/pi-lanka-village/) |
+| [Airport diorama demo](https://covfefe.au/airport) | **Pi + Qwen4-35B-A3B, unattended for 7 h**: a miniature airport on a floating island in Three.js, with landings, takeoffs and a sunset/day switch, 20 tasks, 32 sessions. Source: [kr4ckhe4d/qwen4-35B-A3B-q6-airport-diorama](https://github.com/kr4ckhe4d/qwen4-35B-A3B-q6-airport-diorama); run stats and loop files in [`benchmarks/pi-airport-diorama/`](benchmarks/pi-airport-diorama/) |
+| [Boids demo](https://covfefe.au/boids) | **Pi + Ternary Bonsai 2.5 27B (2 bits), unattended for 2.6 h**: a flocking simulation in a Web Worker, 10 tasks, 17 sessions. Run stats in [`benchmarks/pi-bonsai-boids/`](benchmarks/pi-bonsai-boids/) |
 | [pi-pagoda-demo.md](pi-pagoda-demo.md) | **Pi + Qwen3.8-27B Q8_0, unattended for 11.8 h**: a Three.js pagoda garden built from a brief in 16 tasks and 21 sessions, 60 fps, live demo on the site. What a model without image input gets wrong when it judges its own screenshots, and where the session loop broke |
 | [real-world-testing.md](real-world-testing.md) | Agentic coding through **Cline**: can the models do a job end to end |
 | [big-codebase-guide.md](big-codebase-guide.md) | Using these models on a large codebase |
@@ -108,6 +114,10 @@ in the linked files.
 | [gsq-rco.md](gsq-rco.md) | ISTA-DASLab GSQ-RCO quants (Qwen3.8-27B and Qwen3.8-Flash-Next) against Unsloth's |
 | [strata.md](strata.md) | Qwen3.8-Flash-Next on the Strata engine: IQ3_XXS at 107-114 tok/s with 12 GiB RAM headroom; Coder IQ1_M tried and deleted. No Strata model is installed since 2026-12-22 |
 | [dflash2-qat-q2.md](dflash2-qat-q2.md) | DFlash2 speculative drafter and QAT Q2_0 for Qwen3.8-27B on 16 GB |
+| [dspine-qwen3.8-27b.md](dspine-qwen3.8-27b.md) | Tencent's DSpine drafter for Qwen3.8-27B: needs CUDA as released, and a partial port to llama.cpp loses to the drafters already here |
+| [gemma-4-12b-quants.md](gemma-4-12b-quants.md) | Gemma 4 12B at BF16, Q8_0 and Google's QAT Q4_0 on llama.cpp: Q8_0 matches BF16 at 2.1x the speed (104 tok/s); the QAT file is 15% faster still but clearly worse |
+| [arc-b580.md](arc-b580.md) | A second PC with an **Intel Arc B580** (12 GB): llama.cpp's SYCL backend generates 1.9-3.5x faster than Vulkan; Vulkan still reads prompts faster on dense models that fit in VRAM |
+| [rpc-qwen3-235b.md](rpc-qwen3-235b.md) | **Qwen3-235B-A22B over two PCs** with llama.cpp RPC (97 GiB, three graphics cards and DDR4): 5.5 tok/s, 77 reading. The two system freezes on the way, and their fixes |
 | [turboquant.md](turboquant.md) | TurboQuant 2-4 bit KV-cache quantization |
 | [instella-moe.md](instella-moe.md) | AMD Instella-MoE-16B-A3B |
 | [hy4-flash-fit.md](hy4-flash-fit.md) | **Hy4-flash (220B-A12B) does not fit on this box, and VRAM is not the reason**: 30 GiB of RAM against a 64 GiB floor, and a 63 GiB Engram table paged from disk. Published sizes, not measurements. `hy_v4_flash` has been in the router build since the 2026-11-27 rebase; where the DFly2 drafter sits, and what would change the answer |
@@ -116,22 +126,34 @@ in the linked files.
 | [yasakani.md](yasakani.md) | **YASAKANI** (its own engine and `.yskn` weights): Qwen3.8-27B on its shipped AMD build 148-169 tok/s (llama.cpp Q8 + MTP 46); its CUDA-only **Qwen4 engine ported to HIP** here: 187 tok/s greedy with DFlash2, 126 without (llama.cpp Q6 + MTP 93), prefill 2.5-4x slower. Agent-eval **51/63 at temperature 1.0 against llama.cpp Q6's 50/63**, but 34/63 at its default greedy decoding. Qwen3.8 max-quality on agent-eval: 37/63 against 42/63 for llama.cpp Q6, in under half the time. Inkling-2 Mini ported too: output equal to the RTX 5090 reference, 93 tok/s |
 | [inkling-2-mini-speedups.md](inkling-2-mini-speedups.md) | Inkling-2-Mini 31 to 54 tok/s on the R9700: fewer kernels per token, CUDA/HIP fusions, and an RDNA4 matvec grid fix; long prompts read 2.2x faster at 111K (190 to 414 tok/s) with the per-head attention mask built by one kernel, and a HIP graph crash fixed |
 | [radiance-inkling.md](radiance-inkling.md) | Inkling-2-Mini on Radiance 2.8 against llama.cpp: StillDeadcode's IQ4R-V4 with the DFlash2 drafter decodes 199 tok/s on the R9700 (269 on both cards) against llama.cpp UD-Q8_K_XL's 62, and prefills 7-8x faster, but drifts 5x as far from BF16 (KLD 0.0072 against 0.0014). The int8 Radiance build does not load: its DSpark drafter is refused. Now the router's Inkling: 6-bit experts at KLD 0.0030, and since 2026-12-25 Radiance 2.13.0 with coupled drafts, a change made here: 205 tok/s on coding turns instead of 161, a follow-up starts in 0.26 s instead of 0.50 |
-| [radiance-gemma4-12b.md](radiance-gemma4-12b.md) | Gemma 4 12B on Radiance 2.8 against llama.cpp, R9700 alone: an int8 .rad converted here from Google's release decodes 112 tok/s against llama.cpp BF16's 41.5 and prefills 13x faster, at KLD 0.0053 against BF16 (a BF16 .rad: 0.0007, 58 tok/s). On both cards with coupled drafts since 2026-12-25: 194 tok/s on coding turns instead of 159, a follow-up starts in 0.22 s instead of 0.39 |
-| [radiance-qwen38-27b.md](radiance-qwen38-27b.md) | Qwen3.8-27B on Radiance 2.8 against llama.cpp: StillDeadcode's published IQ8R + DFlash2 decodes 93 tok/s on the R9700 at 128K against llama.cpp Q8_0 + MTP's 38.6 on both cards, prefills 1.7x faster and holds 53 tok/s after a 60K prompt (28), at the same quality (KLD against BF16 0.00030 vs 0.00023). Both cards reach 163 tok/s but fit only ~25K tokens. Now the router's Qwen3.8 |
+| [radiance-gemma4-12b.md](radiance-gemma4-12b.md) | Gemma 4 12B on Radiance 2.8 against llama.cpp, R9700 alone: an int8 .rad converted here from Google's release decodes 112 tok/s against llama.cpp BF16's 41.5 and prefills 13x faster, at KLD 0.0053 against BF16 (a BF16 .rad: 0.0007, 58 tok/s). On both cards with coupled drafts since 2026-12-25: 194 tok/s on coding turns instead of 159, a follow-up starts in 0.22 s instead of 0.39. Off the router since 2026-12-31 |
+| [radiance-qwen38-27b.md](radiance-qwen38-27b.md) | Qwen3.8-27B on Radiance 2.8 against llama.cpp: StillDeadcode's published IQ8R + DFlash2 decodes 93 tok/s on the R9700 at 128K against llama.cpp Q8_0 + MTP's 38.6 on both cards, prefills 1.7x faster and holds 53 tok/s after a 60K prompt (28), at the same quality (KLD against BF16 0.00030 vs 0.00023). Both cards reach 163 tok/s but fit only ~25K tokens. It was the router's Qwen3.8 until 2026-12-19, when Qwen3.8 left the router |
 | [radiance-qwen4.md](radiance-qwen4.md) | **Qwen4-35B-A3B on Radiance**, the router's default model: the ~6-bit IQ6R against llama.cpp's Q6 (as close to BF16, 1.65x the decode and about 3x the prefill on one card), then on both cards with its n-gram table read from the NVMe, and the quicker setup on the router since 2026-12-24: a follow-up starts in 0.16 s instead of 0.45, coding turns 404 tok/s instead of 385, loads in 8 s. The 8-bit IQ8R the same way since 2026-12-31: 344 tok/s instead of 229 |
-| [radiance-qwen4-long.md](radiance-qwen4-long.md) | Qwen4 on Radiance past 128K: 512K (now a router preset, i8 KV, 11.5 GiB locked RAM) and 1M both load on the two cards. Needle recall 5/5 from 128K to 1,000,377 tokens; a ~500K prompt prefills in 59 s and decodes at 271 tok/s, 1M in 3 min 48 s at 85 tok/s. i8 KV beat bf16 at every depth; 1M became a preset on 2026-12-18 ([radiance-128gb-ram.md](radiance-128gb-ram.md)) |
+| [radiance-qwen4-long.md](radiance-qwen4-long.md) | Qwen4 on Radiance past 128K: 512K (now a router preset, i8 KV, 11.5 GiB locked RAM) and 1M both load on the two cards. Needle recall 5/5 from 128K to 1,000,377 tokens; a ~500K prompt prefills in 59 s and decodes at 271 tok/s, 1M in 3 min 48 s at 85 tok/s. i8 KV beat bf16 at every depth. 1M was a preset only from 2026-12-18 to 19 ([radiance-128gb-ram.md](radiance-128gb-ram.md)); the router stops at 512K |
+| [radiance-256k.md](radiance-256k.md) | **How long a window each preset gets, and what it costs**: one 256K preset per model since 2026-12-19, each recalling 5/5 facts from a ~246K-token prompt. The three Qwen4s went back to 512K on 2026-12-31 (5/5 at 493K, same KLD and coding speed on the default). A 1M window on the default: 5/5 at 1,000K tokens, 1% slower on coding turns, not on the router |
 | [deepseek-v41-1214.md](deepseek-v41-1214.md) | **DeepSeek V4.1 Flash 1214** (552B MoE) at ~1.83 bits on both cards with ~98 GiB of experts in RAM, on the author's Radiance fork: ~43 tok/s, 36 after a 248K prompt, recall 5/5 to 248K. agent-eval 53/63 against Qwen4's 50/63 (inside the noise) at about twice the time per run. With thinking on, on the 8 hardest tasks: 22/24, but Qwen4 solves 24/24 nine times faster. Model files deleted 2026-12-23; never on the router. Also the RAM fault it exposed: bit flips at DDR5-5600, clean at 4800 |
-| [radiance-128gb-ram.md](radiance-128gb-ram.md) | Radiance presets after the RAM went from ~30 to 123 GiB: every preset keeps finished conversations in a 16 GiB pinned tier, so one pushed out of VRAM comes back from RAM (a ~100K conversation picked up again: Qwen4 8.5 -> 1.5 s to first token, Inkling 15.7 -> 0.6 s, Qwen3.8 26.3 -> 8.7 s at 60K) at no decode cost; Qwen4 1M is a router preset (5/5 needle recall to 989K). KV streaming from RAM (`kv-resident`) lost at 128K (decode 245 vs 344 at 120K) and 1M |
+| [mistral5-nano-radiance.md](mistral5-nano-radiance.md) | **Mistral 5 Nano (95B) on Radiance**, on the router: an uneven split of its experts over the two cards, then coupled drafts and a file converted again take coding turns to 234 tok/s (121 before). At effort `high` it ties Qwen4 on the 8 hardest coding tasks, 24/24 at 1.0 min a run |
+| [mistral5-nano.md](mistral5-nano.md) | Mistral 5 Nano on llama.cpp, the first try (2026-12-19): UD-Q8_K_XL with ~11-13 layers of experts in RAM, 31.5 tok/s, recall 5/5 to 121K, vision and tool calls work. Replaced by the Radiance preset the same day |
+| [cascade3-radiance.md](cascade3-radiance.md) | **Nemotron Cascade 3 30B-A3B on Radiance**, which no release serves: the plugin ported here. The 6-bit build on the router decodes 165 tok/s (llama.cpp Q8_0: 105) at KLD 0.029 against the Q8_0. As a coding agent it trails Qwen4: 20/24 at five times the time |
+| [glimmer-cascade-3.md](glimmer-cascade-3.md) | Muse Glimmer 1.5 and Nemotron Cascade 3 on llama.cpp, the day after release: 85 and 98 tok/s, 5/5 facts at ~245K tokens, tool calls and vision. Both presets were removed on 2026-12-20 |
+| [radiance-128gb-ram.md](radiance-128gb-ram.md) | Radiance presets after the RAM went from ~30 to 123 GiB: every preset keeps finished conversations in a 16 GiB pinned tier, so one pushed out of VRAM comes back from RAM (a ~100K conversation picked up again: Qwen4 8.5 -> 1.5 s to first token, Inkling 15.7 -> 0.6 s, Qwen3.8 26.3 -> 8.7 s at 60K) at no decode cost; Qwen4 ran at 1M with 5/5 needle recall to 989K (a router preset for a day, removed 2026-12-19). KV streaming from RAM (`kv-resident`) lost at 128K (decode 245 vs 344 at 120K) and 1M |
 | [radiance-qwen4-profile.md](radiance-qwen4-profile.md) | Radiance's Qwen4 decode profiled against the llama.cpp fusions: it already has their equivalents (640 launches a token against ~1,010; 120.6 tok/s against 107.8 on the R9700), and the profile found its BF16 hyper-connection weights at 18% of a step. Radiance's own `RADIANCE_HC_QUANT_E4M3=1` takes plain decode to 131 tok/s (+8.7%) and the router setup 316 -> 366 (+16%) at the same KLD against BF16 |
+| [qwen4-llama-decode.md](qwen4-llama-decode.md) | **Qwen4 made faster in llama.cpp**, step by step: 67.0 -> 107.8 tok/s without a drafter on the R9700 and 93.4 -> 129.4 with MTP on both cards, by fusing kernels (2,403 -> 829 launches a token) and sparse attention for long chats; UD-IQ4_XS 70 -> 116.5 against upstream. Output as close to Q8_0 as before. Also the log of the fork's rebases. The router's Qwen4 moved to Radiance on 2026-12-11 |
+| [moe-eq4.md](moe-eq4.md) | **Qwen4 with 16 active experts instead of 8**, a claim going round that it is smarter and faster: not here. 89.7% against 91.0% on 194 math problems (inside the noise), 15% fewer tokens, 20% slower decode. Not adopted |
 | [hyperloom-radiance.md](hyperloom-radiance.md) | AMD's Hyperloom (Claude agents that patch a server, measure each change and keep what beats a 0.6% bar) on Radiance's Qwen4 IQ6R decode, both cards: 16 tests over three sessions, nothing to adopt. Greedy draft depth 3 -> 4 gave +2.0% for greedy requests only (+0.07% at the router's sampling); every change to sampled drafting or verification was 5-8% slower. Running it needed three local Hyperloom patches (mixed cards, C++/HIP edits, its Python-only file check) |
 | [inkling-strata-vs-llama.md](inkling-strata-vs-llama.md) | Inkling-2-Mini on Strata against llama.cpp, same Q8 GGUF: Strata 68 against 53 tok/s because llama.cpp runs 2,138 kernels per token to Strata's 915. Strata's fusions taken onto the branch `inkling2-strata-ideas`: 54 -> 62 tok/s, 1,233 kernels, bit-identical logits, 128K now at `-ub 512` (33K prompt 510 -> 716 tok/s). Strata's no-thinking prefill makes Inkling refuse harmless prompts (6 of 10 against 0 of 10) |
 | [huihui-qwen3.8-27b.md](huihui-qwen3.8-27b.md) | Huihui-Qwen3.8-27B-abliterated UD-Q6_K_XL against stock Qwen3.8 Q6 from 0 to 120K context (2.5-3.6% slower generation, 8-13% faster prefill), then Huihui alone to 261K: 20.9 tok/s and recall 5/5 at 240K |
 | [agent-eval.md](agent-eval.md) | Agentic coding eval: 21 tasks (10 synthetic repos, 11 real bug fixes from click, tomlkit, sqlparse and Python-Markdown), sandboxed tool loop, hidden tests, ×3. Huihui-Qwen3.8-27B and stock Qwen3.8-27B tie at 42/63; false claims 6 vs 4. Inkling-2-Mini Q8: 47/63, 0 false claims, 30/30 synthetic, twice the wall time. Qwen4-35B-A3B Q6: 50/63, 0 false claims, 21/33 on the real repos, 96 s a run (fastest). Neutrino-2 (Inkling at 4.8 GB): 28/63, 24/30 synthetic but 4/33 on the real repos. **Thinking on, the 8 hardest tasks: Qwen4 24/24 (11 with it off), Mistral 5 Nano 24/24, Glimmer 1.5 Uncensored 24/24, DeepSeek 1214 22/24 (14 off), Cascade 3 20/24, Neutrino-2 11/24.** Several agents on one server: no gain for dense Qwen3.8 (33 vs 35 runs an hour), **1.6x for Qwen4** (59 vs 37), whose agent turns are mostly generation. A "stop once verified" prompt cut Qwen4's time 19% at the same pass rate but brought 4 false claims, so it was not adopted. YASAKANI's Qwen4 (HIP port): 51/63 sampled, level with llama.cpp's Q6; 34/63 greedy, its default. Capping Inkling's per-turn thinking at 256 tokens cost passes |
-| [picture-test.md](picture-test.md) | **Which preset reads pictures best**: 312 questions about screenshots, charts, scans and photos for all nine that take them, plus video. Muse Glimmer 1.5 298 (AtomicChat's and huihui's alike), the two Inklings 293 and 289 at a seventh of the wait, Qwen4 280, Gemma 4 12B 247 (280 with a finer picture setting, not on the router yet) |
+| [picture-test.md](picture-test.md) | **Which preset reads pictures best**: 312 questions about screenshots, charts, scans and photos for all nine that take them, plus video. Muse Glimmer 1.5 298 (AtomicChat's and huihui's alike), the two Inklings 293 and 289 at a seventh of the wait, Qwen4 280, Gemma 4 12B 247 (280 with a finer picture setting), off the router since 2026-12-31 |
 | [huihui-glimmer.md](huihui-glimmer.md) | **Huihui's abliterated Muse Glimmer 1.5 30B** converted for Radiance, on the router since 2026-12-30 in the place of AtomicChat's uncensored one: as fast (223 tok/s on coding turns), closer to its 8-bit version (KLD 0.020 against 0.025) because the attention is calibrated too, 24/24 on the 8 hardest coding tasks, 298 of 312 on pictures. It called a tool that does not exist in 15% of first coding replies until one example in the chat template was changed. On llama.cpp at 6 bits: 56 tok/s |
+| [glimmer-uncensored-radiance.md](glimmer-uncensored-radiance.md) | AtomicChat's uncensored Muse Glimmer 1.5 on Radiance, and **a two-card bug in Radiance found and fixed here**: about 1% of the model's MLP was misread, a drift of 0.067 instead of 0.025. Reported upstream with the fix. Off the router since 2026-12-30, when huihui's took its place |
+| [huihui-qwen4-inkling.md](huihui-qwen4-inkling.md) | **Huihui's abliterated Qwen4-35B-A3B**, converted here. On the router as a 6-bit file with the changed matrices at 8 bits: 402 tok/s on coding turns (236 before), KLD 0.031 against its own BF16. Also the first, llama.cpp build of the abliterated Inkling |
+| [huihui-radiance.md](huihui-radiance.md) | Huihui's abliterated Inkling 2 Mini and Qwen3.8-27B converted for Radiance: as fast and as accurate as the stock builds. The Inkling is on the router, 203 tok/s on coding turns (160 before); the Qwen3.8 left it on 2026-12-19 |
+| [video-input.md](video-input.md) | Which models can watch a video: an 8-second test clip, 2026-12-19. Stock Muse Glimmer 1.5 5/5, Bonsai 2.5 and Gemma 4 12B 4/5. The larger test, four clips, is in [picture-test.md](picture-test.md#video) |
 | [video-gen.md](video-gen.md) | **Making video**: MiniMax H3 (8-bit) in ComfyUI on the R9700. A 5-second clip with sound takes 1 minute at 480p and just over 3 at 768p with the 8-step add-on, 2 and 7 minutes at the full 20 steps; 10 seconds at 768p takes 9. Spoken lines come out right. The router has to be down for it |
 | [character-maker.md](character-maker.md) | **One picture to a 3D character in the browser**: TRELLIS.2 makes the shape on the R9700 and the local Qwen4 decides the rest, in 9 to 11 minutes. Joints 5 cm off in the middle case, 83% of the surface named as by hand; of 14 costume pieces Qwen4 modelled, 4 beat the original. Cloth and hair move live. [See them](https://covfefe.au/characters) |
 | [my-car-3d.md](my-car-3d.md) | **A car in 3D from three photos, stopped unfinished**: Qwen4 was to build it alone in a pi loop. After 2 h 27 min it looked worse than a TRELLIS.2 shape that takes 90 seconds. Why, what worked, and how to go about it instead |
+| [agnes-31-flash.md](agnes-31-flash.md) | **Agnes 3.1 Flash against Qwen4** (2027-01-02): a fine-tune of Qwen4-35B-A3B with eight more layers, converted here to 6 bits. 39 of 63 coding runs against 49, 305 tok/s against 363, level in the DeepSeek harness. Not on the router |
 | [neutrino-2.md](neutrino-2.md) | **A 26B model for small computers**: Neutrino-2 (Inkling 2 Mini at 4.8 GB) on graphics cards from 3 GB up and on a processor alone, with a setup script that picks the quickest way by itself. 28 tok/s without a card (0.7 as published), 80 on 4 GB, 179 on 6 GB, 244 on 8 GB, all measured on this PC. On the R9700, 137 -> 216 tok/s on coding turns. Coding: 28/63, against Inkling's 47/63 |
 | [`models-preset.ini`](models-preset.ini) | The llama-server router presets, each with the measurements that set it |
 | [`benchmarks/`](benchmarks/) | The scripts (`fit.sh`, `kld-test.sh`, `throughput-test.py`, ...) and raw logs |
@@ -3026,19 +3048,22 @@ downloading anything large:
 
 `~/llama.cpp/switch-model.sh` and `~/llama.cpp/models-preset.ini` are both
 symlinks into this repo — edit them here, run from either path. Keeping the
-preset file tracked matters: it carries the verified `-ncmoe`, KV quant,
-DFlash and reasoning-budget values for every router preset, so without it a
+preset file tracked matters: it carries the verified settings for every router
+preset (the Radiance ones point at a yaml in [radiance/](radiance/)), so without it a
 fresh clone gets the docs and the launcher but none of the configs they
 describe.
 
 ```bash
 ~/llama.cpp/switch-model.sh router              # serve ALL presets, switch from the client
-~/llama.cpp/switch-model.sh <model> <context>   # pin one: gpt-oss-20b|qwen3.6|gemma4|qwen3-coder|muse-glimmer|qwen3.8
 ~/llama.cpp/switch-model.sh stop                # SIGTERM, then SIGKILL — frees the GPU
 ~/llama.cpp/switch-model.sh start               # relaunch whatever ran last
 ~/llama.cpp/switch-model.sh status              # what's running now
-~/llama.cpp/switch-model.sh list                # verified combinations
+~/llama.cpp/switch-model.sh list                # verified combinations (none now)
 ```
+
+Pinning one model (`switch-model.sh <model> <context>`) has nothing to pin since
+2026-12-11: every model is a router preset. The tables are still in the script, empty,
+so a llama.cpp model can be pinned again.
 
 ### Router mode is the default worth using
 
@@ -3048,16 +3073,14 @@ so switching needs no shell at all — and each preset carries its full verified
 config (`-ncmoe`, KV quant, DFlash, `reasoning_strength`) rather than you
 retyping flags.
 
-It costs exactly one thing. The router spawns children from `/proc/self/exe`, so
-every model runs on **the binary the router was launched with**. There is no
-per-model backend in this mode. Since the router starts from `build/` (ROCm),
-gpt-oss-20b at 32k used to give up Vulkan's 181 vs 148 tok/s — no longer true
-since Vulkan was retired, so router and pinned mode are now equivalent. Formerly:
-`switch-model.sh gpt-oss-20b 32k` when you want that back. Every other model
-prefers ROCm anyway, so nothing else loses.
+The router starts llama.cpp presets from its own binary (`/proc/self/exe`), so they
+all run on **the build the router was launched with**, `build/` (ROCm). Radiance presets
+go through the fork's `router-exec` option instead: it starts
+[radiance/radiance-child.py](radiance/radiance-child.py), which runs the Docker image
+named in the preset's yaml.
 
-Run with `--models-max 1`: this card has 16GB, and a second resident model will
-not allocate.
+Run with `--models-max 1` (the script's default): most presets use both cards, so a
+second model does not fit beside the first.
 
 **Correction to an earlier claim in this file:** hot-swapping by changing the
 `"model"` field in a request *does* work — that is precisely what the router
@@ -3091,11 +3114,11 @@ per-model child that is *also* named `llama-server`, so `pkill -x` matches both.
 
 ## Model inventory
 
-What is on disk now (2026-12-31) first; every row marked deleted or moved is kept as the record of what was measured. The router presets for what is installed are in [`models-preset.ini`](models-preset.ini).
+What is on disk now (2027-01-02) first; every row marked deleted or moved is kept as the record of what was measured. The router presets for what is installed are in [`models-preset.ini`](models-preset.ini).
 
 | Model | Total | Active | Type | Quant | Size | On disk |
 |---|---|---|---|---|---|---|
-| **Qwen4-35B-A3B** (default) | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | Radiance IQ6R, MTP | 52.0GB | yes, twice: the NVMe copy is served since 2026-12-24, the first one is still on `/` |
+| **Qwen4-35B-A3B** (default) | 35B (+20B Engram, +2B MTP) | ~3B | MoE, 30 Gated DeltaNet + 10 sparse attention, 40L, vision | Radiance IQ6R, MTP | 52.0GB | yes, served from the NVMe since 2026-12-24; the first copy, on `/`, was deleted 2027-01-01 |
 | Qwen4-35B-A3B | 35B (+20B Engram, +2B MTP) | ~3B | same model | Radiance IQ8R, MTP (put together here) | 58.6GB | yes, served since 2026-12-31; the IQ8R + DFlash2 before it (58.2GB) was deleted the same day |
 | Huihui-Qwen4-35B-A3B-abliterated | 35B (+20B Engram, +2B MTP) | ~3B | same architecture | Radiance IQ6R with the ablated matrices at 8 bits, MTP (put together here) | 53.5GB | yes, served since 2026-12-25; the IQ8R + DFlash2 before it (58.2GB) is still on `/` |
 | Qwen4 n-gram tables | 20B n-gram embeddings | — | read from NVMe, `/mnt/fast/radiance-ngram` | — | 20.5GB (one file, linked under a name for each `.rad`) | yes |
@@ -3116,6 +3139,13 @@ What is on disk now (2026-12-31) first; every row marked deleted or moved is kep
 | Inkling-2-Mini | 26B | — | Looped MoE (24 stored layers, 6-18 run three times) | UD-Q8_K_XL | 22.9GB | deleted 2026-12-12 |
 | Gemma 4-12B | 12B | 12B | Dense, vision; MTP drafter + projector | BF16 | 23.8 + 0.9 + 0.2GB | deleted 2026-12-11 |
 | Muse Glimmer 1.5 30B Uncensored (AtomicChat) | 30B | 30B | Dense, vision, DFlash2 drafter | Radiance IQ4R-V4 + output-layer sidecar (converted here) | 26.2 + 1.7GB | moved to barracuda 2026-12-30 |
+| Huihui-Qwen3.8-27B-abliterated | 27B | 27B | Dense hybrid, 64L, vision, DFlash2 drafter | Radiance IQ8R (converted here) | 30.9GB | moved to barracuda 2026-12-19 |
+| Agnes 3.1 Flash | — | — | Qwen4-35B-A3B fine-tune, 48L | Radiance IQ6R (converted here) | 57.6GB | deleted 2027-01-02 |
+| DeepSeek V4.1 Flash 1214 | 552B | — | MoE, 384 experts a layer, 6 active, plus a lookup table | Radiance, ~1.83 bits a weight | 253.6GB | deleted 2026-12-23 |
+| Muse Glimmer 1.5 30B | 30B | 30B | Dense, vision, DFlash-2 drafter | Meta's INT4 GGUF | 15.7 + 1.9GB | deleted 2026-12-20 |
+| Nemotron Cascade 3 30B-A3B | 30B | ~3B | MoE Mamba-2 hybrid, text only | Q8_0 | 33.6GB | deleted 2026-12-20 |
+| Mistral 5 Nano | 95B | 6.7B | MoE, vision, MTP | UD-Q8_K_XL | 54 GiB | deleted 2026-12-19 |
+| Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L, vision, DFlash2 drafter | Radiance IQ8R | 28.8 GiB | deleted 2026-12-19 |
 | Qwen3.8-Flash-Next (Strata) | — | — | MoE, served by Strata | GSQ-RCO IQ3_XXS + Strata packs | 75.8 + 42GB | deleted 2026-12-22 |
 | Qwen3.8-27B | 27B | 27B | Dense hybrid, 64L | UD-Q6_K | 22.0GB | deleted 2026-12-05 |
 | GPT-OSS-20B | 21B | ~3.6B | MoE | MXFP4 | 11.3GB | deleted 2026-11-05 |
@@ -3277,7 +3307,7 @@ and a single screenshot that 500s a text-only backend into a retry loop.
 
 ```bash
 claude-local list                        # what the router is serving
-claude-local qwen3-coder-80B-A3B-128k    # switch model
+claude-local mistral5-nano-radiance-iq8r-256k    # switch model
 claude-local --chrome                    # add Chrome DevTools, text-only tools
 ```
 
