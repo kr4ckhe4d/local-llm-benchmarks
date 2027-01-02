@@ -1205,7 +1205,7 @@
     const concName = a => a.label.startsWith('qwen4') ? `Qwen4, ${a.workers} agent${a.workers > 1 ? 's' : ''}`
       : isConc(a) ? `Qwen3.8, tensor split, ${a.workers} agent${a.workers > 1 ? 's' : ''}` : 'Qwen3.8, layer split, 1 agent';
     const NAMES = {
-      'deepseek-v41-1214-rad': 'DeepSeek 1214 1.83b',
+      'deepseek-v41-1214-rad': 'DeepSeek 1214 1.83b', 'qwen4-35B-A3B-iq6r-fast': 'Qwen4-35B-A3B on Radiance', 'agnes-3.1-flash-iq6r': 'Agnes 3.1 Flash',
       'yasakani-qwen4-maxq-hip-t1': 'Qwen4 YASAKANI HIP, temp 1.0', 'qwen4-35B-A3B-q6': 'Qwen4-35B-A3B UD-Q6_K_XL',
       'yasakani-qwen4-maxq-hip': 'Qwen4 YASAKANI HIP, greedy', 'yasakani-qwen3.8-27B-maxq-hip': 'Qwen3.8 YASAKANI max-quality', 'qwen4-35B-A3B-q6-stoprule': 'Qwen4-35B-A3B + stop-rule prompt',
       'inkling-2-mini-q8': 'Inkling-2-Mini UD-Q8_K_XL', 'neutrino-2': 'Neutrino-2 (4.8 GB)', 'huihui-qwen3.8-27B-q6': 'Huihui-Qwen3.8-27B UD-Q6_K_XL', 'qwen3.8-27B-q6': 'Qwen3.8-27B UD-Q6_K (stock)',
@@ -1249,6 +1249,10 @@
         <div class="card"><h3>Time per agent turn</h3><p class="sub">Elapsed time × agents ÷ turns. With Qwen3.8 four agents make each turn about four times as long; with Qwen4 under three times.</p><div id="g-turn"></div></div>
       </div>
       <div class="note"><b>It depends on the model.</b> Qwen3.8-27B (dense): four agents at once finish no sooner than one. Its agent turns are mostly prompt processing, which already keeps the GPUs busy with one agent, and the gain there is the tensor split. Qwen4-35B-A3B (MoE, ~3B active): four agents do about 1.6 times the runs an hour of one, because its turns are mostly generation, which batching speeds up. Pass rates (${CONC.map(a => `${a.pass}/${a.runs}`).join(', ')}) are within noise. The 1-agent Qwen3.8 tensor run and the 4-agent Qwen4 run are one repeat each.</div>` : ''}
+      ${(D.m.dsh || []).length ? `<div class="section-h"><h2>In the DeepSeek harness</h2></div>
+      <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">Eight of the synthetic tasks, twice each, in a full coding agent (dsh) instead of the small loop, graded by the same hidden tests. It can take tool calls the normal way or as JavaScript the model writes. ${docBySlug('agnes-31-flash') ? `<a href="/doc/agnes-31-flash">Write-up</a>.` : ''}</p>
+      <div class="grid2"><div class="card"><h3>Runs that pass</h3><p class="sub">Out of 16.</p><div id="g-dsh"></div></div>
+        <div class="card"><h3>Tool calls that failed</h3><p class="sub">Percent of the calls made. The harness returns the error and the model tries again.</p><div id="g-dshf"></div></div></div>` : ''}
       <div class="section-h"><h2>Per task</h2></div>
       <p class="sub" style="color:var(--ink-2);margin:-6px 0 12px">Runs passing out of runs made. Partial runs covered only the first few tasks of the first repeat.</p>
       <div class="tbl heat"><table><thead><tr><th>task</th><th>source</th>${L.map(a => `<th class="n">${esc(name(a).replace(/ ((UD-)?Q\d|\().*$/, ''))}${a.repeats < 3 ? ' <small>(partial)</small>' : ''}</th>`).join('')}</tr></thead><tbody>
@@ -1274,6 +1278,11 @@
           ['wall / run', a.wall + ' s'], ['completion tokens / run', fmtInt(a.tokens)]] : []), ['preset', a.preset], ['file', a.path]]) }; };
       hbar($('#g-think'), THINK.flatMap(m => [row(m, m.on, true), ...(m.off ? [row(m, m.off, false)] : [])]), { labW: 240, rowH: 26, max: 100, dec: 0 });
       hbar($('#g-thinkt'), THINK.filter(m => !m.untimed).map(m => ({ label: m.name, value: m.on.wall_min, cls: 'alt', text: fmt(m.on.wall_min, 1) + ' min', href: fileHref(m.on.summary), tip: tipFor(m.on) })), { labW: 240, rowH: 26, dec: 1 });
+    }
+    if ((D.m.dsh || []).length) {
+      const tip = r => tipRows(`${r.name}, ${r.how}`, [['runs pass', `${r.pass} / ${r.runs}`], ['tool calls', String(r.calls)], ['failed', String(r.failed)], ['file', r.path]]);
+      hbar($('#g-dsh'), D.m.dsh.map(r => ({ label: `${r.name}, ${r.how}`, value: r.pass, text: `${r.pass}/${r.runs}`, href: fileHref(r.path), tip: tip(r) })), { labW: 260, rowH: 26, max: 16, dec: 0 });
+      hbar($('#g-dshf'), D.m.dsh.map(r => ({ label: `${r.name}, ${r.how}`, value: 100 * r.failed / r.calls, cls: 'alt', text: `${fmt(100 * r.failed / r.calls, 0)}%  (${r.failed}/${r.calls})`, href: fileHref(r.path), tip: tip(r) })), { labW: 260, rowH: 26, dec: 0 });
     }
     if (CONC.length > 1) {
       const rph = a => 60 * a.runs / a.elapsed, spt = a => 60 * a.elapsed * a.workers / a.turns_sum;

@@ -191,6 +191,22 @@ experts in RAM ([deepseek-v41-1214.md](deepseek-v41-1214.md)).
 
 Results: [`results/deepseek-v41-1214-rad/`](benchmarks/agent-eval/results/deepseek-v41-1214-rad/summary.txt).
 
+## Agnes 3.1 Flash, 2027-01-02: ten passes behind the Qwen4 it is made from
+
+[Agnes 3.1 Flash](agnes-31-flash.md) is a fine-tune of Qwen4-35B-A3B with 48 layers instead of 40. Same tasks and limits, thinking off, 6 bits on Radiance 2.13.0, both cards. Qwen4 was run again on the same engine, as the router serves it.
+
+| | runs pass | tasks passed all 3 runs | false claims | correct when it says "done" | synthetic / real | turn limit | turns / run | median wall / run | tokens / run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Agnes 3.1 Flash IQ6R** | 39/63 (62%) | 5/21 | 6 | 30/36 (83%) | 22/30 / 17/33 | 27 | 31.0 | 21 s | 6.0K |
+| **Qwen4-35B-A3B IQ6R** | **49/63 (78%)** | 13/21 | 2 | 35/37 (95%) | 28/30 / 21/33 | 26 | 31.6 | 19 s | 6.3K |
+| Qwen4-35B-A3B Q6, llama.cpp | 50/63 (79%) | 13/21 | 0 | 38/38 (100%) | 29/30 / 21/33 | 25 | 31.0 | 84 s | 6.7K |
+
+* **Flash is probably worse**: p = 0.08 against the new Qwen4 runs, p = 0.02 against both Qwen4 sets together.
+* **Qwen4 scores the same on Radiance as on llama.cpp** (49 and 50), at under a quarter of the median time.
+* In the DeepSeek harness the two are level ([runs there](agnes-31-flash.md#tool-calls-in-the-deepseek-harness)).
+
+Results: [`results/agnes-3.1-flash-iq6r/`](benchmarks/agent-eval/results/agnes-3.1-flash-iq6r/summary.txt) and [`results/qwen4-35B-A3B-iq6r-fast/`](benchmarks/agent-eval/results/qwen4-35B-A3B-iq6r-fast/summary.txt).
+
 ## Thinking on, the 8 hardest tasks, 2026-12-23 to 30: Qwen4, Mistral 5 Nano and both Glimmers solve all 24 runs
 
 Everything above is with thinking off. This reruns the 8 tasks that DeepSeek 1214 or Qwen4 had failed at least once, three times

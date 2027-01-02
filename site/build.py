@@ -450,6 +450,7 @@ CHAT_KLD_MODELS = {
     "cascade3-radiance-IQ6R-tp2": "cascade-3-radiance-IQ6R-tp2",
     "cascade3-Q4_K_M": "cascade-3-Q4_K_M",
     "neutrino-2": "neutrino-2",
+    "agnes-3.1-flash-radiance-IQ6R": "agnes-3.1-flash-radiance-IQ6R",
 }
 
 
@@ -1395,6 +1396,18 @@ def main():
             "turns_sum": sum(r["turns"] for r in runs),
             "tasks": tasks, "kinds": kinds, "keys": [[r["task"], r.get("repeat", 1), bool(r["pass"])] for r in runs]})
 
+    # the DeepSeek harness's two ways of calling tools (agnes-31-flash/harness.py): one JSON line per run
+    measurements["dsh"] = []
+    for name, label in (("Qwen4-35B-A3B", "qwen4"), ("Agnes 3.1 Flash", "agnes")):
+        f = f"benchmarks/agnes-31-flash/run/harness-{label}.jsonl"
+        if f not in fileset:
+            continue
+        rows = [json.loads(l) for l in (ROOT / f).read_text().splitlines() if l.strip()]
+        for mode, how in (("native", "normal tool calls"), ("ptc", "calls made from code")):
+            x = [r for r in rows if r["mode"] == mode]
+            measurements["dsh"].append({"name": name, "how": how, "path": f, "runs": len(x), "pass": sum(r["pass"] for r in x), "calls": sum(r["calls"] for r in x),
+                                        "failed": sum(n for r in x for k, n in r["call_status"].items() if k != "completed")})
+
     # engine A/Bs (engine-ab.py): one JSON line per request, medians per arm
     ENGINE_AB_ARMS = {"llama-q6": "llama.cpp Q6, 2 cards", "llama-q6-mtp": "llama.cpp Q6 + MTP, 2 cards",
                       "llama-q4-mtp": "llama.cpp Q4 + MTP, 2 cards", "strata-q4": "Strata Q4 + MTP, R9700",
@@ -1657,6 +1670,12 @@ def main():
           (("bench-fast.json",), "new settings, same file", "radiance"),
           (("bench-v2-q2.json",), "new setup: file converted again", "radiance"),
           (("bench-fast3bit.json",), "new settings, 3-bit build", "radiance")]),
+        ("benchmarks/agnes-31-flash/run", "agnes-3.1-flash-radiance-IQ6R", "agnes-31-flash.md",
+         "Agnes 3.1 Flash against the Qwen4 it is made from (2027-01-02)",
+         "The same engine, recipe and 256K window for both: Radiance 2.13.0, 6-bit experts, both cards, greedy, thinking off, timed from the client. Flash has 48 layers to Qwen4's 40, so it is slower. "
+         "Each depth point is one reply. Tested only, not on the router.",
+         [(("bench-agnes-flash.json",), "Agnes 3.1 Flash IQ6R", "radiance"),
+          (("../../qwen4-512k/run-speed/iq6r-256k/bench-iq6r-256k.json",), "Qwen4-35B-A3B IQ6R", "radiance")]),
         ("benchmarks/cascade3-radiance", "cascade-3", "cascade3-radiance.md",
          "Nemotron Cascade 3 on Radiance (a plugin port) against llama.cpp (2026-12-20)",
          "No Radiance release serves Cascade 3 (a plain MoE, 1,856-wide experts); the nemotronh plugin was extended on a "
